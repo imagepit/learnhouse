@@ -24,24 +24,54 @@ env:
   RELEASE_BRANCH: learnhouse-release
 
 jobs:
-  build:
+  preflight:
     if: github.repository == 'imagepit/learnhouse' && github.ref == 'refs/heads/imagepit-1.4.5'
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
     environment: presenton-dockerhub
-    env:
-      ARCH: ${{ matrix.arch }}
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      sha: ${{ steps.source.outputs.sha }}
+      status: ${{ steps.registry.outputs.status }}
+      digest: ${{ steps.registry.outputs.digest }}
+      amd64_status: ${{ steps.registry.outputs.amd64_status }}
+      arm64_status: ${{ steps.registry.outputs.arm64_status }}
     steps:
+      - name: Select source ref
+        id: ref
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          if [[ -z "$SOURCE_SHA" ]]; then
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ref=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo 'Enter a full, lowercase Git commit SHA.' >&2
+            exit 1
+          fi
+
+      - name: Check out the selected source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the source and resolve the image tag
+        id: source
+        env:
+          SELECTED_SHA: ${{ steps.ref.outputs.ref }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = "$SELECTED_SHA"
+          test -n "$(git branch -r --contains "$sha")"
+          if ! version="$(jq -er '.version | strings | select(test("\\A[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?\\z"))' apps/web/package.json)"; then
+            echo 'Invalid version in apps/web/package.json.' >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$version-imagepit-${sha:0:7}" >> "$GITHUB_OUTPUT"
+
       - name: Ensure the Docker Hub repository is private
         env:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
@@ -90,41 +120,138 @@ jobs:
           print(f"{namespace}/{name} is private.")
           PYTHON
 
-      - name: Select source ref
-        id: ref
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Inspect the final and platform tags
+        id: registry
         env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          TAG: ${{ steps.source.outputs.tag }}
         run: |
-          if [[ -z "$SOURCE_SHA" ]]; then
-            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          elif [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "ref=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
-          else
-            echo 'Enter a full, lowercase Git commit SHA.' >&2
-            exit 1
-          fi
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+
+          image = os.environ["IMAGE"]
+          source_sha = os.environ["SOURCE_SHA"]
+          tag = os.environ["TAG"]
+
+          def inspect(ref, *options, allow_missing=False):
+              result = subprocess.run(
+                  ["docker", "buildx", "imagetools", "inspect", *options, ref],
+                  capture_output=True,
+              )
+              if result.returncode == 0:
+                  return result.stdout
+              if allow_missing:
+                  error = result.stderr.decode(errors="replace").strip().lower()
+                  if error.endswith(f"{ref.lower()}: not found") or re.search(
+                      r"(?:^|: )manifest unknown(?:[:\s]|$)", error
+                  ):
+                      return None
+              raise ValueError(f"Buildx could not inspect {ref} (exit {result.returncode}).")
+
+          def check_tag(ref, platforms):
+              raw = inspect(ref, "--raw", allow_missing=True)
+              if raw is None:
+                  return None
+
+              # Buildx returns the original bytes, so the digest identifies the manifest we inspected.
+              digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+              manifest = json.loads(raw)
+              if "manifests" in manifest:
+                  entries = []
+                  for descriptor in manifest["manifests"]:
+                      platform = descriptor.get("platform") or {}
+                      name = (platform.get("os"), platform.get("architecture"))
+                      if name != ("unknown", "unknown"):
+                          entries.append((name, descriptor["digest"]))
+              elif "config" in manifest:
+                  # A platform tag can point directly to a single image manifest.
+                  entries = [(platforms[0], digest)] if len(platforms) == 1 else []
+              else:
+                  entries = []
+
+              if len(entries) != len(platforms) or {name for name, _ in entries} != set(platforms):
+                  expected = ", ".join("/".join(platform) for platform in platforms)
+                  raise ValueError(f"{ref} must contain exactly {expected}.")
+
+              for (system, arch), platform_digest in entries:
+                  platform_ref = f"{image}@{platform_digest}"
+                  config = json.loads(inspect(platform_ref, "--format", "{{json .Image}}"))
+                  if (config.get("os"), config.get("architecture")) != (system, arch):
+                      raise ValueError(f"{platform_ref} has the wrong platform for {ref}.")
+                  labels = config.get("config", {}).get("Labels") or {}
+                  if labels.get("org.opencontainers.image.revision") != source_sha:
+                      raise ValueError(f"{ref} for {system}/{arch} does not have revision {source_sha}.")
+              return digest
+
+          tags = (
+              ("status", tag, [("linux", "amd64"), ("linux", "arm64")]),
+              ("amd64_status", f"{tag}-amd64", [("linux", "amd64")]),
+              ("arm64_status", f"{tag}-arm64", [("linux", "arm64")]),
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for key, image_tag, platforms in tags:
+                  try:
+                      digest = check_tag(f"{image}:{image_tag}", platforms)
+                  except ValueError as error:
+                      print(f"{key}=conflict", file=output)
+                      raise SystemExit(str(error)) from None
+                  print(f"{key}={'reuse' if digest else 'new'}", file=output)
+                  if key == "status" and digest:
+                      print(f"digest={digest}", file=output)
+          PYTHON
+
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.status == 'new'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    environment: presenton-dockerhub
+    env:
+      ARCH: ${{ matrix.arch }}
+      PLATFORM_STATUS: ${{ needs.preflight.outputs[format('{0}_status', matrix.arch)] }}
+      SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+    steps:
+      - name: Select the platform image tag
+        id: source
+        run: |
+          case "$PLATFORM_STATUS" in
+            new) echo "ref=$IMAGE:$TAG-$ARCH" >> "$GITHUB_OUTPUT" ;;
+            reuse) echo "Reusing $IMAGE:$TAG-$ARCH." ;;
+            *) echo "Unexpected preflight status for $ARCH." >&2; exit 1 ;;
+          esac
 
       - name: Check out the selected source
+        if: steps.source.outputs.ref != ''
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.ref.outputs.ref }}
+          ref: ${{ needs.preflight.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify the source is on a fork branch
-        id: source
-        env:
-          REQUESTED_SHA: ${{ inputs.source_sha }}
-        run: |
-          sha="$(git rev-parse HEAD)"
-          test -z "$REQUESTED_SHA" || test "$sha" = "$REQUESTED_SHA"
-          test -n "$(git branch -r --contains "$sha")"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "ref=$IMAGE:$sha-$GITHUB_RUN_ID-$ARCH" >> "$GITHUB_OUTPUT"
-
       - name: Build the Community image
+        if: steps.source.outputs.ref != ''
         env:
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
           IMAGE_REF: ${{ steps.source.outputs.ref }}
         run: |
           docker buildx build --platform "linux/$ARCH" --load \
@@ -134,6 +261,7 @@ jobs:
             --tag "$IMAGE_REF" .
 
       - name: Start LearnHouse with PostgreSQL and Redis
+        if: steps.source.outputs.ref != ''
         env:
           IMAGE_REF: ${{ steps.source.outputs.ref }}
         run: |
@@ -141,18 +269,24 @@ jobs:
           bash deploy/smoke-test.sh "$IMAGE_REF" "linux/$ARCH"
 
       - name: Log in to Docker Hub
+        if: steps.source.outputs.ref != ''
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Push the verified platform image
+        if: steps.source.outputs.ref != ''
         env:
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
-        run: docker push "$IMAGE:$SOURCE_SHA-$GITHUB_RUN_ID-$ARCH"
+          IMAGE_REF: ${{ steps.source.outputs.ref }}
+        run: docker push "$IMAGE_REF"
 
   publish:
-    needs: build
+    needs: [preflight, build]
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && needs.preflight.outputs.status == 'reuse'))
     runs-on: ubuntu-latest
     environment: presenton-dockerhub
     outputs:
@@ -167,13 +301,20 @@ jobs:
 
       - name: Publish and verify the multi-platform image
         id: publish
+        shell: bash
         env:
-          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          STATUS: ${{ needs.preflight.outputs.status }}
+          EXISTING_DIGEST: ${{ needs.preflight.outputs.digest }}
         run: |
-          prefix="$IMAGE:$SOURCE_SHA-$GITHUB_RUN_ID"
-          ref="$prefix-$GITHUB_RUN_ATTEMPT"
-          docker buildx imagetools create -t "$ref" "$prefix-amd64" "$prefix-arm64"
-          digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -er '.digest')"
+          ref="$IMAGE:$TAG"
+          if [[ "$STATUS" == reuse ]]; then
+            digest="$EXISTING_DIGEST"
+          else
+            docker buildx imagetools create -t "$ref" "$ref-amd64" "$ref-arm64"
+            digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -er '.digest')"
+          fi
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker buildx imagetools inspect --raw "$IMAGE@$digest" |
             jq -e '[.manifests[].platform | select(.os == "linux") | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]'
@@ -183,6 +324,9 @@ jobs:
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          if [[ "$STATUS" == reuse ]]; then
+            echo "reused $digest" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
 
   promote:
