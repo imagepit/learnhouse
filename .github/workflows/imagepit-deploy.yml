@@ -7,6 +7,10 @@ on:
         description: Full commit SHA from the public imagepit/learnhouse fork (defaults to imagepit-1.4.5)
         type: string
         required: false
+      promote:
+        description: Update the production release branch after publishing
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -20,14 +24,23 @@ env:
   RELEASE_BRANCH: learnhouse-release
 
 jobs:
-  publish:
+  build:
     if: github.repository == 'imagepit/learnhouse' && github.ref == 'refs/heads/imagepit-1.4.5'
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     environment: presenton-dockerhub
-    outputs:
-      digest: ${{ steps.publish.outputs.digest }}
-      source_sha: ${{ steps.source.outputs.sha }}
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - name: Ensure the Docker Hub repository is private
         env:
@@ -83,7 +96,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           if [[ -z "$SOURCE_SHA" ]]; then
-            echo 'ref=refs/heads/imagepit-1.4.5' >> "$GITHUB_OUTPUT"
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           elif [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "ref=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           else
@@ -107,14 +120,14 @@ jobs:
           test -z "$REQUESTED_SHA" || test "$sha" = "$REQUESTED_SHA"
           test -n "$(git branch -r --contains "$sha")"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "ref=$IMAGE:$sha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "ref=$IMAGE:$sha-$GITHUB_RUN_ID-$ARCH" >> "$GITHUB_OUTPUT"
 
-      - name: Build the Community image for amd64
+      - name: Build the Community image
         env:
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
           IMAGE_REF: ${{ steps.source.outputs.ref }}
         run: |
-          docker buildx build --platform linux/amd64 --load \
+          docker buildx build --platform "linux/$ARCH" --load \
             --build-arg LEARNHOUSE_PUBLIC=true --build-arg "BUILD_ID=$SOURCE_SHA" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --label org.opencontainers.image.source=https://github.com/imagepit/learnhouse \
@@ -125,7 +138,7 @@ jobs:
           IMAGE_REF: ${{ steps.source.outputs.ref }}
         run: |
           git restore --source="$GITHUB_SHA" --worktree -- deploy
-          bash deploy/smoke-test.sh "$IMAGE_REF"
+          bash deploy/smoke-test.sh "$IMAGE_REF" "linux/$ARCH"
 
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
@@ -133,24 +146,48 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Push the verified image
+      - name: Push the verified platform image
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: docker push "$IMAGE:$SOURCE_SHA-$GITHUB_RUN_ID-$ARCH"
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: presenton-dockerhub
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+      source_sha: ${{ steps.publish.outputs.source_sha }}
+    steps:
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Publish and verify the multi-platform image
         id: publish
         env:
-          IMAGE_REF: ${{ steps.source.outputs.ref }}
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
         run: |
-          output="$(docker push "$IMAGE_REF")"
-          printf '%s\n' "$output"
-          digest="$(sed -nE 's/^.*digest: (sha256:[0-9a-f]{64}) size:.*$/\1/p' <<<"$output")"
+          prefix="$IMAGE:$SOURCE_SHA-$GITHUB_RUN_ID"
+          ref="$prefix-$GITHUB_RUN_ATTEMPT"
+          docker buildx imagetools create -t "$ref" "$prefix-amd64" "$prefix-arm64"
+          digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -er '.digest')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect "$IMAGE@$digest" >/dev/null
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" |
+            jq -e '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]'
           if DOCKER_CONFIG="$(mktemp -d)" docker buildx imagetools inspect "$IMAGE@$digest" >/dev/null 2>&1; then
             echo 'Docker Hub returned the private image without credentials.' >&2
             exit 1
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
 
   promote:
     needs: publish
+    if: inputs.promote
     runs-on: ubuntu-latest
     permissions:
       contents: write

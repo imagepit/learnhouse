@@ -2,7 +2,7 @@
 set -euo pipefail
 
 image_ref="$1"
-test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image_ref")" = linux/amd64
+test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image_ref")" = "${2:-linux/amd64}"
 
 suffix="$(openssl rand -hex 6)"
 network="learnhouse-check-$suffix"
