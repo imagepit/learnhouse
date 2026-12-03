@@ -176,7 +176,7 @@ jobs:
           digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -er '.digest')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker buildx imagetools inspect --raw "$IMAGE@$digest" |
-            jq -e '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]'
+            jq -e '[.manifests[].platform | select(.os == "linux") | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]'
           if DOCKER_CONFIG="$(mktemp -d)" docker buildx imagetools inspect "$IMAGE@$digest" >/dev/null 2>&1; then
             echo 'Docker Hub returned the private image without credentials.' >&2
             exit 1
