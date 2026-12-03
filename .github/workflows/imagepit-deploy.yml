@@ -29,7 +29,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: presenton-dockerhub
     outputs:
-      tag: ${{ steps.source.outputs.tag }}
+      # imagepitを含む値はDOCKER_USERNAMEのシークレットと一致し、ジョブ出力から捨てられるため部品で渡す。
+      tag_prefix: ${{ steps.source.outputs.tag_prefix }}
+      short_sha: ${{ steps.source.outputs.short_sha }}
       sha: ${{ steps.source.outputs.sha }}
       status: ${{ steps.registry.outputs.status }}
       digest: ${{ steps.registry.outputs.digest }}
@@ -69,8 +71,12 @@ jobs:
             echo 'Invalid version in apps/web/package.json.' >&2
             exit 1
           fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "tag=$version-imagepit-${sha:0:7}" >> "$GITHUB_OUTPUT"
+          {
+            echo "sha=$sha"
+            echo "tag=$version-imagepit-${sha:0:7}"
+            echo "tag_prefix=$version"
+            echo "short_sha=${sha:0:7}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Ensure the Docker Hub repository is private
         env:
@@ -230,7 +236,7 @@ jobs:
       ARCH: ${{ matrix.arch }}
       PLATFORM_STATUS: ${{ needs.preflight.outputs[format('{0}_status', matrix.arch)] }}
       SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
-      TAG: ${{ needs.preflight.outputs.tag }}
+      TAG: ${{ needs.preflight.outputs.tag_prefix }}-imagepit-${{ needs.preflight.outputs.short_sha }}
     steps:
       - name: Select the platform image tag
         id: source
@@ -304,7 +310,7 @@ jobs:
         shell: bash
         env:
           SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
-          TAG: ${{ needs.preflight.outputs.tag }}
+          TAG: ${{ needs.preflight.outputs.tag_prefix }}-imagepit-${{ needs.preflight.outputs.short_sha }}
           STATUS: ${{ needs.preflight.outputs.status }}
           EXISTING_DIGEST: ${{ needs.preflight.outputs.digest }}
         run: |
