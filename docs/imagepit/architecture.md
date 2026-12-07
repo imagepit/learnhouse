@@ -102,7 +102,7 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 
 ### 配備
 
-`imagepit-1.4.5`上で手動実行する[配備workflow](../../.github/workflows/imagepit-deploy.yml)が、同ブランチのHEADまたは指定された40桁のコミットSHAを取得します。指定SHAはフォークのリモートブランチから参照できる必要があります。
+`imagepit-main`上で手動実行する[配備workflow](../../.github/workflows/imagepit-deploy.yml)が、同ブランチのHEADまたは指定された40桁のコミットSHAを取得します。指定SHAはフォークのリモートブランチから参照できる必要があります。
 
 Actionsはlinux/amd64のCommunityイメージをビルドし、新規PostgreSQL・Redisでヘルスチェック、ログイン、pgvectorを検証します。非公開Docker Hubへpush後、`learnhouse-release`の`deploy/k8s`とイメージダイジェストを更新します。Argo CDは同ブランチを監視し、mbp16の`learnhouse`名前空間へ同期します。
 

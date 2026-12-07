@@ -10,7 +10,7 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 項目 | 内容 |
 | --- | --- |
 | 稼働URL・環境 | `https://learnhouse.image-pit.com`。mbp16のKubernetes、`learnhouse`名前空間に置くCommunity版PoC。公開経路はCloudflare Accessで保護 |
-| ベースブランチ | `imagepit-1.4.5`。IMAGEPITのアプリ改変と運用資材を集約するブランチ |
+| ベースブランチ | `imagepit-main`（固定）。IMAGEPITのアプリ改変と運用資材を集約するブランチ。上流の新しい版はタグを `git merge` して取り込む |
 | 配備ブランチ | `learnhouse-release`。Actionsが検証済みイメージのダイジェストと`deploy/k8s`を更新し、Argo CDが参照 |
 | 上流リポジトリ・基点バージョン | `learnhouse/learnhouse`の1.4.5。履歴上の基点は`6e5f3d20`。API・Web・Collabの版も1.4.5 |
 | 配備方式 | GitHub Actionsでlinux/amd64のCommunityイメージをビルド・起動検証し、非公開の`docker.io/imagepit/learnhouse`へpush。Argo CDで同期 |
@@ -98,8 +98,8 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 
 上流のREADMEは製品全体の案内として維持し、IMAGEPIT向けの入口をこの`IMAGEPIT.md`に置きます。日本語の構成・仕様文書は`docs/imagepit/`にまとめます。上流サイトは[docs/source.config.ts](docs/source.config.ts)で`docs/content/`を記事の読み込み先としており、今回の文書はサイトへの記事追加を伴いません。
 
-アプリと運用資材の変更は作業ブランチから`imagepit-1.4.5`向けのPRで確認します。`learnhouse-release`は配備結果を記録するブランチで、[配備workflow](.github/workflows/imagepit-deploy.yml)が更新します。マージ後の配備は同workflowの手動実行で行い、PRのマージだけでは配備されません。
+アプリと運用資材の変更は作業ブランチから`imagepit-main`向けのPRで確認します（`main`は上流の写しのまま維持）。`learnhouse-release`は配備結果を記録するブランチで、[配備workflow](.github/workflows/imagepit-deploy.yml)が更新します。マージ後の配備は同workflowの手動実行で行い、PRのマージだけでは配備されません。
 
-上流の既存ファイルを変更・追加した場合は、台帳 [scripts/imagepit/upstream-touchpoints.json](scripts/imagepit/upstream-touchpoints.json) を更新してコミットし、`node scripts/imagepit/upstream-touchpoints.mjs check`（および CI の `IMAGEPIT upstream touchpoints`）で整合性を確認します。上流の新しい版へ追従するときは、`base.tag`・`base.commit` を新しい基点へ更新したうえで棚卸しします。
+上流の新しい版へ追従するときは、`git fetch upstream --tags` の後に `node scripts/imagepit/upstream-touchpoints.mjs trial-merge <新しいタグ>` で衝突を確認し、`imagepit-main` から切った作業ブランチで `git merge <新しいタグ>` します。競合を解消したら、`scripts/imagepit/upstream-touchpoints.json` の `base.tag`・`base.commit` を新しい基点へ更新してコミットし、`node scripts/imagepit/upstream-touchpoints.mjs check`（および CI の `IMAGEPIT upstream touchpoints`）で整合性を確認します。上流タグを取り込む PR は、上流コミットを `imagepit-main` の祖先として残すため必ず **Create a merge commit** でマージします（squash・rebase は不可）。
 
 IMAGEPITのUIは[フォークの改変方針](IMAGEPIT-FORK-POLICY.md)に従い、必要な部品と依存をコピーして管理します。取り込み元の変更は必要なものを選び、LearnHouseの画面で確認します。公開・配布時の権利確認と対応ソースの扱いは同方針、[取り込み元の記録](apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md)、[LICENSE](LICENSE)を参照してください。
