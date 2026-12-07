@@ -32,7 +32,8 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | [ローカルJudge0](docs/local-judge0.md) | 受講者のApple Silicon MacでPython演習を実行する手順 |
 | [教材UIの取り込み元](apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md) | デザインシステムの基点とライセンス情報 |
 | [CLI](apps/cli/README.md) | 上流の開発・セルフホスト用CLI |
-| [E2Eと負荷計測](apps/e2e/README.md) | Playwrightによる検収とレッスン・クイズの同時利用計測 |
+| [E2Eテスト](apps/e2e/README.md) | Playwrightによる検収（上流） |
+| [同時負荷計測](docs/imagepit/load-testing.md) | レッスン・クイズの同時利用計測（IMAGEPIT独自） |
 | [SDK](packages/sdk/README.md) | API用TypeScript SDK |
 | [React表示部品](packages/react/README.md) | Reactアプリ向けの教材表示 |
 | [Vue表示部品](packages/vue/README.md) | Vueアプリ向けの教材表示 |

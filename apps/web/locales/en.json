@@ -1,19 +1,4 @@
 {
-  "local_judge0": {
-    "run_tests": "Run Tests",
-    "running": "Running…",
-    "stdout": "Standard output",
-    "empty_output": "(no output)",
-    "use_local": "Run public tests on the learner’s computer",
-    "use_local_hint": "Uses the learner’s local Python environment for practice. Grading is separate.",
-    "run": "Run on this computer",
-    "practice": "Local practice results",
-    "key_prompt": "Enter the local run key printed by the Judge0 setup script.",
-    "key": "Check the local run key.",
-    "connection": "Could not reach Judge0 on this computer. Check that it is running and Chrome allows local connections.",
-    "response": "Local Judge0 could not return a result.",
-    "timeout": "Local Judge0 did not respond in time."
-  },
   "common": {
     "hello": "Hello",
     "home": "Home",
@@ -2207,10 +2192,6 @@
       "correct_answer": "Correct",
       "incorrect_answer": "Wrong",
       "select_one": "Select one answer",
-      "question_position": "Question {{current}}/{{total}}",
-      "previous_question": "Previous question",
-      "next_question": "Next question",
-      "complete_before_submit": "Wait for the quiz to load and answer all questions before submitting.",
       "select_all_that_apply": "Select all that apply",
       "response_type_single": "Single answer",
       "response_type_multiple": "Multiple answers",
@@ -2241,7 +2222,6 @@
     "hand_in_confirm": "Your work will be handed in to your teacher. It is not graded.",
     "handed_in": "Handed in",
     "solution_title": "Model answer",
-    "quiz_solution_title": "Answers and explanations",
     "solution_download": "Download the model answer",
     "solution_locked_title": "Model answer locked",
     "solution_locked_on_submission": "Hand your work in and the model answer unlocks right away.",
@@ -3180,38 +3160,6 @@
         "rights_guide_button": "Rights Guide"
       },
       "settings": {
-        "gradebook": {
-          "learner": "Learner",
-          "download": "Download course CSV",
-          "chapter": "Chapter",
-          "unassigned": "Unassigned chapter",
-          "loading": "Loading grades…",
-          "error": "Could not load grades.",
-          "empty": "Grades appear after learners enroll and assignments are added.",
-          "report": {
-            "title": "Company results report",
-            "loading": "Loading report cohorts…",
-            "load_error": "Could not load report cohorts.",
-            "empty": "Link a user group named “Company / Session” to this course. Use a unique name for each session.",
-            "company": "Company",
-            "session": "Session",
-            "choose_company": "Select a company",
-            "choose_session": "Select a session",
-            "download": "Download PDF",
-            "download_csv": "Download CSV for this session",
-            "downloading": "Preparing file…",
-            "download_error": "Could not download the report.",
-            "conflict": "Check that this session has enrolled learners and that none are in another report cohort for this course."
-          },
-          "status": {
-            "not_submitted": "Not submitted",
-            "pending": "In progress",
-            "submitted": "Awaiting grading",
-            "late": "Late · awaiting grading",
-            "graded": "Graded",
-            "ungraded": "Submitted · ungraded"
-          }
-        },
         "tabs": {
           "general": "General",
           "content": "Content",
@@ -3220,8 +3168,7 @@
           "seo": "SEO",
           "certification": "Certification",
           "analytics": "Analytics",
-          "schedule": "Schedule",
-          "gradebook": "Gradebook"
+          "schedule": "Schedule"
         },
         "access_denied": {
           "title": "Access Denied",
@@ -7671,11 +7618,6 @@
         "apply": "Apply"
       },
       "image_block": {
-        "image_url": "Image URL",
-        "use_url": "Use URL",
-        "https_url_required": "Enter a valid HTTPS image URL.",
-        "alt_text": "Alternative text",
-        "load_failed": "The image could not be loaded.",
         "uploading": "Uploading image...",
         "drop_or_browse": "Drop your image here or click to browse",
         "supported_formats": "Supports JPG, PNG, WebP, and GIF",

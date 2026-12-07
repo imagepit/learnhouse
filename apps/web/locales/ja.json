@@ -1,19 +1,4 @@
 {
-  "local_judge0": {
-    "run_tests": "テストを実行",
-    "running": "実行中…",
-    "stdout": "標準出力",
-    "empty_output": "（出力なし）",
-    "use_local": "公開テストを受講者のPCで実行",
-    "use_local_hint": "練習には受講者のPCのPython環境を使います。提出後の採点は別に行います。",
-    "run": "このPCで実行",
-    "practice": "このPCでの実行結果（練習用）",
-    "key_prompt": "Judge0の起動スクリプトに表示されたローカル実行キーを入力してください。",
-    "key": "ローカル実行キーを確認してください。",
-    "connection": "このPCのJudge0に接続できません。起動状態とChromeのローカル接続許可を確認してください。",
-    "response": "ローカルJudge0が実行結果を返せませんでした。",
-    "timeout": "ローカルJudge0の応答が間に合いませんでした。"
-  },
   "common": {
     "hello": "こんにちは",
     "home": "ホーム",
@@ -2184,10 +2169,6 @@
       "correct_answer": "正解",
       "incorrect_answer": "不正解",
       "select_other": "答えを1つ選択してください",
-      "question_position": "問題 {{current}}/{{total}}",
-      "previous_question": "前の問題へ",
-      "next_question": "次の問題へ",
-      "complete_before_submit": "クイズの読み込み後、全問に回答してから提出してください。",
       "select_all_that_apply": "当てはまるものをすべて選択してください",
       "response_type_single": "単一回答",
       "response_type_multiple": "複数回答",
@@ -2218,7 +2199,6 @@
     "hand_in_confirm": "あなたの提出物が講師に提出されます。採点は行われません。",
     "handed_in": "提出済み",
     "solution_title": "模範解答",
-    "quiz_solution_title": "正解と解説",
     "solution_download": "模範解答をダウンロード",
     "solution_locked_title": "模範解答はロックされています",
     "solution_locked_on_submission": "提出すると、すぐに模範解答が表示されます。",
@@ -3153,38 +3133,6 @@
         "rights_guide_button": "権利ガイド"
       },
       "settings": {
-        "gradebook": {
-          "learner": "受講者",
-          "download": "コース全体のCSVをダウンロード",
-          "chapter": "章",
-          "unassigned": "章未設定",
-          "loading": "成績を読み込んでいます…",
-          "error": "成績を読み込めませんでした。",
-          "empty": "受講登録と課題の追加後に成績表が表示されます。",
-          "report": {
-            "title": "企業別の成績レポート",
-            "loading": "出力対象を読み込んでいます…",
-            "load_error": "出力対象を読み込めませんでした。",
-            "empty": "「企業名 / 開催回」という名前のユーザーグループをコースに紐づけてください。開催回ごとに異なる名前を使ってください。",
-            "company": "企業",
-            "session": "開催回",
-            "choose_company": "企業を選択",
-            "choose_session": "開催回を選択",
-            "download": "PDFをダウンロード",
-            "download_csv": "この開催回のCSVをダウンロード",
-            "downloading": "ファイルを作成しています…",
-            "download_error": "成績レポートをダウンロードできませんでした。",
-            "conflict": "開催回に受講登録済みの受講者がいることと、同じ受講者がこのコースの別の開催回に所属していないことを確認してください。"
-          },
-          "status": {
-            "not_submitted": "未提出",
-            "pending": "作業中",
-            "submitted": "採点待ち",
-            "late": "遅延提出・採点待ち",
-            "graded": "採点済み",
-            "ungraded": "提出済み・採点対象外"
-          }
-        },
         "tabs": {
           "general": "一般",
           "content": "コンテンツ",
@@ -3193,8 +3141,7 @@
           "seo": "SEO",
           "certification": "証明書",
           "analytics": "アナリティクス",
-          "schedule": "スケジュール",
-          "gradebook": "成績表"
+          "schedule": "スケジュール"
         },
         "access_denied": {
           "title": "アクセス拒否",
@@ -7386,11 +7333,6 @@
         "apply": "適用"
       },
       "image_block": {
-        "image_url": "画像URL",
-        "use_url": "URLを使う",
-        "https_url_required": "有効なHTTPSの画像URLを入力してください。",
-        "alt_text": "代替テキスト",
-        "load_failed": "画像を読み込めませんでした。",
         "uploading": "画像をアップロード中...",
         "drop_or_browse": "画像をここにドラッグするか、クリックして参照",
         "supported_formats": "JPG、PNG、WebP、GIFをサポート",

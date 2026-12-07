@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { SectionTableOfContents } from './TableOfContents'
+import { SectionTableOfContents } from './SectionTableOfContents'
 import { readerHref, resolveReaderLocation, type LessonSection } from './lessonSections'
 
 interface ReaderProps {

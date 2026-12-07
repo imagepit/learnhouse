@@ -1,0 +1,78 @@
+{
+  "local_judge0": {
+    "run_tests": "テストを実行",
+    "running": "実行中…",
+    "stdout": "標準出力",
+    "empty_output": "（出力なし）",
+    "use_local": "公開テストを受講者のPCで実行",
+    "use_local_hint": "練習には受講者のPCのPython環境を使います。提出後の採点は別に行います。",
+    "run": "このPCで実行",
+    "practice": "このPCでの実行結果（練習用）",
+    "key_prompt": "Judge0の起動スクリプトに表示されたローカル実行キーを入力してください。",
+    "key": "ローカル実行キーを確認してください。",
+    "connection": "このPCのJudge0に接続できません。起動状態とChromeのローカル接続許可を確認してください。",
+    "response": "ローカルJudge0が実行結果を返せませんでした。",
+    "timeout": "ローカルJudge0の応答が間に合いませんでした。"
+  },
+  "assignments": {
+    "quiz": {
+      "question_position": "問題 {{current}}/{{total}}",
+      "previous_question": "前の問題へ",
+      "next_question": "次の問題へ",
+      "complete_before_submit": "クイズの読み込み後、全問に回答してから提出してください。"
+    },
+    "quiz_solution_title": "正解と解説"
+  },
+  "dashboard": {
+    "courses": {
+      "settings": {
+        "gradebook": {
+          "learner": "受講者",
+          "download": "コース全体のCSVをダウンロード",
+          "chapter": "章",
+          "unassigned": "章未設定",
+          "loading": "成績を読み込んでいます…",
+          "error": "成績を読み込めませんでした。",
+          "empty": "受講登録と課題の追加後に成績表が表示されます。",
+          "report": {
+            "title": "企業別の成績レポート",
+            "loading": "出力対象を読み込んでいます…",
+            "load_error": "出力対象を読み込めませんでした。",
+            "empty": "「企業名 / 開催回」という名前のユーザーグループをコースに紐づけてください。開催回ごとに異なる名前を使ってください。",
+            "company": "企業",
+            "session": "開催回",
+            "choose_company": "企業を選択",
+            "choose_session": "開催回を選択",
+            "download": "PDFをダウンロード",
+            "download_csv": "この開催回のCSVをダウンロード",
+            "downloading": "ファイルを作成しています…",
+            "download_error": "成績レポートをダウンロードできませんでした。",
+            "conflict": "開催回に受講登録済みの受講者がいることと、同じ受講者がこのコースの別の開催回に所属していないことを確認してください。"
+          },
+          "status": {
+            "not_submitted": "未提出",
+            "pending": "作業中",
+            "submitted": "採点待ち",
+            "late": "遅延提出・採点待ち",
+            "graded": "採点済み",
+            "ungraded": "提出済み・採点対象外"
+          }
+        },
+        "tabs": {
+          "gradebook": "成績表"
+        }
+      }
+    }
+  },
+  "editor": {
+    "blocks": {
+      "image_block": {
+        "image_url": "画像URL",
+        "use_url": "URLを使う",
+        "https_url_required": "有効なHTTPSの画像URLを入力してください。",
+        "alt_text": "代替テキスト",
+        "load_failed": "画像を読み込めませんでした。"
+      }
+    }
+  }
+}

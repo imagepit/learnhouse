@@ -18,7 +18,7 @@ from src.db.usergroup_resources import UserGroupResource
 from src.db.usergroup_user import UserGroupUser
 from src.db.usergroups import UserGroup
 from src.db.users import PublicUser
-from src.routers.courses.courses import router
+from src.routers.courses.imagepit_gradebook import router
 from src.security.auth import get_current_user
 from src.security.features_utils.dependencies import require_courses_feature
 from src.services.courses.course_report import CourseReportCohort, list_course_report_cohorts, prepare_course_report
