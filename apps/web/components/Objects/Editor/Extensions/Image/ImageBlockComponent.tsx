@@ -12,9 +12,11 @@ import { useLHSession } from '@components/Contexts/LHSessionContext'
 import { constructAcceptValue } from '@/lib/constants';
 import Modal from '@components/Objects/StyledElements/Modal/Modal'
 import { useTranslation } from 'react-i18next'
+// IMAGEPIT: Outline画像配信・外部URL入力UI（CORE-232・CORE-233）
 import { activityImageUrl, httpsImageUrl, OUTLINE_IMAGE_MAX_WIDTH } from '@services/media/activityImages'
 import AIImageButton from '@components/Objects/AI/AIImageButton'
 import OutlineImagePreview from '@components/Objects/RichMarkdown/OutlineImagePreview'
+import { ImageExternalUrlControls } from './ImageExternalUrlControls'
 
 const SUPPORTED_FILES = constructAcceptValue(['jpg', 'png', 'webp', 'gif'])
 const UNSPLASH_UTM = '?utm_source=LearnHouse&utm_medium=referral'
@@ -400,40 +402,24 @@ function ImageBlockComponent(props: any) {
             </div>
           )}
 
-          {isEditable && !blockObject && !unsplashUrl && !hasOutlineRef && (
-            <div className="mt-3 flex flex-wrap items-end gap-2" contentEditable={false}>
-              <label className="flex flex-1 flex-col gap-1 text-sm">
-                {t('editor.blocks.image_block.image_url')}
-                <input
-                  type="url"
-                  value={urlInput ?? httpsImageUrl(props.node.attrs.externalUrl) ?? ''}
-                  onChange={(event) => setUrlInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault()
-                      saveUrl()
-                    }
-                  }}
-                  className="rounded-md border border-neutral-300 bg-white px-3 py-2"
-                />
-              </label>
-              <button type="button" className="rounded-md border border-neutral-300 px-3 py-2 text-sm" onClick={saveUrl}>
-                {t('editor.blocks.image_block.use_url')}
-              </button>
-            </div>
-          )}
-          {isEditable && (referenceUrl || hasOutlineRef) && (
-            <label className="mt-3 flex flex-col gap-1 text-sm" contentEditable={false}>
-              {t('editor.blocks.image_block.alt_text')}
-              <input
-                value={alt}
-                maxLength={500}
-                onChange={(event) => props.updateAttributes({ alt: event.target.value })}
-                className="rounded-md border border-neutral-300 bg-white px-3 py-2"
-              />
-            </label>
-          )}
-          {hasImageError && <p role="status" className="my-3 text-sm text-red-700">{t('editor.blocks.image_block.load_failed')}</p>}
+          {/* IMAGEPIT: 外部画像URL入力・altテキスト編集・読込エラー表示（CORE-232） */}
+          <ImageExternalUrlControls
+            isEditable={isEditable}
+            showUrlInput={!blockObject && !unsplashUrl && !hasOutlineRef}
+            showAltInput={Boolean(referenceUrl || hasOutlineRef)}
+            urlValue={urlInput ?? httpsImageUrl(props.node.attrs.externalUrl) ?? ''}
+            altValue={alt}
+            hasImageError={hasImageError}
+            labels={{
+              imageUrl: t('editor.blocks.image_block.image_url'),
+              useUrl: t('editor.blocks.image_block.use_url'),
+              altText: t('editor.blocks.image_block.alt_text'),
+              loadFailed: t('editor.blocks.image_block.load_failed'),
+            }}
+            onUrlChange={setUrlInput}
+            onSaveUrl={saveUrl}
+            onAltChange={(value) => props.updateAttributes({ alt: value })}
+          />
 
           {/* Error display */}
           {error && (

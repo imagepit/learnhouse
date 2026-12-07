@@ -13,9 +13,10 @@ import { useLHSession } from '@components/Contexts/LHSessionContext'
 import { useOrg } from '@components/Contexts/OrgContext'
 import { useCourse } from '@components/Contexts/CourseContext'
 import { getActivity } from '@services/courses/activities'
-import { getAssignmentFromActivityUUID } from '@services/courses/assignments'
 import { getActivityBlockMediaDirectory } from '@services/media/media'
+// IMAGEPIT: Outline画像URL解決と課題プレビュー取得フック（CORE-220・CORE-232）
 import { activityImageUrl } from '@services/media/activityImages'
+import { useImagepitAssignmentPreview } from './useImagepitAssignmentPreview'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -553,24 +554,16 @@ export default function ActivityPreview({
     }
   }, [autoFetch, hasInlineContent, fetched, loading, activity?.activity_uuid, accessToken])
 
-  const assignmentUuid = activity?.activity_type === 'TYPE_ASSIGNMENT' ? activity.activity_uuid : undefined
-  const [assignmentPreview, setAssignmentPreview] = useState<{
-    activityUuid: string; description: string; format: unknown
-  } | null>(null)
-  useEffect(() => {
-    if (!autoFetch || hasInlineContent || !assignmentUuid || !accessToken) return
-    let current = true
-    getAssignmentFromActivityUUID(assignmentUuid, accessToken).then((result) => {
-      const description = result.data?.description
-      if (current && result.success && typeof description === 'string') {
-        setAssignmentPreview({ activityUuid: assignmentUuid, description, format: result.data.description_format })
-      }
-    }).catch(() => {})
-    return () => { current = false }
-  }, [autoFetch, hasInlineContent, assignmentUuid, accessToken])
+  // IMAGEPIT: 課題プレビュー説明文の取得を専用フックへ委譲（CORE-220）
+  const savedAssignment = useImagepitAssignmentPreview(
+    autoFetch,
+    hasInlineContent,
+    activity?.activity_type,
+    activity?.activity_uuid,
+    accessToken,
+  )
 
   // The caller's `activity` always wins so a draft passed in stays visible.
-  const savedAssignment = autoFetch && assignmentPreview?.activityUuid === assignmentUuid ? assignmentPreview : null
   const display = hasInlineContent ? activity : savedAssignment ? {
     ...activity,
     content: { description: savedAssignment.description, description_format: savedAssignment.format },

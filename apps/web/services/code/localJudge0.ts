@@ -141,3 +141,8 @@ export async function runLocalPython(execution: LocalExecution) {
   }
   return results
 }
+
+/** LocalJudge0Error から翻訳キー（local_judge0.*）を返す。 */
+export function localJudge0ErrorKey(error: unknown): string {
+  return `local_judge0.${error instanceof LocalJudge0Error ? error.reason : 'response'}`
+}

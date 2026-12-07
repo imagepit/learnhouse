@@ -1,3 +1,4 @@
+// IMAGEPIT: 1問ずつの回答・移動UIとRichMarkdown組み込み（CORE-220・CORE-240）
 import RichMarkdown, { textFormat, type TextFormat } from '@components/Objects/RichMarkdown/RichMarkdown'
 import RichMarkdownField from '@components/Objects/RichMarkdown/RichMarkdownField'
 import { useAssignments } from '@components/Contexts/Assignments/AssignmentContext';

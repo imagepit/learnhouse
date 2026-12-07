@@ -116,26 +116,26 @@
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/AssignmentTaskGeneralEdit.tsx",
       "feature": "課題・リッチMarkdown",
-      "category": "移設予定",
-      "reason": "タスク編集へのRichMarkdownField組み込みを整理予定"
+      "category": "挙動の変更",
+      "reason": "タスク編集フォームへRichMarkdownFieldを組み込み（本体UIはRichMarkdownFieldへ分離済み）"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskCodeObject.tsx",
       "feature": "課題・ローカルJudge0",
-      "category": "移設予定",
-      "reason": "コード課題のRichMarkdown・ローカル実行UIを別コンポーネントへ分離予定"
+      "category": "挙動の変更",
+      "reason": "ローカルJudge0実行オプションと実行ボタンを追加（通信・エラー翻訳はlocalJudge0.tsへ分離済み）"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskFormObject.tsx",
       "feature": "課題・リッチMarkdown",
-      "category": "移設予定",
-      "reason": "フォーム課題へのRichMarkdown組み込みを整理予定"
+      "category": "挙動の変更",
+      "reason": "フォーム課題へRichMarkdown / RichMarkdownFieldを組み込み（本体UIは分離済み）"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx",
       "feature": "確認クイズ・リッチMarkdown",
-      "category": "移設予定",
-      "reason": "確認クイズの1問表示・解説・RichMarkdown組み込みを別コンポーネントへ分離予定"
+      "category": "挙動の変更",
+      "reason": "1問ずつの回答・移動UIとRichMarkdown組み込み（上流の回答stateと密結合のため挙動変更として管理）"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/[subpage]/page.tsx",
@@ -163,9 +163,9 @@
     },
     {
       "path": "apps/web/components/Objects/Activities/ActivityPreview/ActivityPreview.tsx",
-      "feature": "章リーダー・固定目次",
-      "category": "移設予定",
-      "reason": "プレビュー画面での章リーダー・画像表示調整を整理予定"
+      "feature": "課題・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "プレビューへのRichMarkdown・Outline画像表示とuseImagepitAssignmentPreviewフック接続"
     },
     {
       "path": "apps/web/components/Objects/Activities/Assignment/AssignmentBoxUI.tsx",
@@ -176,8 +176,8 @@
     {
       "path": "apps/web/components/Objects/Activities/Assignment/AssignmentStudentActivity.tsx",
       "feature": "確認クイズ",
-      "category": "移設予定",
-      "reason": "1問ずつ進む確認クイズUIを別コンポーネントへ分離予定"
+      "category": "挙動の変更",
+      "reason": "1問ずつ進む確認クイズと解説パネルの表示順制御（上流の提出フローと密結合のため挙動変更として管理）"
     },
     {
       "path": "apps/web/components/Objects/Activities/Assignment/AssignmentTools.tsx",
@@ -224,8 +224,8 @@
     {
       "path": "apps/web/components/Objects/Editor/Extensions/CodePlayground/CodePlaygroundComponent.tsx",
       "feature": "ローカルJudge0",
-      "category": "移設予定",
-      "reason": "ローカルJudge0でのPython実行処理を別フック／コンポーネントへ分離予定"
+      "category": "挙動の変更",
+      "reason": "ローカルJudge0実行ボタンと結果表示を追加（通信・エラー翻訳はlocalJudge0.tsへ分離済み）"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageBlock.ts",
@@ -236,8 +236,8 @@
     {
       "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageBlockComponent.tsx",
       "feature": "Outline画像配信",
-      "category": "移設予定",
-      "reason": "外部URL入力・Outline原本参照・alt編集UIを別コンポーネントへ分離予定"
+      "category": "挙動の変更",
+      "reason": "Outline原本参照・外部URL表示を追加（入力フォームとalt編集はImageExternalUrlControls.tsxへ分離済み）"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizBlockComponent.tsx",
@@ -254,8 +254,8 @@
     {
       "path": "apps/web/components/Objects/Modals/Activities/Assignments/EditAssignmentModal.tsx",
       "feature": "課題・クイズ採点",
-      "category": "移設予定",
-      "reason": "確認クイズ・解説開示設定フォームを別コンポーネントへ分離予定"
+      "category": "挙動の変更",
+      "reason": "説明・模範解答のRichMarkdownField組み込みとformatフィールド追加（本体UIはRichMarkdownFieldへ分離済み）"
     },
     {
       "path": "apps/web/components/Pages/Activity/FixedActivitySecondaryBar.tsx",
@@ -368,6 +368,10 @@
       "feature": "成績表・企業別レポート"
     },
     {
+      "path": "apps/web/components/Objects/Activities/ActivityPreview/useImagepitAssignmentPreview.ts",
+      "feature": "課題・リッチMarkdown"
+    },
+    {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/LessonSectionReader.tsx",
       "feature": "章リーダー・固定目次"
     },
@@ -378,6 +382,10 @@
     {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/lessonSections.ts",
       "feature": "章リーダー・固定目次"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageExternalUrlControls.tsx",
+      "feature": "Outline画像配信"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/RichMarkdown/",
