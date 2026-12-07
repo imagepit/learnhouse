@@ -135,7 +135,7 @@
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx",
       "feature": "確認クイズ・リッチMarkdown",
       "category": "挙動の変更",
-      "reason": "1問ずつ進む確認クイズ・採点後解説・RichMarkdown組み込み（上流の回答stateと密結合のため挙動変更として管理）"
+      "reason": "1問ずつの回答・移動UIとRichMarkdown組み込み（上流の回答stateと密結合のため挙動変更として管理）"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/[subpage]/page.tsx",
@@ -163,7 +163,7 @@
     },
     {
       "path": "apps/web/components/Objects/Activities/ActivityPreview/ActivityPreview.tsx",
-      "feature": "章リーダー・固定目次",
+      "feature": "課題・リッチMarkdown",
       "category": "挙動の変更",
       "reason": "プレビューへのRichMarkdown・Outline画像表示とuseImagepitAssignmentPreviewフック接続"
     },

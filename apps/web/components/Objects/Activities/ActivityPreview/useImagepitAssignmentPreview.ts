@@ -43,5 +43,7 @@ export function useImagepitAssignmentPreview(
     }
   }, [autoFetch, hasInlineContent, assignmentUuid, accessToken])
 
-  return assignmentPreview
+  return autoFetch && assignmentPreview?.activityUuid === assignmentUuid
+    ? assignmentPreview
+    : null
 }

@@ -555,7 +555,7 @@ export default function ActivityPreview({
   }, [autoFetch, hasInlineContent, fetched, loading, activity?.activity_uuid, accessToken])
 
   // IMAGEPIT: 課題プレビュー説明文の取得を専用フックへ委譲（CORE-220）
-  const assignmentPreview = useImagepitAssignmentPreview(
+  const savedAssignment = useImagepitAssignmentPreview(
     autoFetch,
     hasInlineContent,
     activity?.activity_type,
@@ -564,7 +564,6 @@ export default function ActivityPreview({
   )
 
   // The caller's `activity` always wins so a draft passed in stays visible.
-  const savedAssignment = autoFetch && assignmentPreview?.activityUuid === assignmentUuid ? assignmentPreview : null
   const display = hasInlineContent ? activity : savedAssignment ? {
     ...activity,
     content: { description: savedAssignment.description, description_format: savedAssignment.format },
