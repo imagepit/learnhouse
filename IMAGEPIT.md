@@ -86,6 +86,10 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 画像Workerの既存テスト | `apps/outline-image-worker` | `node --test worker.test.mjs` |
 | Playwrightの既存テスト | `apps/e2e` | `bun run test` |
 | 文書差分の空白検査 | リポジトリ直下 | `git diff --check` |
+| 上流差分台帳の検査 | リポジトリ直下 | `node scripts/imagepit/upstream-touchpoints.mjs check` |
+| 上流差分台帳の集計 | リポジトリ直下 | `node scripts/imagepit/upstream-touchpoints.mjs report` |
+| 上流の試しマージ | リポジトリ直下 | `node scripts/imagepit/upstream-touchpoints.mjs trial-merge <ref>` |
+| 台帳スクリプトのテスト | リポジトリ直下 | `node --test scripts/imagepit/upstream-touchpoints.test.mjs` |
 
 個別起動は接続先などの設定済み環境を前提とします。`npx learnhouse dev`は公開CLIを取得し、現在のチェックアウトで開発環境を用意します。E2Eの既定実行は公開イメージを起動するため、フォークの検証では[E2Eの接続先設定](apps/e2e/README.md)で対象のインスタンスを指定してください。負荷計測には専用のDB・Redis・画像バケットが必要です。
 
@@ -94,5 +98,7 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 上流のREADMEは製品全体の案内として維持し、IMAGEPIT向けの入口をこの`IMAGEPIT.md`に置きます。日本語の構成・仕様文書は`docs/imagepit/`にまとめます。上流サイトは[docs/source.config.ts](docs/source.config.ts)で`docs/content/`を記事の読み込み先としており、今回の文書はサイトへの記事追加を伴いません。
 
 アプリと運用資材の変更は作業ブランチから`imagepit-1.4.5`向けのPRで確認します。`learnhouse-release`は配備結果を記録するブランチで、[配備workflow](.github/workflows/imagepit-deploy.yml)が更新します。マージ後の配備は同workflowの手動実行で行い、PRのマージだけでは配備されません。
+
+上流の既存ファイルを変更・追加した場合は、台帳 [scripts/imagepit/upstream-touchpoints.json](scripts/imagepit/upstream-touchpoints.json) を更新してコミットし、`node scripts/imagepit/upstream-touchpoints.mjs check`（および CI の `IMAGEPIT upstream touchpoints`）で整合性を確認します。上流の新しい版へ追従するときは、`base.tag`・`base.commit` を新しい基点へ更新したうえで棚卸しします。
 
 IMAGEPITのUIは[フォークの改変方針](IMAGEPIT-FORK-POLICY.md)に従い、必要な部品と依存をコピーして管理します。取り込み元の変更は必要なものを選び、LearnHouseの画面で確認します。公開・配布時の権利確認と対応ソースの扱いは同方針、[取り込み元の記録](apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md)、[LICENSE](LICENSE)を参照してください。

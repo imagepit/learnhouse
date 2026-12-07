@@ -1,0 +1,459 @@
+{
+  "base": {
+    "repo": "learnhouse/learnhouse",
+    "tag": "1.4.5",
+    "commit": "6e5f3d20e6c058db3356110fcc6cbdd8fcb07a1d"
+  },
+  "modified": [
+    {
+      "path": "Dockerfile",
+      "feature": "成績表・PDF出力",
+      "category": "挙動の変更",
+      "reason": "日本語PDF生成用にfont-noto-cjkを追加"
+    },
+    {
+      "path": "apps/api/Dockerfile",
+      "feature": "成績表・PDF出力",
+      "category": "挙動の変更",
+      "reason": "日本語PDF生成用にfont-noto-cjkを追加"
+    },
+    {
+      "path": "apps/api/app.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "起動時のlifespanでOutline画像台帳を初期化"
+    },
+    {
+      "path": "apps/api/pyproject.toml",
+      "feature": "成績表・PDF出力",
+      "category": "挙動の変更",
+      "reason": "PDF生成用の依存fpdf2を追加"
+    },
+    {
+      "path": "apps/api/src/core/events/database.py",
+      "feature": "負荷計測",
+      "category": "移設予定",
+      "reason": "DB接続取得時間の計測プールとContextVarを別モジュールへ切り出し予定"
+    },
+    {
+      "path": "apps/api/src/db/courses/assignments.py",
+      "feature": "課題・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "課題・タスクのDBモデルに独自フィールドを追加"
+    },
+    {
+      "path": "apps/api/src/router.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "external_activity_imagesルーターをv1_routerへ登録"
+    },
+    {
+      "path": "apps/api/src/routers/courses/courses.py",
+      "feature": "成績表・企業別レポート",
+      "category": "移設予定",
+      "reason": "成績表・レポートの3エンドポイントを別FastAPIルーターへ分離予定"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/doc_ops.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "AIツールでの外部・Outline画像ブロックの扱いを拡張"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/assignments.py",
+      "feature": "課題・クイズ採点",
+      "category": "挙動の変更",
+      "reason": "採点条件成立後の解説開示・リッチMarkdown形式の検証を追加"
+    },
+    {
+      "path": "apps/api/src/services/courses/lms_import/package.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "LMSインポートパッケージの互換拡張"
+    },
+    {
+      "path": "apps/api/src/services/courses/transfer/import_service.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "コースインポート時にOutline画像参照を保持"
+    },
+    {
+      "path": "apps/api/src/tests/core/test_events_database.py",
+      "feature": "負荷計測",
+      "category": "移設予定",
+      "reason": "DB接続取得時間計測のテストを独立テストファイルへ分離予定"
+    },
+    {
+      "path": "apps/api/src/tests/lms_import/test_core_package.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "インポート拡張の回帰テストを追加"
+    },
+    {
+      "path": "apps/api/src/tests/security/test_assignment_content_gates.py",
+      "feature": "課題・クイズ採点",
+      "category": "挙動の変更",
+      "reason": "解説開示条件のセキュリティテストを追加"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_assignment_formative_mode.py",
+      "feature": "課題・クイズ採点",
+      "category": "挙動の変更",
+      "reason": "確認クイズ採点モードのテストを追加"
+    },
+    {
+      "path": "apps/api/uv.lock",
+      "feature": "成績表・PDF出力",
+      "category": "挙動の変更",
+      "reason": "fpdf2追加に伴うロックファイル更新"
+    },
+    {
+      "path": "apps/e2e/README.md",
+      "feature": "負荷計測",
+      "category": "移設予定",
+      "reason": "負荷計測手順をdocs/imagepit/へ移し上流READMEを無変更へ戻す予定"
+    },
+    {
+      "path": "apps/web/app/api/auth/[...path]/route.ts",
+      "feature": "内部API認証",
+      "category": "挙動の変更",
+      "reason": "サーバー側認証でLEARNHOUSE_INTERNAL_API_URLを優先参照"
+    },
+    {
+      "path": "apps/web/app/api/auth/token-exchange/route.ts",
+      "feature": "内部API認証",
+      "category": "挙動の変更",
+      "reason": "サーバー側トークン交換でLEARNHOUSE_INTERNAL_API_URLを優先参照"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "挙動の変更",
+      "reason": "アクティビティ画面で章リーダー表示へ接続"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/AssignmentTaskGeneralEdit.tsx",
+      "feature": "課題・リッチMarkdown",
+      "category": "移設予定",
+      "reason": "タスク編集へのRichMarkdownField組み込みを整理予定"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskCodeObject.tsx",
+      "feature": "課題・ローカルJudge0",
+      "category": "移設予定",
+      "reason": "コード課題のRichMarkdown・ローカル実行UIを別コンポーネントへ分離予定"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskFormObject.tsx",
+      "feature": "課題・リッチMarkdown",
+      "category": "移設予定",
+      "reason": "フォーム課題へのRichMarkdown組み込みを整理予定"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx",
+      "feature": "確認クイズ・リッチMarkdown",
+      "category": "移設予定",
+      "reason": "確認クイズの1問表示・解説・RichMarkdown組み込みを別コンポーネントへ分離予定"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/[subpage]/page.tsx",
+      "feature": "成績表・企業別レポート",
+      "category": "挙動の変更",
+      "reason": "コース管理画面へEditCourseGradebookタブを追加"
+    },
+    {
+      "path": "apps/web/bun.lock",
+      "feature": "デザインシステム部品",
+      "category": "挙動の変更",
+      "reason": "RichMarkdown依存パッケージ追加に伴うロックファイル更新"
+    },
+    {
+      "path": "apps/web/components/Contexts/Assignments/AssignmentContext.tsx",
+      "feature": "課題・クイズ採点",
+      "category": "挙動の変更",
+      "reason": "課題コンテキストへ採点・解説開示状態を追加"
+    },
+    {
+      "path": "apps/web/components/Contexts/Assignments/AssignmentDirtyTasksContext.tsx",
+      "feature": "課題・クイズ採点",
+      "category": "挙動の変更",
+      "reason": "未保存タスク状態管理の拡張"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/ActivityPreview/ActivityPreview.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "移設予定",
+      "reason": "プレビュー画面での章リーダー・画像表示調整を整理予定"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/Assignment/AssignmentBoxUI.tsx",
+      "feature": "確認クイズ",
+      "category": "挙動の変更",
+      "reason": "課題ボックスUIのレイアウト調整"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/Assignment/AssignmentStudentActivity.tsx",
+      "feature": "確認クイズ",
+      "category": "移設予定",
+      "reason": "1問ずつ進む確認クイズUIを別コンポーネントへ分離予定"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/Assignment/AssignmentTools.tsx",
+      "feature": "確認クイズ",
+      "category": "挙動の変更",
+      "reason": "課題ツールバーへの確認クイズ表示制御を追加"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/Assignment/assignmentUI.ts",
+      "feature": "確認クイズ",
+      "category": "挙動の変更",
+      "reason": "課題UIの定数・型拡張"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/DynamicCanva/CustomHeadingExtenstion.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "挙動の変更",
+      "reason": "見出しID生成の拡張"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/DynamicCanva/DynamicCanva.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "挙動の変更",
+      "reason": "LessonSectionReaderの組み込み"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/DynamicCanva/TableOfContents.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "移設予定",
+      "reason": "末尾に同居しているSectionTableOfContentsを別ファイルへ分離し上流無変更へ戻す予定"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/DynamicCanva/activityExtensions.ts",
+      "feature": "デザインシステム部品",
+      "category": "挙動の変更",
+      "reason": "RichMarkdownBlock拡張をアクティビティへ登録"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Editor.tsx",
+      "feature": "デザインシステム部品",
+      "category": "挙動の変更",
+      "reason": "RichMarkdownBlock拡張をエディターへ登録"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/EditorPreview.tsx",
+      "feature": "デザインシステム部品",
+      "category": "挙動の変更",
+      "reason": "RichMarkdownBlock拡張をプレビューへ登録"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/CodePlayground/CodePlaygroundComponent.tsx",
+      "feature": "ローカルJudge0",
+      "category": "移設予定",
+      "reason": "ローカルJudge0でのPython実行処理を別フック／コンポーネントへ分離予定"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageBlock.ts",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "外部URL・Outline参照属性をImageBlockへ追加"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageBlockComponent.tsx",
+      "feature": "Outline画像配信",
+      "category": "移設予定",
+      "reason": "外部URL入力・Outline原本参照・alt編集UIを別コンポーネントへ分離予定"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizBlockComponent.tsx",
+      "feature": "デザインシステム部品",
+      "category": "挙動の変更",
+      "reason": "クイズブロックでのRichMarkdown表示を追加"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/SlashCommands/slashCommandsConfig.tsx",
+      "feature": "デザインシステム部品",
+      "category": "挙動の変更",
+      "reason": "RichMarkdownブロックのスラッシュコマンドを追加"
+    },
+    {
+      "path": "apps/web/components/Objects/Modals/Activities/Assignments/EditAssignmentModal.tsx",
+      "feature": "課題・クイズ採点",
+      "category": "移設予定",
+      "reason": "確認クイズ・解説開示設定フォームを別コンポーネントへ分離予定"
+    },
+    {
+      "path": "apps/web/components/Pages/Activity/FixedActivitySecondaryBar.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "挙動の変更",
+      "reason": "章リーダー表示時の固定バー調整"
+    },
+    {
+      "path": "apps/web/locales/en.json",
+      "feature": "翻訳",
+      "category": "移設予定",
+      "reason": "IMAGEPIT独自キーを別JSONへ分離し上流i18n更新との衝突を回避予定"
+    },
+    {
+      "path": "apps/web/locales/fr.json",
+      "feature": "翻訳",
+      "category": "移設予定",
+      "reason": "IMAGEPIT独自キー（1件）を別JSONへ分離し上流無変更へ戻す予定"
+    },
+    {
+      "path": "apps/web/locales/ja.json",
+      "feature": "翻訳",
+      "category": "移設予定",
+      "reason": "IMAGEPIT独自キーを別JSONへ分離し上流i18n更新との衝突を回避予定"
+    },
+    {
+      "path": "apps/web/package.json",
+      "feature": "デザインシステム部品",
+      "category": "挙動の変更",
+      "reason": "RichMarkdown・shiki・pele等の依存パッケージを追加"
+    },
+    {
+      "path": "apps/web/styles/globals.css",
+      "feature": "デザインシステム部品・章リーダー",
+      "category": "移設予定",
+      "reason": "末尾の122行を別CSSへ分離し@import 1行のみにする予定"
+    }
+  ],
+  "added": [
+    {
+      "path": ".github/workflows/imagepit-deploy.yml",
+      "feature": "CI・配備"
+    },
+    {
+      "path": ".github/workflows/imagepit-touchpoints.yml",
+      "feature": "上流差分の台帳"
+    },
+    {
+      "path": "IMAGEPIT-FORK-POLICY.md",
+      "feature": "説明"
+    },
+    {
+      "path": "IMAGEPIT.md",
+      "feature": "説明"
+    },
+    {
+      "path": "apps/api/migrations/versions/core220_rich_text_formats.py",
+      "feature": "課題・リッチMarkdown"
+    },
+    {
+      "path": "apps/api/src/routers/external_activity_images.py",
+      "feature": "Outline画像配信"
+    },
+    {
+      "path": "apps/api/src/services/courses/course_gradebook.py",
+      "feature": "成績表・企業別レポート"
+    },
+    {
+      "path": "apps/api/src/services/courses/course_report.py",
+      "feature": "成績表・企業別レポート"
+    },
+    {
+      "path": "apps/api/src/services/media/outline_images.py",
+      "feature": "Outline画像配信"
+    },
+    {
+      "path": "apps/api/src/tests/routers/test_external_activity_images.py",
+      "feature": "Outline画像配信"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_course_gradebook.py",
+      "feature": "成績表・企業別レポート"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_course_report.py",
+      "feature": "成績表・企業別レポート"
+    },
+    {
+      "path": "apps/e2e/features/assignments/load/",
+      "feature": "負荷計測"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/25-rich-content.spec.ts",
+      "feature": "デザインシステム部品"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/26-lesson-section-reader.spec.ts",
+      "feature": "章リーダー・固定目次"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/26-sequential-quiz.spec.ts",
+      "feature": "確認クイズ"
+    },
+    {
+      "path": "apps/outline-image-worker/",
+      "feature": "Outline画像配信"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Course/EditCourseGradebook/",
+      "feature": "成績表・企業別レポート"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/DynamicCanva/LessonSectionReader.tsx",
+      "feature": "章リーダー・固定目次"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/DynamicCanva/lessonSections.ts",
+      "feature": "章リーダー・固定目次"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/RichMarkdown/",
+      "feature": "デザインシステム部品"
+    },
+    {
+      "path": "apps/web/components/Objects/RichMarkdown/",
+      "feature": "デザインシステム部品"
+    },
+    {
+      "path": "apps/web/services/code/localJudge0.ts",
+      "feature": "ローカルJudge0"
+    },
+    {
+      "path": "apps/web/services/courses/courseGradebook.ts",
+      "feature": "成績表・企業別レポート"
+    },
+    {
+      "path": "apps/web/services/media/activityImages.ts",
+      "feature": "Outline画像配信"
+    },
+    {
+      "path": "apps/web/services/media/outlineImagePreviews.ts",
+      "feature": "Outline画像配信"
+    },
+    {
+      "path": "apps/web/styles/rich-markdown.css",
+      "feature": "デザインシステム部品"
+    },
+    {
+      "path": "apps/web/tests/local-judge0.test.mjs",
+      "feature": "ローカルJudge0"
+    },
+    {
+      "path": "apps/web/tests/rich-markdown.test.mjs",
+      "feature": "デザインシステム部品"
+    },
+    {
+      "path": "deploy/",
+      "feature": "配備・バックアップ"
+    },
+    {
+      "path": "docs/imagepit/",
+      "feature": "説明"
+    },
+    {
+      "path": "docs/local-judge0.md",
+      "feature": "ローカルJudge0"
+    },
+    {
+      "path": "scripts/imagepit/",
+      "feature": "上流差分の台帳"
+    },
+    {
+      "path": "scripts/local-judge0/",
+      "feature": "ローカルJudge0"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+name: IMAGEPIT upstream touchpoints
+
+on:
+  push:
+    branches:
+      - "imagepit-main"
+      - "imagepit-*"
+  pull_request:
+    branches:
+      - "imagepit-main"
+      - "imagepit-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imagepit-touchpoints-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upstream-touchpoints:
+    if: github.repository == 'imagepit/learnhouse'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test upstream-touchpoints script
+        run: node --test scripts/imagepit/upstream-touchpoints.test.mjs
+
+      - name: Check upstream-touchpoints ledger
+        run: node scripts/imagepit/upstream-touchpoints.mjs check
