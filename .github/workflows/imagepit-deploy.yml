@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Full commit SHA from the public imagepit/learnhouse fork (defaults to imagepit-1.4.5)
+        description: Full commit SHA from the public imagepit/learnhouse fork (defaults to imagepit-main)
         type: string
         required: false
       promote:
@@ -25,7 +25,7 @@ env:
 
 jobs:
   preflight:
-    if: github.repository == 'imagepit/learnhouse' && github.ref == 'refs/heads/imagepit-1.4.5'
+    if: github.repository == 'imagepit/learnhouse' && github.ref == 'refs/heads/imagepit-main'
     runs-on: ubuntu-latest
     environment: presenton-dockerhub
     outputs:
