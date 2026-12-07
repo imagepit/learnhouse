@@ -5,6 +5,8 @@ import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import en from '../locales/en.json';
 import { loadDateLocale } from './format';
+// IMAGEPIT: 独自翻訳オーバーレイを locales/imagepit/*.json から適用
+import { applyImagepitBaseLocale, applyImagepitLocale } from './imagepitI18n';
 
 const LOCALE_LOADERS: Record<string, () => Promise<{ default: any }>> = {
   fr: () => import('../locales/fr.json'),
@@ -43,6 +45,8 @@ async function loadLocale(lng: string) {
   try {
     const mod = await LOCALE_LOADERS[code]();
     i18n.addResourceBundle(code, 'common', mod.default, true, true);
+    // IMAGEPIT: 遅延ロード言語へ独自翻訳キーをマージ
+    await applyImagepitLocale(i18n, code);
   } catch (e) {
     console.warn(`Failed to load locale: ${lng}`, e);
   }
@@ -69,6 +73,9 @@ i18n
       useSuspense: false,
     }
   });
+
+// IMAGEPIT: 英語の初期リソースへ独自翻訳キーをマージ
+applyImagepitBaseLocale(i18n);
 
 // Load the detected language if it's not English, and export the promise
 // so I18nProvider can wait for resources before rendering.

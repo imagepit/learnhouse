@@ -32,8 +32,8 @@
     {
       "path": "apps/api/src/core/events/database.py",
       "feature": "負荷計測",
-      "category": "移設予定",
-      "reason": "DB接続取得時間の計測プールとContextVarを別モジュールへ切り出し予定"
+      "category": "差し込み口",
+      "reason": "DB接続取得時間の計測ロジックをimagepit_db_metrics.pyへ分離し差し込み口のみ残す"
     },
     {
       "path": "apps/api/src/db/courses/assignments.py",
@@ -43,15 +43,9 @@
     },
     {
       "path": "apps/api/src/router.py",
-      "feature": "Outline画像配信",
-      "category": "挙動の変更",
-      "reason": "external_activity_imagesルーターをv1_routerへ登録"
-    },
-    {
-      "path": "apps/api/src/routers/courses/courses.py",
-      "feature": "成績表・企業別レポート",
-      "category": "移設予定",
-      "reason": "成績表・レポートの3エンドポイントを別FastAPIルーターへ分離予定"
+      "feature": "Outline画像配信 / 成績表・企業別レポート",
+      "category": "差し込み口",
+      "reason": "external_activity_imagesとimagepit_gradebookルーターをv1_routerへ登録"
     },
     {
       "path": "apps/api/src/services/ai/tools/doc_ops.py",
@@ -78,12 +72,6 @@
       "reason": "コースインポート時にOutline画像参照を保持"
     },
     {
-      "path": "apps/api/src/tests/core/test_events_database.py",
-      "feature": "負荷計測",
-      "category": "移設予定",
-      "reason": "DB接続取得時間計測のテストを独立テストファイルへ分離予定"
-    },
-    {
       "path": "apps/api/src/tests/lms_import/test_core_package.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
@@ -106,12 +94,6 @@
       "feature": "成績表・PDF出力",
       "category": "挙動の変更",
       "reason": "fpdf2追加に伴うロックファイル更新"
-    },
-    {
-      "path": "apps/e2e/README.md",
-      "feature": "負荷計測",
-      "category": "移設予定",
-      "reason": "負荷計測手順をdocs/imagepit/へ移し上流READMEを無変更へ戻す予定"
     },
     {
       "path": "apps/web/app/api/auth/[...path]/route.ts",
@@ -222,12 +204,6 @@
       "reason": "LessonSectionReaderの組み込み"
     },
     {
-      "path": "apps/web/components/Objects/Activities/DynamicCanva/TableOfContents.tsx",
-      "feature": "章リーダー・固定目次",
-      "category": "移設予定",
-      "reason": "末尾に同居しているSectionTableOfContentsを別ファイルへ分離し上流無変更へ戻す予定"
-    },
-    {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/activityExtensions.ts",
       "feature": "デザインシステム部品",
       "category": "挙動の変更",
@@ -288,22 +264,10 @@
       "reason": "章リーダー表示時の固定バー調整"
     },
     {
-      "path": "apps/web/locales/en.json",
+      "path": "apps/web/lib/i18n.ts",
       "feature": "翻訳",
-      "category": "移設予定",
-      "reason": "IMAGEPIT独自キーを別JSONへ分離し上流i18n更新との衝突を回避予定"
-    },
-    {
-      "path": "apps/web/locales/fr.json",
-      "feature": "翻訳",
-      "category": "移設予定",
-      "reason": "IMAGEPIT独自キー（1件）を別JSONへ分離し上流無変更へ戻す予定"
-    },
-    {
-      "path": "apps/web/locales/ja.json",
-      "feature": "翻訳",
-      "category": "移設予定",
-      "reason": "IMAGEPIT独自キーを別JSONへ分離し上流i18n更新との衝突を回避予定"
+      "category": "差し込み口",
+      "reason": "IMAGEPIT独自翻訳オーバーレイをimagepitI18n.tsからマージ適用"
     },
     {
       "path": "apps/web/package.json",
@@ -314,8 +278,8 @@
     {
       "path": "apps/web/styles/globals.css",
       "feature": "デザインシステム部品・章リーダー",
-      "category": "移設予定",
-      "reason": "末尾の122行を別CSSへ分離し@import 1行のみにする予定"
+      "category": "差し込み口",
+      "reason": "rich-markdown.cssとimagepit-reader.cssの@importのみを残す"
     }
   ],
   "added": [
@@ -340,6 +304,14 @@
       "feature": "課題・リッチMarkdown"
     },
     {
+      "path": "apps/api/src/core/events/imagepit_db_metrics.py",
+      "feature": "負荷計測"
+    },
+    {
+      "path": "apps/api/src/routers/courses/imagepit_gradebook.py",
+      "feature": "成績表・企業別レポート"
+    },
+    {
       "path": "apps/api/src/routers/external_activity_images.py",
       "feature": "Outline画像配信"
     },
@@ -354,6 +326,10 @@
     {
       "path": "apps/api/src/services/media/outline_images.py",
       "feature": "Outline画像配信"
+    },
+    {
+      "path": "apps/api/src/tests/core/test_imagepit_db_metrics.py",
+      "feature": "負荷計測"
     },
     {
       "path": "apps/api/src/tests/routers/test_external_activity_images.py",
@@ -396,6 +372,10 @@
       "feature": "章リーダー・固定目次"
     },
     {
+      "path": "apps/web/components/Objects/Activities/DynamicCanva/SectionTableOfContents.tsx",
+      "feature": "章リーダー・固定目次"
+    },
+    {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/lessonSections.ts",
       "feature": "章リーダー・固定目次"
     },
@@ -406,6 +386,14 @@
     {
       "path": "apps/web/components/Objects/RichMarkdown/",
       "feature": "デザインシステム部品"
+    },
+    {
+      "path": "apps/web/lib/imagepitI18n.ts",
+      "feature": "翻訳"
+    },
+    {
+      "path": "apps/web/locales/imagepit/",
+      "feature": "翻訳"
     },
     {
       "path": "apps/web/services/code/localJudge0.ts",
@@ -424,8 +412,16 @@
       "feature": "Outline画像配信"
     },
     {
+      "path": "apps/web/styles/imagepit-reader.css",
+      "feature": "デザインシステム部品・章リーダー"
+    },
+    {
       "path": "apps/web/styles/rich-markdown.css",
       "feature": "デザインシステム部品"
+    },
+    {
+      "path": "apps/web/tests/imagepit-i18n.test.mjs",
+      "feature": "翻訳"
     },
     {
       "path": "apps/web/tests/local-judge0.test.mjs",

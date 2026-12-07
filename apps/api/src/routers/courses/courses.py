@@ -1,10 +1,9 @@
-from typing import List, Literal, Optional
+from typing import List, Optional
 import json
 import os
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, Form, Request, Query, BackgroundTasks
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator
-from starlette.concurrency import run_in_threadpool
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -26,18 +25,6 @@ from src.db.courses.courses import (
 from src.security.auth import get_current_user
 from src.security.features_utils.dependencies import require_courses_feature
 from src.security.rbac import check_resource_access, AccessAction
-from src.services.courses.course_gradebook import (
-    CourseGradebook,
-    get_course_gradebook,
-    require_course_gradebook_access,
-)
-from src.services.courses.course_report import (
-    CourseReportCohort,
-    list_course_report_cohorts,
-    prepare_course_report,
-    render_course_report,
-    render_course_report_csv,
-)
 from src.services.courses.courses import (
     create_course,
     get_course,
@@ -518,63 +505,6 @@ async def api_get_course_by_id(
     """
     return await get_course_by_id(
         request, course_id, current_user=current_user, db_session=db_session
-    )
-
-
-@router.get("/{course_uuid}/gradebook", response_model=CourseGradebook)
-async def api_get_course_gradebook(
-    request: Request,
-    response: Response,
-    course_uuid: str,
-    current_user: PublicUser = Depends(get_current_user),
-    db_session: AsyncSession = Depends(get_db_session),
-) -> CourseGradebook:
-    gradebook = await get_course_gradebook(request, course_uuid, current_user, db_session)
-    response.headers["Cache-Control"] = "private, no-store"
-    return gradebook
-
-
-@router.get("/{course_uuid}/gradebook/report-cohorts", response_model=list[CourseReportCohort])
-async def api_list_course_report_cohorts(
-    request: Request,
-    response: Response,
-    course_uuid: str,
-    current_user: PublicUser = Depends(get_current_user),
-    db_session: AsyncSession = Depends(get_db_session),
-) -> list[CourseReportCohort]:
-    course = await require_course_gradebook_access(request, course_uuid, current_user, db_session)
-    response.headers["Cache-Control"] = "private, no-store"
-    return await list_course_report_cohorts(course, db_session)
-
-
-@router.post(
-    "/{course_uuid}/gradebook/report.{format}",
-    response_class=Response,
-    responses={200: {"content": {"application/pdf": {}, "text/csv": {}}}},
-)
-async def api_download_course_report(
-    request: Request,
-    course_uuid: str,
-    format: Literal["pdf", "csv"],
-    selection: CourseReportCohort,
-    current_user: PublicUser = Depends(get_current_user),
-    db_session: AsyncSession = Depends(get_db_session),
-) -> Response:
-    course = await require_course_gradebook_access(request, course_uuid, current_user, db_session)
-    report = await prepare_course_report(course, selection, db_session)
-    # Release the read transaction before the CPU-bound font subsetting.
-    await db_session.rollback()
-    render, media_type = (render_course_report, "application/pdf") if format == "pdf" else (
-        render_course_report_csv, "text/csv",
-    )
-    content = await run_in_threadpool(render, report)
-    return Response(
-        content=content,
-        media_type=media_type,
-        headers={
-            "Content-Disposition": f'attachment; filename="course-report-{selection.group_id}.{format}"',
-            "Cache-Control": "private, no-store",
-        },
     )
 
 

@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends
 from src.routers import admin as admin_router_module
 from src.routers import code_execution
 from src.routers import code_submissions
+# IMAGEPIT: Outline画像配信と成績表・企業別レポートの独自ルーター登録
 from src.routers import health, external_activity_images
+from src.routers.courses import imagepit_gradebook
 from src.routers import demo as demo_router_module
 from src.routers import instance
 from src.routers import plans
@@ -205,6 +207,7 @@ v1_router.include_router(
     prefix="/admin",
     tags=["admin"],
 )
+v1_router.include_router(imagepit_gradebook.router, prefix="/courses", tags=["courses"])
 v1_router.include_router(courses.router, prefix="/courses", tags=["courses"])
 v1_router.include_router(
     migration_router_module.router,
