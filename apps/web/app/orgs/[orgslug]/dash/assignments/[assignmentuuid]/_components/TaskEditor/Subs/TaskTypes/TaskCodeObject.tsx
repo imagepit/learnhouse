@@ -40,9 +40,10 @@ import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { v4 as uuidv4 } from 'uuid'
 import { useTranslation } from 'react-i18next'
+// IMAGEPIT: 受講者PCのローカルJudge0によるPython実行（CORE-241）
 import {
   LOCAL_PYTHON_LANGUAGE_ID,
-  LocalJudge0Error,
+  localJudge0ErrorKey,
   requestLocalJudge0Key,
   runLocalPython,
 } from '@services/code/localJudge0'
@@ -594,7 +595,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       setLocalResults(output)
       setShowResults(true)
     } catch (error) {
-      toast.error(t(`local_judge0.${error instanceof LocalJudge0Error ? error.reason : 'response'}`))
+      toast.error(t(localJudge0ErrorKey(error)))
     } finally {
       setIsRunning(false)
     }

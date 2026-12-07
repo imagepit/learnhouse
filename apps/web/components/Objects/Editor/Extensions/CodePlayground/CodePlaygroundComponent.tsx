@@ -35,9 +35,10 @@ import { useOrg } from '@components/Contexts/OrgContext'
 import { useCourse } from '@components/Contexts/CourseContext'
 import { uploadSqliteDb } from '@services/blocks/CodePlayground/sqlite'
 import { getAPIUrl } from '@services/config/config'
+// IMAGEPIT: 受講者PCのローカルJudge0によるPython実行（CORE-241）
 import {
   LOCAL_PYTHON_LANGUAGE_ID,
-  LocalJudge0Error,
+  localJudge0ErrorKey,
   requestLocalJudge0Key,
   runLocalPython,
 } from '@services/code/localJudge0'
@@ -939,7 +940,7 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
       parsedErrorsRef.current = parseErrors(output[0]?.stderr ?? null, output[0]?.compile_output ?? null)
       cmViewRef.current?.dispatch({})
     } catch (error) {
-      setLocalRunError(t(`local_judge0.${error instanceof LocalJudge0Error ? error.reason : 'response'}`))
+      setLocalRunError(t(localJudge0ErrorKey(error)))
     } finally {
       setIsRunning(false)
     }

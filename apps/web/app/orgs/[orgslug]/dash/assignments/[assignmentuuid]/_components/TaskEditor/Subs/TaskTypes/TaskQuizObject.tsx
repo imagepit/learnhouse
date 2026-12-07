@@ -1,3 +1,4 @@
+// IMAGEPIT: 確認クイズの1問表示・解説・RichMarkdown組み込み（CORE-219・CORE-220・CORE-240）
 import RichMarkdown, { textFormat, type TextFormat } from '@components/Objects/RichMarkdown/RichMarkdown'
 import RichMarkdownField from '@components/Objects/RichMarkdown/RichMarkdownField'
 import { useAssignments } from '@components/Contexts/Assignments/AssignmentContext';
