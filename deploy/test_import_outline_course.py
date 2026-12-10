@@ -47,6 +47,7 @@ class OutlineAPI:
         self.endpoint = "https://" + "1" * 32 + ".r2.cloudflarestorage.com"
         self.signed = f"{self.endpoint}/outline-originals/uploads/sample.png?X-Amz-Signature=example"
         self.collection = uuid()
+        self.attachment_owner = self.text
         self.docs = {}
         self.add_doc(self.root, "研修", None)
         self.add_doc(self.edition, "v1系", self.root)
@@ -79,10 +80,10 @@ class OutlineAPI:
                 doc["text"] = f"```json\n{json.dumps({'outlineCourse': self.binding})}\n```\n"
             return {"data": doc}
         if path == "/api/attachments.list":
-            if payload["documentId"] == self.text and payload.get("userId") == self.uploader:
+            if payload.get("documentId") == self.attachment_owner and payload.get("userId") == self.uploader:
                 # The target is on the second page of the owning group's attachments.
                 ref = self.ref if payload["offset"] else uuid()
-                row = {"id": ref, "documentId": self.text, "contentType": "image/png", "size": 7}
+                row = {"id": ref, "documentId": self.attachment_owner, "contentType": "image/png", "size": "7"}
                 return {"data": [row], "pagination": {"total": 2}}
             return {"data": [], "pagination": {"total": 0}}
         assert path == "/api/attachments.redirect" and redirect and payload == {"id": self.ref}
@@ -222,12 +223,23 @@ class ImportTest(unittest.TestCase):
         with self.assertRaisesRegex(importer.CourseImportError, "could not verify"):
             outline.attachments(document, [self.outline_api.ref], uuid())
 
+    def test_unassigned_attachment_must_be_referenced_by_a_chapter_in_the_edition(self):
+        self.outline_api.attachment_owner = None
+        source = self.source()
+        outline = importer.Outline(self.outline_api)
+        document = source.groups["text"][0].document
+        images = outline.attachments(document, [self.outline_api.ref], self.outline_api.edition)
+        self.assertEqual([(item["document_id"], item["size"]) for item in images], [(self.outline_api.first, 7)])
+        with self.assertRaisesRegex(importer.CourseImportError, "could not verify"):
+            outline.attachments(document, [self.outline_api.ref], uuid())
+
     def test_create_update_and_reorder_preserves_existing_ids_and_visibility(self):
         source = self.source()
         tree, chapters, activities = importer.import_course(self.api, source, self.api.find_course(source.binding))
         self.assertEqual(len(tree["chapters"]), 2)
         self.assertFalse(tree["published"] or tree["public"])
         self.assertFalse(any(row["published"] for row in activities.values()))
+        self.assertTrue(all(row["extra_metadata"]["reader_layout"] == "sections" for row in activities.values()))
         self.assertIn(("PUT", f"/chapters/course/{tree['course_uuid']}/order"),
                       [(method, path) for method, path, _ in self.learnhouse_api.writes])
 
@@ -236,6 +248,9 @@ class ImportTest(unittest.TestCase):
         stored["public"] = stored["published"] = True
         stored["chapters"].reverse()
         stored["chapters"][1]["activities"][0]["published"] = True
+        stored_metadata = stored["chapters"][1]["activities"][0]["extra_metadata"]
+        del stored_metadata["reader_layout"]
+        stored_metadata["custom"] = "keep"
         other = self.api.chapter(tree["id"], "practice", None)
         stored["chapters"][-1]["extra_metadata"] = None
         manual = {**stored["chapters"][1]["activities"][0], "id": 800, "activity_uuid": uuid("activity_"),
@@ -260,6 +275,8 @@ class ImportTest(unittest.TestCase):
         updated = activities2[self.outline_api.first]
         self.assertEqual(updated["current_version"], 2)
         self.assertTrue(updated["published"])
+        self.assertEqual(updated["extra_metadata"]["reader_layout"], "sections")
+        self.assertEqual(updated["extra_metadata"]["custom"], "keep")
         self.assertIn("新しい本文", updated["content"]["content"][1]["attrs"]["source"])
         writes = len(self.learnhouse_api.writes)
         importer.import_course(self.api, source, self.api.find_course(source.binding))
@@ -288,6 +305,14 @@ class ImportTest(unittest.TestCase):
         imported["images"][0] = {**old, "object_key": "uploads/conflict.png"}
         with self.assertRaisesRegex(importer.CourseImportError, "Conflicting Outline image catalog"):
             importer.merge_catalog(current, imported)
+
+    def test_catalog_merge_accepts_extensionless_rasters_and_rejects_extensionless_svg(self):
+        raster = {**catalog_image(), "object_key": "uploads/image", "content_type": "image/png"}
+        current = {"version": 1, "images": []}
+        self.assertEqual(importer.merge_catalog(current, {"version": 1, "images": [raster]})["images"], [raster])
+        svg = {**raster, "content_type": "image/svg+xml"}
+        with self.assertRaisesRegex(importer.CourseImportError, "Invalid Outline image catalog object"):
+            importer.merge_catalog(current, {"version": 1, "images": [svg]})
 
     def test_main_dry_run_only_prints_counts(self):
         env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
@@ -327,7 +352,8 @@ class ImportTest(unittest.TestCase):
         self.assertIn(existing, merged["images"])
         self.assertEqual(len(merged["images"]), 2)
         self.assertNotIn("X-Amz", json.dumps(merged))
-        s3.head_object.assert_called_once_with(Bucket="outline-originals", Key="uploads/sample.png")
+        self.assertEqual([call.kwargs for call in s3.head_object.call_args_list],
+                         [{"Bucket": "outline-originals", "Key": "uploads/sample.png"}] * 2)
 
     def test_http_errors_do_not_disclose_response_or_credential(self):
         api = importer.Api("https://example.invalid", "mock-key")
@@ -431,6 +457,29 @@ class ImportTest(unittest.TestCase):
                                                  "HeadObject")
         with self.assertRaisesRegex(importer.CourseImportError, r"^R2 HEAD HTTP 403 \(AccessDenied\)$"):
             importer.check_r2_object(s3, "uploads/sample.png")
+        s3.get_object.assert_not_called()
+
+    def test_r2_probe_waits_for_401_to_clear_before_get(self):
+        s3 = Mock()
+        denial = ClientError({"ResponseMetadata": {"HTTPStatusCode": 401}}, "HeadObject")
+        s3.head_object.side_effect = [denial, denial, {"ResponseMetadata": {"HTTPStatusCode": 200}}]
+        s3.get_object.return_value = {"ResponseMetadata": {"HTTPStatusCode": 206}, "Body": Mock()}
+        with (patch.object(importer.time, "monotonic", side_effect=[100, 100, 110]),
+              patch.object(importer.time, "sleep") as sleep, contextlib.redirect_stdout(io.StringIO())):
+            importer.check_r2_object(s3, "uploads/sample.png")
+        self.assertEqual([call.args for call in sleep.call_args_list], [(10,), (10,)])
+        self.assertEqual([call[0] for call in s3.mock_calls], ["head_object"] * 3 + ["get_object"])
+
+    def test_r2_probe_stops_after_120_seconds_of_401(self):
+        s3 = Mock()
+        s3.head_object.side_effect = ClientError({"ResponseMetadata": {"HTTPStatusCode": 401},
+                                                  "Error": {"Code": "401"}}, "HeadObject")
+        with (patch.object(importer.time, "monotonic", side_effect=[0, *range(0, 121, 10)]),
+              patch.object(importer.time, "sleep") as sleep,
+              self.assertRaisesRegex(importer.CourseImportError, r"^R2 HEAD HTTP 401 \(401\)$")):
+            importer.check_r2_object(s3, "uploads/sample.png")
+        self.assertEqual(s3.head_object.call_count, 13)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(10,)] * 12)
         s3.get_object.assert_not_called()
 
     def test_broker_verification_failure_stops_before_learnhouse_access(self):

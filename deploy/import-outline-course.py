@@ -252,7 +252,9 @@ class Outline:
 
     @cache
     def listed_attachments(self, document_id, user_id):
-        query = {"documentId": document_id, "limit": 100, "offset": 0}
+        query = {"limit": 100, "offset": 0}
+        if document_id:
+            query["documentId"] = document_id
         if user_id:
             query["userId"] = user_id
         result = {}
@@ -260,9 +262,10 @@ class Outline:
             response = self.api.request("POST", "/api/attachments.list", payload=query)
             batch = response["data"]
             for attachment in batch:
-                if attachment["documentId"] != document_id:
+                if attachment["documentId"] == document_id:
+                    result[attachment["id"]] = attachment
+                elif document_id:
                     raise CourseImportError("Outline returned attachments for a different document")
-                result[attachment["id"]] = attachment
             query["offset"] += len(batch)
             if not batch or query["offset"] >= response["pagination"]["total"]:
                 return result
@@ -271,33 +274,44 @@ class Outline:
     def signed_url(self, ref):
         return self.api.request("POST", "/api/attachments.redirect", payload={"id": ref}, redirect=True)
 
+    def attachment_uploaders(self, doc):
+        return dict.fromkeys((None, *(doc.get("collaboratorIds") or []), *self.attachment_users,
+                              *(doc[key].get("id") for key in ("createdBy", "updatedBy") if doc.get(key))))
+
     def attachments(self, doc, refs, edition_id):
         missing = set(refs)
         items = {}
-        owner = doc
-        for _ in range(2):
-            users = dict.fromkeys((None, *(owner.get("collaboratorIds") or []), *self.attachment_users,
-                                   *(owner.get(key, {}).get("id") for key in ("createdBy", "updatedBy")
-                                     if owner.get(key))))
+
+        def collect(document_id, users):
             for user_id in users:
-                rows = self.listed_attachments(owner["id"], user_id)
+                rows = self.listed_attachments(document_id, user_id)
                 for ref in missing.intersection(rows):
                     items[ref] = rows[ref]
                 missing.difference_update(items)
                 if not missing:
-                    break
-            if not missing or owner is not doc or not doc.get("parentDocumentId"):
-                break
-            owner = self.document(image_plan.uuid_value(doc["parentDocumentId"]))
-            if owner["parentDocumentId"] != edition_id or owner["collectionId"] != doc["collectionId"]:
-                break
+                    return
+
+        doc_users = self.attachment_uploaders(doc)
+        collect(doc["id"], doc_users)
+        if missing and doc.get("parentDocumentId"):
+            group = self.document(image_plan.uuid_value(doc["parentDocumentId"]))
+            if group["parentDocumentId"] == edition_id and group["collectionId"] == doc["collectionId"]:
+                group_users = self.attachment_uploaders(group)
+                collect(group["id"], group_users)
+                if missing:
+                    # Outline can leave pasted images without a documentId.
+                    # Only match this chapter's references from its known uploaders.
+                    collect(None, dict.fromkeys((*doc_users, *group_users)))
         if missing:
             raise CourseImportError(f"Outline could not verify {len(missing)} image attachments for {doc['id']}")
-        return [
-            {"id": ref, "document_id": doc["id"], "signedUrl": self.signed_url(ref),
-             "contentType": items[ref]["contentType"], "size": items[ref]["size"]}
-            for ref in sorted(items)
-        ]
+        records = []
+        for ref, item in sorted(items.items()):
+            size = item["size"]
+            if type(size) is not int and not (isinstance(size, str) and size.isdecimal()):
+                raise CourseImportError("Outline returned an invalid attachment size")
+            records.append({"id": ref, "document_id": doc["id"], "signedUrl": self.signed_url(ref),
+                            "contentType": item["contentType"], "size": int(size)})
+        return records
 
 
 @dataclass
@@ -447,7 +461,8 @@ class LearnHouse:
         if not current:
             return self.api.request("POST", "/activities/", payload={
                 **ACTIVITY_TYPE, "name": name, "chapter_id": chapter_id, "published": False,
-                "content": lesson.content, "extra_metadata": {"outline": {"documentId": lesson.document["id"]}},
+                "content": lesson.content,
+                "extra_metadata": {"reader_layout": "sections", "outline": {"documentId": lesson.document["id"]}},
             })
         uuid = image_plan.uuid_value(current["activity_uuid"], "activity_")
         path = f"/activities/{uuid}"
@@ -457,6 +472,9 @@ class LearnHouse:
             raise CourseImportError(f"LearnHouse activity changed after planning: {uuid}")
         changes = {key: value for key, value in {**ACTIVITY_TYPE, "name": name, "content": lesson.content}.items()
                    if before[key] != value}
+        metadata = before["extra_metadata"]
+        if "reader_layout" not in metadata:
+            changes["extra_metadata"] = {**metadata, "reader_layout": "sections"}
         if not changes:
             return before
         self.api.request("PUT", path, payload=changes)
@@ -552,7 +570,7 @@ def merge_catalog(existing, imported):
             if (not object_key.startswith("uploads/") or len(object_key.encode()) > 1024 or "\\" in object_key
                     or any(ord(char) < 32 or ord(char) == 127 for char in object_key)
                     or any(part in {"", ".", ".."} for part in object_key.split("/"))
-                    or not mime or image_plan.MIMES.get(Path(object_key).suffix.lower()) != mime):
+                    or not image_plan.matches_image_type(object_key, mime)):
                 raise CourseImportError("Invalid Outline image catalog object")
             previous = images.setdefault(key, entry)
             if (previous["object_key"], previous["content_type"]) != (object_key, mime):
@@ -628,13 +646,30 @@ def diagnose_r2_object(key):
         print(f"S3 HeadObject +{offset}s HTTP {status}", flush=True)
 
 
+def wait_for_r2_head(head):
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            return head()
+        except ClientError as error:
+            if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 401:
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(10, remaining))
+
+
 def check_r2_object(s3, key):
-    for method, operation, options in (
-        ("HEAD", s3.head_object, {}),
-        ("GET", s3.get_object, {"Range": "bytes=0-0"}),
+    def head():
+        return wait_for_r2_head(lambda: s3.head_object(Bucket=image_plan.BUCKET, Key=key))
+
+    for method, operation in (
+        ("HEAD", head),
+        ("GET", lambda: s3.get_object(Bucket=image_plan.BUCKET, Key=key, Range="bytes=0-0")),
     ):
         try:
-            response = operation(Bucket=image_plan.BUCKET, Key=key, **options)
+            response = operation()
         except ClientError as error:
             status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
             code = error.response.get("Error", {}).get("Code", "Unknown")
@@ -643,7 +678,7 @@ def check_r2_object(s3, key):
             raise CourseImportError(f"R2 {method} HTTP {status} ({code})") from None
         if method == "GET":
             response["Body"].close()
-        print(f"R2 {method} HTTP {response['ResponseMetadata']['HTTPStatusCode']}")
+        print(f"R2 {method} HTTP {response['ResponseMetadata']['HTTPStatusCode']}", flush=True)
 
 
 def write_json(path, value):
@@ -718,14 +753,15 @@ def main():
                 doc = lesson.document
                 refs = [ref for ref, _ in image_plan.document_images(doc["text"])]
                 attachments[doc["id"]] = outline.attachments(doc, refs, source.edition_document_id) if refs else []
-        has_attachments = any(attachments.values())
-        if has_attachments and not args.check_r2_object:
+        first_attachment = next((items[0] for items in attachments.values() if items), None)
+        if first_attachment and not args.check_r2_object:
             endpoint, s3 = r2_reader()
+            wait_for_r2_head(lambda: image_plan.object_metadata(first_attachment, endpoint, s3))
 
         args.out.mkdir(mode=0o700)
         course, chapters, activities = import_course(api, source, current)
         snapshots = get_snapshot(source, course, activities, attachments)
-        if has_attachments:
+        if first_attachment:
             catalog, plan = image_plan.prepare(snapshots, endpoint, s3)
             if plan["activities"]:
                 raise CourseImportError("Imported image blocks did not pass the image planner unchanged")

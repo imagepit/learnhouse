@@ -1,7 +1,9 @@
 import copy
 import importlib.util
+import io
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 SPEC = importlib.util.spec_from_file_location("prepare_images", Path(__file__).with_name("prepare-outline-image-plan.py"))
@@ -91,6 +93,55 @@ class PrepareTest(unittest.TestCase):
         self.record["outline_document"]["markdown"] = f'~~~\n![Example](/api/attachments.redirect?id={self.image})\n~~~'
         with self.assertRaises(ValueError):
             prepare_images.prepare([self.record], ENDPOINT, R2())
+
+    def test_extensionless_rasters_require_matching_head_and_signature(self):
+        for mime, header in [
+            ("image/png", b"\x89PNG\r\n\x1a\n"),
+            ("image/jpeg", b"\xff\xd8\xff\xe0"),
+            ("image/gif", b"GIF87a"),
+            ("image/gif", b"GIF89a"),
+            ("image/webp", b"RIFF\x00\x00\x00\x00WEBPVP8 "),
+        ]:
+            with self.subTest(mime=mime, header=header):
+                attachment = {**self.record["attachments"][0], "contentType": mime,
+                              "signedUrl": f"{ENDPOINT}/outline-originals/uploads/folder/image?X-Amz-Signature=unused"}
+                body = io.BytesIO(header + b"\x00" * (21 - len(header)))
+                s3 = Mock()
+                s3.head_object.return_value = {"ContentLength": 21, "ContentType": mime, "ETag": '"original"'}
+                s3.get_object.return_value = {"Body": body}
+                snapshot = {**self.record, "attachments": [attachment]}
+                catalog, _ = prepare_images.prepare([snapshot], ENDPOINT, s3)
+                self.assertEqual(catalog["images"][0]["object_key"], "uploads/folder/image")
+                self.assertEqual(catalog["images"][0]["content_type"], mime)
+                s3.head_object.assert_called_once_with(Bucket="outline-originals", Key="uploads/folder/image")
+                s3.get_object.assert_called_once_with(Bucket="outline-originals", Key="uploads/folder/image",
+                                                      Range="bytes=0-15", IfMatch='"original"')
+                self.assertTrue(body.closed)
+
+    def test_extensionless_images_reject_unrecognized_or_mismatched_signature(self):
+        attachment = {**self.record["attachments"][0], "contentType": "image/png",
+                      "signedUrl": f"{ENDPOINT}/outline-originals/uploads/image?X-Amz-Signature=unused"}
+        for header in (b"<svg></svg>", b"GIF89a", b"\x89PNG", b"unknown"):
+            with self.subTest(header=header):
+                body = io.BytesIO(header)
+                s3 = Mock()
+                s3.head_object.return_value = {"ContentLength": 21, "ContentType": "image/png", "ETag": '"original"'}
+                s3.get_object.return_value = {"Body": body}
+                with self.assertRaisesRegex(prepare_images.PlanError, "image signature"):
+                    prepare_images.object_metadata(attachment, ENDPOINT, s3)
+                self.assertTrue(body.closed)
+
+    def test_extensionless_svg_and_head_type_mismatch_do_not_read_object(self):
+        attachment = {**self.record["attachments"][0],
+                      "signedUrl": f"{ENDPOINT}/outline-originals/uploads/image?X-Amz-Signature=unused"}
+        s3 = Mock()
+        with self.assertRaisesRegex(prepare_images.PlanError, "Outline attachment MIME type"):
+            prepare_images.object_metadata(attachment, ENDPOINT, s3)
+        s3.head_object.assert_not_called()
+        s3.head_object.return_value = {"ContentLength": 21, "ContentType": "image/jpeg"}
+        with self.assertRaisesRegex(prepare_images.PlanError, "R2 image size or MIME type"):
+            prepare_images.object_metadata({**attachment, "contentType": "image/png"}, ENDPOINT, s3)
+        s3.get_object.assert_not_called()
 
     def test_rechecks_all_versions_and_content_before_apply(self):
         _, plan = prepare_images.prepare([self.record], ENDPOINT, R2())

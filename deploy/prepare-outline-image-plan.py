@@ -8,6 +8,7 @@ import json
 import os
 import re
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID
@@ -24,6 +25,7 @@ MIMES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
     ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 }
+RASTER_MIMES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 
 
 class PlanError(ValueError):
@@ -64,6 +66,25 @@ def document_images(markdown):
     return refs
 
 
+def matches_image_type(key, mime):
+    if not isinstance(mime, str):
+        return False
+    suffix = Path(key).suffix.lower()
+    return MIMES.get(suffix) == mime if suffix else mime in RASTER_MIMES
+
+
+def raster_signature_mime(header):
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if header.startswith(b"RIFF") and header[8:16] in (b"WEBPVP8 ", b"WEBPVP8L", b"WEBPVP8X"):
+        return "image/webp"
+    return None
+
+
 def object_metadata(attachment, endpoint, s3):
     parts = urlsplit(attachment["signedUrl"])
     prefix = f"/{BUCKET}/"
@@ -76,12 +97,19 @@ def object_metadata(attachment, endpoint, s3):
             or any(ord(c) < 32 or ord(c) == 127 for c in key)
             or any(part in ("", ".", "..") for part in key.split("/"))):
         raise PlanError("Invalid R2 image key")
-    mime = MIMES.get(Path(key).suffix.lower())
-    if mime is None or attachment["contentType"] != mime:
+    mime = attachment["contentType"]
+    if not matches_image_type(key, mime):
         raise PlanError("Outline attachment MIME type differs from its image format")
     actual = s3.head_object(Bucket=BUCKET, Key=key)
     if actual["ContentLength"] != attachment["size"] or actual["ContentType"] != mime:
         raise PlanError("R2 image size or MIME type differs from Outline")
+    if not Path(key).suffix:
+        if not actual.get("ETag"):
+            raise PlanError("Extensionless R2 image is missing its ETag")
+        response = s3.get_object(Bucket=BUCKET, Key=key, Range="bytes=0-15", IfMatch=actual["ETag"])
+        with closing(response["Body"]) as body:
+            if raster_signature_mime(body.read(16)) != mime:
+                raise PlanError("R2 image signature differs from its MIME type")
     return key, mime
 
 
