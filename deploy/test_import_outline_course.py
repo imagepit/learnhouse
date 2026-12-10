@@ -327,7 +327,8 @@ class ImportTest(unittest.TestCase):
         self.assertIn(existing, merged["images"])
         self.assertEqual(len(merged["images"]), 2)
         self.assertNotIn("X-Amz", json.dumps(merged))
-        s3.head_object.assert_called_once_with(Bucket="outline-originals", Key="uploads/sample.png")
+        self.assertEqual([call.kwargs for call in s3.head_object.call_args_list],
+                         [{"Bucket": "outline-originals", "Key": "uploads/sample.png"}] * 2)
 
     def test_http_errors_do_not_disclose_response_or_credential(self):
         api = importer.Api("https://example.invalid", "mock-key")
@@ -431,6 +432,29 @@ class ImportTest(unittest.TestCase):
                                                  "HeadObject")
         with self.assertRaisesRegex(importer.CourseImportError, r"^R2 HEAD HTTP 403 \(AccessDenied\)$"):
             importer.check_r2_object(s3, "uploads/sample.png")
+        s3.get_object.assert_not_called()
+
+    def test_r2_probe_waits_for_401_to_clear_before_get(self):
+        s3 = Mock()
+        denial = ClientError({"ResponseMetadata": {"HTTPStatusCode": 401}}, "HeadObject")
+        s3.head_object.side_effect = [denial, denial, {"ResponseMetadata": {"HTTPStatusCode": 200}}]
+        s3.get_object.return_value = {"ResponseMetadata": {"HTTPStatusCode": 206}, "Body": Mock()}
+        with (patch.object(importer.time, "monotonic", side_effect=[100, 100, 110]),
+              patch.object(importer.time, "sleep") as sleep, contextlib.redirect_stdout(io.StringIO())):
+            importer.check_r2_object(s3, "uploads/sample.png")
+        self.assertEqual([call.args for call in sleep.call_args_list], [(10,), (10,)])
+        self.assertEqual([call[0] for call in s3.mock_calls], ["head_object"] * 3 + ["get_object"])
+
+    def test_r2_probe_stops_after_120_seconds_of_401(self):
+        s3 = Mock()
+        s3.head_object.side_effect = ClientError({"ResponseMetadata": {"HTTPStatusCode": 401},
+                                                  "Error": {"Code": "401"}}, "HeadObject")
+        with (patch.object(importer.time, "monotonic", side_effect=[0, *range(0, 121, 10)]),
+              patch.object(importer.time, "sleep") as sleep,
+              self.assertRaisesRegex(importer.CourseImportError, r"^R2 HEAD HTTP 401 \(401\)$")):
+            importer.check_r2_object(s3, "uploads/sample.png")
+        self.assertEqual(s3.head_object.call_count, 13)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(10,)] * 12)
         s3.get_object.assert_not_called()
 
     def test_broker_verification_failure_stops_before_learnhouse_access(self):

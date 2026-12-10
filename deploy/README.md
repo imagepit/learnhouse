@@ -147,7 +147,7 @@ probe_key=$(jq -er '.images[0].object_key' "$workdir/current-catalog.json")
   --catalog "$workdir/current-catalog.json" --out "$workdir/course-1"
 ```
 
-空の台帳から始める場合は `--check-r2-object` を省略して実行する。ドライランには R2 の承認は不要。
+短命トークンの発行直後に R2 の HEAD が HTTP 401 を返すことがある。ラッパーは HEAD の成功を待ってから LearnHouse への書き込みを始める。401 に限って10秒間隔で再試行し、最初の HEAD から最大120秒で打ち切る。空の台帳から始める場合は `--check-r2-object` を省略すると、最初の Outline 添付で HEAD を確認する。ドライランには R2 の承認は不要。
 
 認証を切り分ける場合は、承認済み依頼で次のコマンドを単独で実行する。同じトークンで Cloudflare REST のバケット情報を先に読み、その後、開始直後・30秒後・60秒後に S3 の `HeadObject` を呼ぶ。出力は各リクエストの HTTP ステータス。LearnHouse と Outline には接続しない。 [Cloudflare のバケット情報取得 API](https://developers.cloudflare.com/api/r2/buckets/methods/get/)
 

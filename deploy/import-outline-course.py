@@ -628,13 +628,30 @@ def diagnose_r2_object(key):
         print(f"S3 HeadObject +{offset}s HTTP {status}", flush=True)
 
 
+def wait_for_r2_head(head):
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            return head()
+        except ClientError as error:
+            if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 401:
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(10, remaining))
+
+
 def check_r2_object(s3, key):
-    for method, operation, options in (
-        ("HEAD", s3.head_object, {}),
-        ("GET", s3.get_object, {"Range": "bytes=0-0"}),
+    def head():
+        return wait_for_r2_head(lambda: s3.head_object(Bucket=image_plan.BUCKET, Key=key))
+
+    for method, operation in (
+        ("HEAD", head),
+        ("GET", lambda: s3.get_object(Bucket=image_plan.BUCKET, Key=key, Range="bytes=0-0")),
     ):
         try:
-            response = operation(Bucket=image_plan.BUCKET, Key=key, **options)
+            response = operation()
         except ClientError as error:
             status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
             code = error.response.get("Error", {}).get("Code", "Unknown")
@@ -643,7 +660,7 @@ def check_r2_object(s3, key):
             raise CourseImportError(f"R2 {method} HTTP {status} ({code})") from None
         if method == "GET":
             response["Body"].close()
-        print(f"R2 {method} HTTP {response['ResponseMetadata']['HTTPStatusCode']}")
+        print(f"R2 {method} HTTP {response['ResponseMetadata']['HTTPStatusCode']}", flush=True)
 
 
 def write_json(path, value):
@@ -718,14 +735,15 @@ def main():
                 doc = lesson.document
                 refs = [ref for ref, _ in image_plan.document_images(doc["text"])]
                 attachments[doc["id"]] = outline.attachments(doc, refs, source.edition_document_id) if refs else []
-        has_attachments = any(attachments.values())
-        if has_attachments and not args.check_r2_object:
+        first_attachment = next((items[0] for items in attachments.values() if items), None)
+        if first_attachment and not args.check_r2_object:
             endpoint, s3 = r2_reader()
+            wait_for_r2_head(lambda: image_plan.object_metadata(first_attachment, endpoint, s3))
 
         args.out.mkdir(mode=0o700)
         course, chapters, activities = import_course(api, source, current)
         snapshots = get_snapshot(source, course, activities, attachments)
-        if has_attachments:
+        if first_attachment:
             catalog, plan = image_plan.prepare(snapshots, endpoint, s3)
             if plan["activities"]:
                 raise CourseImportError("Imported image blocks did not pass the image planner unchanged")
