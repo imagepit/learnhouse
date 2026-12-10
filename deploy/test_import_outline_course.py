@@ -371,24 +371,47 @@ class ImportTest(unittest.TestCase):
 
 
 class KeychainWrapperTest(unittest.TestCase):
-    def test_mock_keychain_passes_token_through_the_environment_and_handles_missing_item(self):
+    def test_mock_keychain_passes_credentials_through_environment_and_reports_missing_items(self):
+        credentials = {
+            "LEARNHOUSE_API_TOKEN": "learnhouse-outline-import-token",
+            "OUTLINE_API_TOKEN": "outline-import-read-token",
+            "LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID": "learnhouse-outline-r2-access-key-id",
+            "LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY": "learnhouse-outline-r2-secret-access-key",
+        }
         with tempfile.TemporaryDirectory() as directory:
             mock_bin = Path(directory)
             security = mock_bin / "security"
             uv = mock_bin / "uv"
-            security.write_text('#!/bin/sh\n[ "$1" = find-generic-password ] && [ "$3" = learnhouse-outline-import-token ] || exit 8\n'
-                                '[ "$MOCK_ITEM" = present ] || exit 1\nprintf "%s\\n" mock-secret\n')
-            uv.write_text('#!/bin/sh\n[ "$LEARNHOUSE_API_TOKEN" = mock-secret ] && [ "$#" = 5 ] && [ "$5" = --dry-run ]\n')
+            security.write_text(
+                '#!/bin/sh\n'
+                '[ "$1" = find-generic-password ] && [ "$2" = -s ] && [ "$4" = -a ] && [ "$6" = -w ] || exit 8\n'
+                'if [ "$3" = "$MOCK_MISSING" ]; then printf "mock diagnostic\\n" >&2; exit 1; fi\n'
+                'printf "mock-secret-%s\\n" "$3"\n'
+            )
+            uv.write_text(
+                '#!/bin/sh\nset -eu\n' + ''.join(
+                    f'[ "${variable}" = "mock-secret-{service}" ] || exit 8\n'
+                    for variable, service in credentials.items()
+                ) + '[ "$LEARNHOUSE_OUTLINE_R2_ENDPOINT" = https://example.invalid ]\n'
+                    '[ "$#" = 5 ] && [ "$5" = --dry-run ]\n'
+            )
             security.chmod(0o700)
             uv.chmod(0o700)
-            env = {**os.environ, "PATH": f"{mock_bin}{os.pathsep}{os.environ['PATH']}"}
+            env = {**os.environ, "PATH": f"{mock_bin}{os.pathsep}{os.environ['PATH']}",
+                   "LEARNHOUSE_OUTLINE_R2_ENDPOINT": "https://example.invalid"}
             command = ["sh", "-x", str(DEPLOY / "run-import-outline-course.sh"), "--dry-run"]
-            found = subprocess.run(command, env={**env, "MOCK_ITEM": "present"}, capture_output=True, text=True)
-            missing = subprocess.run(command, env={**env, "MOCK_ITEM": "missing"}, capture_output=True, text=True)
-        self.assertEqual(found.returncode, 0, found.stderr)
-        self.assertNotIn("mock-secret", found.stdout + found.stderr)
-        self.assertEqual(missing.returncode, 1)
-        self.assertIn("Keychain: learnhouse-outline-import-token", missing.stderr)
+            found = subprocess.run(command, env={**env, "MOCK_MISSING": ""}, capture_output=True, text=True)
+            self.assertEqual(found.returncode, 0, found.stderr)
+            self.assertNotIn("mock-secret", found.stdout + found.stderr)
+            for service in credentials.values():
+                with self.subTest(service=service):
+                    missing = subprocess.run(command, env={**env, "MOCK_MISSING": service},
+                                             capture_output=True, text=True)
+                    self.assertEqual(missing.returncode, 1)
+                    self.assertEqual(missing.stdout, "")
+                    self.assertEqual(missing.stderr.splitlines()[-1], service)
+                    self.assertNotIn("mock diagnostic", missing.stderr)
+                    self.assertNotIn("mock-secret", missing.stderr)
 
 
 if __name__ == "__main__":

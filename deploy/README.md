@@ -104,8 +104,20 @@ kubectl --context mbp16 -n learnhouse port-forward --address 127.0.0.1 svc/learn
 ```
 
 4. 別の端末で `LEARNHOUSE_API_URL=http://127.0.0.1:18032` と対象の数値ID `LEARNHOUSE_ORG_ID` を環境変数に設定する。組織スラッグの既定値は `imagepit`。別組織では `--org-slug` も指定する。ラッパーが Keychain のトークンを `LEARNHOUSE_API_TOKEN` として子プロセスへ渡す。
-5. Outline に接続できる運用環境で、対象コレクションを読める Outline API トークンを `OUTLINE_API_TOKEN` に供給する。`OUTLINE_API_URL` の既定値は `https://outline.itpit.net`。認証済みの内部経路を使う場合は接続先を指定する。API には `documents.info`、`attachments.list`、`attachments.redirect` の読み取りを許可する。画像が別ユーザーのアップロードなら、アップロード担当者のトークンか、該当コレクションを読める Outline ワークスペース管理者のトークンを使う。章や親文書の作成者・更新者・共同編集者以外の添付を探すときは `--outline-attachment-user` にそのユーザーの UUID を指定する。
-6. Outline 添付があるコースの取り込みでは、`outline-originals` の Object Read 認証を `LEARNHOUSE_OUTLINE_R2_ENDPOINT`、`LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID`、`LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY` として運用者の端末に供給する。
+5. 対象コレクションを読める Outline API トークンを `outline-import-read-token` に登録する。許可する API スコープは `documents.info`、`attachments.list`、`attachments.redirect`。ラッパーが `OUTLINE_API_TOKEN` として渡す。`OUTLINE_API_URL` の既定値は `https://outline.itpit.net`。内部経路を使う場合は接続先を指定する。画像が別ユーザーのアップロードなら、アップロード担当者のトークンか、該当コレクションを読める Outline ワークスペース管理者のトークンを使う。章や親文書の作成者・更新者・共同編集者以外の添付を探すときは `--outline-attachment-user` にそのユーザーの UUID を指定する。
+
+```sh
+security add-generic-password -a "$(id -un)" -s outline-import-read-token -w
+```
+
+6. `outline-originals` の Object Read 用アクセスキー ID とシークレットアクセスキーを、それぞれ以下の Keychain 項目に登録する。ラッパーが `LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID` と `LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY` として渡す。`LEARNHOUSE_OUTLINE_R2_ENDPOINT` は配備と同じ URL を環境変数に設定する。 [配備用の公開設定](k8s/learnhouse.env)
+
+```sh
+security add-generic-password -a "$(id -un)" -s learnhouse-outline-r2-access-key-id -w
+security add-generic-password -a "$(id -un)" -s learnhouse-outline-r2-secret-access-key -w
+```
+
+`-w` が開く対話プロンプトに各項目の値を入力する。ラッパーは必要な項目を確認し、取得できない項目があれば項目名を表示して終了する。
 
 ### 取り込みと台帳反映を行う
 
