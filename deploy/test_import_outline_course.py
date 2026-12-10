@@ -47,6 +47,7 @@ class OutlineAPI:
         self.endpoint = "https://" + "1" * 32 + ".r2.cloudflarestorage.com"
         self.signed = f"{self.endpoint}/outline-originals/uploads/sample.png?X-Amz-Signature=example"
         self.collection = uuid()
+        self.attachment_owner = self.text
         self.docs = {}
         self.add_doc(self.root, "研修", None)
         self.add_doc(self.edition, "v1系", self.root)
@@ -79,10 +80,10 @@ class OutlineAPI:
                 doc["text"] = f"```json\n{json.dumps({'outlineCourse': self.binding})}\n```\n"
             return {"data": doc}
         if path == "/api/attachments.list":
-            if payload["documentId"] == self.text and payload.get("userId") == self.uploader:
+            if payload.get("documentId") == self.attachment_owner and payload.get("userId") == self.uploader:
                 # The target is on the second page of the owning group's attachments.
                 ref = self.ref if payload["offset"] else uuid()
-                row = {"id": ref, "documentId": self.text, "contentType": "image/png", "size": 7}
+                row = {"id": ref, "documentId": self.attachment_owner, "contentType": "image/png", "size": "7"}
                 return {"data": [row], "pagination": {"total": 2}}
             return {"data": [], "pagination": {"total": 0}}
         assert path == "/api/attachments.redirect" and redirect and payload == {"id": self.ref}
@@ -219,6 +220,16 @@ class ImportTest(unittest.TestCase):
         images = outline.attachments(document, [self.outline_api.ref, self.outline_api.ref], self.outline_api.edition)
         self.assertEqual(images, [{"id": self.outline_api.ref, "document_id": self.outline_api.first,
                                    "signedUrl": self.outline_api.signed, "contentType": "image/png", "size": 7}])
+        with self.assertRaisesRegex(importer.CourseImportError, "could not verify"):
+            outline.attachments(document, [self.outline_api.ref], uuid())
+
+    def test_unassigned_attachment_must_be_referenced_by_a_chapter_in_the_edition(self):
+        self.outline_api.attachment_owner = None
+        source = self.source()
+        outline = importer.Outline(self.outline_api)
+        document = source.groups["text"][0].document
+        images = outline.attachments(document, [self.outline_api.ref], self.outline_api.edition)
+        self.assertEqual([(item["document_id"], item["size"]) for item in images], [(self.outline_api.first, 7)])
         with self.assertRaisesRegex(importer.CourseImportError, "could not verify"):
             outline.attachments(document, [self.outline_api.ref], uuid())
 

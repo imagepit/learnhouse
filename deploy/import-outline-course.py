@@ -252,7 +252,9 @@ class Outline:
 
     @cache
     def listed_attachments(self, document_id, user_id):
-        query = {"documentId": document_id, "limit": 100, "offset": 0}
+        query = {"limit": 100, "offset": 0}
+        if document_id:
+            query["documentId"] = document_id
         if user_id:
             query["userId"] = user_id
         result = {}
@@ -260,9 +262,10 @@ class Outline:
             response = self.api.request("POST", "/api/attachments.list", payload=query)
             batch = response["data"]
             for attachment in batch:
-                if attachment["documentId"] != document_id:
+                if attachment["documentId"] == document_id:
+                    result[attachment["id"]] = attachment
+                elif document_id:
                     raise CourseImportError("Outline returned attachments for a different document")
-                result[attachment["id"]] = attachment
             query["offset"] += len(batch)
             if not batch or query["offset"] >= response["pagination"]["total"]:
                 return result
@@ -271,33 +274,44 @@ class Outline:
     def signed_url(self, ref):
         return self.api.request("POST", "/api/attachments.redirect", payload={"id": ref}, redirect=True)
 
+    def attachment_uploaders(self, doc):
+        return dict.fromkeys((None, *(doc.get("collaboratorIds") or []), *self.attachment_users,
+                              *(doc[key].get("id") for key in ("createdBy", "updatedBy") if doc.get(key))))
+
     def attachments(self, doc, refs, edition_id):
         missing = set(refs)
         items = {}
-        owner = doc
-        for _ in range(2):
-            users = dict.fromkeys((None, *(owner.get("collaboratorIds") or []), *self.attachment_users,
-                                   *(owner.get(key, {}).get("id") for key in ("createdBy", "updatedBy")
-                                     if owner.get(key))))
+
+        def collect(document_id, users):
             for user_id in users:
-                rows = self.listed_attachments(owner["id"], user_id)
+                rows = self.listed_attachments(document_id, user_id)
                 for ref in missing.intersection(rows):
                     items[ref] = rows[ref]
                 missing.difference_update(items)
                 if not missing:
-                    break
-            if not missing or owner is not doc or not doc.get("parentDocumentId"):
-                break
-            owner = self.document(image_plan.uuid_value(doc["parentDocumentId"]))
-            if owner["parentDocumentId"] != edition_id or owner["collectionId"] != doc["collectionId"]:
-                break
+                    return
+
+        doc_users = self.attachment_uploaders(doc)
+        collect(doc["id"], doc_users)
+        if missing and doc.get("parentDocumentId"):
+            group = self.document(image_plan.uuid_value(doc["parentDocumentId"]))
+            if group["parentDocumentId"] == edition_id and group["collectionId"] == doc["collectionId"]:
+                group_users = self.attachment_uploaders(group)
+                collect(group["id"], group_users)
+                if missing:
+                    # Outline can leave pasted images without a documentId.
+                    # Only match this chapter's references from its known uploaders.
+                    collect(None, dict.fromkeys((*doc_users, *group_users)))
         if missing:
             raise CourseImportError(f"Outline could not verify {len(missing)} image attachments for {doc['id']}")
-        return [
-            {"id": ref, "document_id": doc["id"], "signedUrl": self.signed_url(ref),
-             "contentType": items[ref]["contentType"], "size": items[ref]["size"]}
-            for ref in sorted(items)
-        ]
+        records = []
+        for ref, item in sorted(items.items()):
+            size = item["size"]
+            if type(size) is not int and not (isinstance(size, str) and size.isdecimal()):
+                raise CourseImportError("Outline returned an invalid attachment size")
+            records.append({"id": ref, "document_id": doc["id"], "signedUrl": self.signed_url(ref),
+                            "contentType": item["contentType"], "size": int(size)})
+        return records
 
 
 @dataclass
