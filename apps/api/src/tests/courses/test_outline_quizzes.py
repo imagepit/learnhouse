@@ -2,7 +2,8 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
 from sqlmodel import select
 from starlette.requests import Request
 
@@ -18,6 +19,7 @@ from src.db.trail_runs import TrailRun
 from src.db.trail_steps import TrailStep
 from src.db.trails import Trail
 from src.db.users import APITokenUser
+from src.routers.courses.activities import activities as activity_routes
 from src.services.courses.activities import assignments, outline_quizzes
 from src.services.courses.activities.activities import keep_server_owned_metadata
 from src.services.courses.certifications import are_course_assignments_passed, is_course_fully_completed
@@ -222,20 +224,13 @@ async def test_failure_rolls_back_every_quiz_in_the_request(db, course, import_c
 
 @pytest.mark.asyncio
 async def test_import_route_rejects_invalid_input_before_saving(db, course, import_context):
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
-    from src.core.events.database import get_db_session
-    from src.routers.courses.activities.activities import router
-    from src.security.auth import get_current_user
-
     _, principal = import_context
     app = FastAPI()
-    app.include_router(router)
-    app.dependency_overrides[get_db_session] = lambda: db
-    app.dependency_overrides[get_current_user] = lambda: principal
+    app.include_router(activity_routes.router, prefix="/api/v1/activities")
+    app.dependency_overrides[activity_routes.get_db_session] = lambda: db
+    app.dependency_overrides[activity_routes.get_current_user] = lambda: principal
     payload = quiz_input().model_dump(mode="json")
-    path = f"/outline-quizzes/{course.course_uuid}"
+    path = f"/api/v1/activities/outline-quizzes/{course.course_uuid}"
     headers = {"X-LearnHouse-Outline-Import": "1"}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
