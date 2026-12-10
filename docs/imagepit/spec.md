@@ -9,7 +9,7 @@
 | 機能 | 主な仕様 | 追加・改変履歴 |
 | --- | --- | --- |
 | 教材向けリッチMarkdown | 課題説明、解説、設問とレッスン用ブロックにMarkdown表示を追加。学習用コールアウト、手順、コード、ファイルツリー、Mermaidに対応 | `ab7921eb`、`3c352804` |
-| Outline画像 | アクティビティの閲覧権限と台帳による認可、R2原本、任意のWebPプレビュー、遅延読み込み、拡大表示 | `40337ccc`、`79f78bd4`、`54635706`、`c5cfd2de` |
+| Outline画像 | アクティビティの閲覧権限と保存済みの画像情報による認可、R2原本、任意のWebPプレビュー、遅延読み込み、拡大表示 | `40337ccc`、`79f78bd4`、`54635706`、`c5cfd2de` |
 | 章リーダー | H2でレッスンを分割し、固定目次と前後のセクション移動を提供 | `142105c8` |
 | 確認クイズ | 条件を満たすクイズを1問ずつ表示し、最後に提出。解説と正解は採点・公開条件に従って表示 | `6e3bc7f0`、`7fa4cc14` |
 | 成績表・レポート | 章ごとの課題・成績表示と、企業・開催回別PDF・CSV | `b8b17345`、`1b6412be`、`463143bc`、`26afd6b2` |
@@ -40,29 +40,29 @@ Outline の `outlineCourse` 登録文書に従い、`courseId` と `editionId` �
 
 新規コースとアクティビティは下書きで作成します。再取り込みでは同じ対応のレコードを更新し、既存の公開状態を引き継ぎます。コース・章・アクティビティを特定したあとに、本文の変更直前の `current_version` と本文ハッシュを読み直します。照合時から変化していれば取り込みを中断します。教材 API には条件付き更新がないため、照合から読み戻しまで対象コースの編集を止めます。
 
-画像台帳は、章本文の参照を実際の Outline 添付と照合し、R2 上のサイズと MIME 型を検証してから結合します。貼り付けた画像に所属文書 ID がない場合は、章または教材種別の親文書で確認できたアップロード元から、本文が参照する添付 ID を照合します。既存台帳の他の参照を引き継ぎ、同じコース・アクティビティ・添付のキーが異なる配信先を指す場合は中断します。 [取り込みと公開の運用手順](../../deploy/README.md#outlineからコースを取り込む)
+取り込みスクリプトは章本文の参照をOutlineの添付と照合し、R2上のサイズとMIME型を検証してからアクティビティを保存します。貼り付けた画像に所属文書IDがない場合は、章または教材種別の親文書で確認できたアップロード元から本文の添付IDを照合します。再取り込み時は画像一覧を元の文書の参照に合わせます。 [取り込みと公開の運用手順](../../deploy/README.md#outlineからコースを取り込む)
 
 ## Outline画像の認可・配信
 
-Outlineの添付画像は、コースUUID・アクティビティUUID・添付IDを画像台帳に登録して参照します。台帳の形式は`version: 1`と`images`配列です。各行に`course_uuid`、`activity_uuid`、`attachment_id`、`object_key`、`content_type`を保持します。実際の台帳や署名付きURLはこの文書に掲載しません。
+本文の `blockImage` は `outlineAttachmentId` で画像を参照します。アクティビティの `extra_metadata.outline.images` は添付IDをキーとし、値に `objectKey` と `contentType` を持ちます。R2キーは `uploads/<uuid>/<attachmentId>/...` 形式に限り、パス内の添付IDはリクエストの添付IDと一致する必要があります。
 
 | 項目 | 仕様 |
 | --- | --- |
 | 一括認可 | `POST /api/v1/courses/{course_uuid}/activities/{activity_uuid}/outline-images`。添付IDを1〜32件、幅を640または1200で指定 |
-| 原本取得 | `GET /api/v1/courses/{course_uuid}/activities/{activity_uuid}/outline-images/{attachment_id}`。閲覧権限と台帳の照合後、R2へ302で転送 |
+| 原本取得 | `GET /api/v1/courses/{course_uuid}/activities/{activity_uuid}/outline-images/{attachment_id}`。閲覧権限と当該アクティビティの画像情報の照合後、R2へ302で転送 |
 | 有効期間 | APIが発行する署名付きURLとプレビューチケットは60秒 |
 | 原本の対応形式 | PNG、JPEG、GIF、WebP、SVG。拡張子とMIME型を照合 |
 | 変換 | 設定がある場合にPNG・JPEGを640pxまたは1200px以下のWebPへ変換。Workerの原本サイズ上限は20,000,000バイト |
 | Worker認証 | APIと共有するAES-GCM用の鍵で暗号化したチケットを検査。認証後に原本ETag・幅・変換条件に対応したキャッシュを確認 |
 | クライアントへの応答 | `Cache-Control: private, no-store`。SVG原本は`Content-Disposition: attachment` |
 | 原本への切り替え | SVGなどの形式、拡大表示、プレビュー変換失敗時は原本を使用 |
-| 設定不足時 | R2または台帳の設定が足りない場合は画像配信を無効化。Worker設定を外すとR2原本の表示へ戻る |
+| 設定不足時 | R2設定がない場合や画像情報の検証に失敗した場合は、URLの発行を拒否。Worker設定を外すとR2原本の表示へ戻る |
 
 本文表示範囲に近い画像から認可し、レッスンの画像ブロックの本文表示幅は最大600pxです。手順内のMarkdown画像にもプレビューと原本の拡大表示を使います。
 
-教材移行では、公開済みのOutlineリビジョンとLearnHouseの版・本文をスナップショットとして照合します。台帳生成時にR2のHEADで型とサイズを確認します。教材更新APIに条件付き書き込みはないため、再照合から更新・読み戻しまで対象の編集を止めます。手順は[配備文書](../../deploy/README.md)を参照してください。
+教材移行では、公開済みのOutlineリビジョンとLearnHouseの版・本文を照合します。保存前にR2のHEADで型とサイズを確認します。教材更新APIに条件付き書き込みはないため、再照合から更新・読み戻しまで対象の編集を止めます。手順は[配備文書](../../deploy/README.md)を参照してください。
 
-実装は[APIルーター](../../apps/api/src/routers/external_activity_images.py)、[台帳と署名処理](../../apps/api/src/services/media/outline_images.py)、[Webの一括認可](../../apps/web/services/media/outlineImagePreviews.ts)、[画像ブロック](../../apps/web/components/Objects/Editor/Extensions/Image/ImageBlockComponent.tsx)、[Worker](../../apps/outline-image-worker/worker.mjs)にあります。
+実装は[APIルーター](../../apps/api/src/routers/external_activity_images.py)、[画像情報の検証と署名処理](../../apps/api/src/services/media/outline_images.py)、[Webの一括認可](../../apps/web/services/media/outlineImagePreviews.ts)、[画像ブロック](../../apps/web/components/Objects/Editor/Extensions/Image/ImageBlockComponent.tsx)、[Worker](../../apps/outline-image-worker/worker.mjs)にあります。
 
 ## 章リーダーと確認クイズ
 
@@ -98,7 +98,7 @@ APIは`GET /api/v1/courses/{course_uuid}/gradebook`、候補一覧は同パス�
 
 `LEARNHOUSE_MEASURE_DB_ACQUIRE=1`で、負荷試験に対応するDBプールの接続取得時間を計測します。接続待ち・新規接続・接続確認を含み、その後の業務SQL実行時間は含みません。実装は[DBイベント処理](../../apps/api/src/core/events/database.py)です。
 
-IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`、Argo CDの順で進みます。日次バックアップはDB・教材・画像台帳を取得し、Drive転送後に読み戻して照合します。詳細は[構成文書](architecture.md)、[配備手順](../../deploy/README.md)、[バックアップ運用](../../deploy/backup/README.md)を参照してください。
+IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`、Argo CDの順で進みます。日次バックアップは画像メタデータを含むDBと教材を取得し、Drive転送後に読み戻して照合します。詳細は[構成文書](architecture.md)、[配備手順](../../deploy/README.md)、[バックアップ運用](../../deploy/backup/README.md)を参照してください。
 
 ## 主要環境変数
 
@@ -118,7 +118,6 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `LEARNHOUSE_IS_AI_ENABLED`、`LEARNHOUSE_MCP_ENABLED` | コミット済みのPoC設定では両方無効 |
 | `LEARNHOUSE_OUTLINE_R2_ENDPOINT`、`LEARNHOUSE_OUTLINE_R2_BUCKET` | Outline原本のR2接続先とバケット |
 | `LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID`、`LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY` | Outline原本の読み取り専用認証。Secretから供給 |
-| `LEARNHOUSE_OUTLINE_IMAGE_CATALOG` | 画像台帳JSONのファイルパス |
 | `LEARNHOUSE_OUTLINE_IMAGE_WORKER_ORIGIN`、`LEARNHOUSE_OUTLINE_IMAGE_PREVIEW_KEY` | 任意の画像変換を有効化。WorkerのHTTPSオリジンと64桁16進数の専用鍵 |
 | Workerの`PREVIEW_KEY`、`OUTLINE_ORIGINALS`、`IMAGES` | APIと共有するWorker Secret、非公開R2 binding、Images binding |
 | `LEARNHOUSE_REPORT_FONT` | PDF出力用のフォントパス。既定はイメージ内のNoto CJK |
@@ -134,7 +133,7 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `apps/api/src/db/courses/assignments.py`と`apps/api/migrations/versions` | Markdownの形式を保持する列とマイグレーション。旧データは`plain`を既定とする |
 | `apps/web/components/Objects/Activities`と課題エディター | 章リーダー、順次クイズ、正解・解説表示条件、ローカル実行UI |
 | `apps/api/src/services/courses/course_gradebook.py`と`course_report.py` | 成績表と企業別出力。コース権限、組織、対象グループを検査 |
-| `apps/api/src/routers/external_activity_images.py`と`apps/api/src/services/media/outline_images.py` | 閲覧権限・画像台帳に基づく短命URL発行。台帳の変更にはAPI再起動を伴う |
+| `apps/api/src/routers/external_activity_images.py`と`apps/api/src/services/media/outline_images.py` | 閲覧権限とアクティビティの画像情報に基づく短命URL発行 |
 | `apps/outline-image-worker` | 変換Workerは別配備。R2と同じCloudflareアカウントに置き、設定とSecretを用意する |
 | `apps/web/app/api/auth` | サーバー側認証で内部APIを使用 |
 | `deploy`と`.github/workflows/imagepit-deploy.yml` | mbp16向けGitOps配備と独立したバックアップ入口 |

@@ -99,9 +99,6 @@ spec:
                   key: secret-access-key
                   optional: true
           volumeMounts:
-            - name: outline-image-catalog
-              mountPath: /etc/learnhouse-outline-images
-              readOnly: true
             - name: content
               mountPath: /app/api/content
           startupProbe:
@@ -128,10 +125,6 @@ spec:
             limits:
               memory: 2Gi
       volumes:
-        - name: outline-image-catalog
-          configMap:
-            name: learnhouse-outline-image-catalog
-            optional: true
         - name: content
           persistentVolumeClaim:
             claimName: learnhouse-content
