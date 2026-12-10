@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -55,7 +56,8 @@ class Api:
         handlers = [urllib.request.ProxyHandler({})] if local_http else []
         self.opener = urllib.request.build_opener(NoRedirect(), *handlers)
 
-    def request(self, method, path, *, query=None, payload=None, form=None, redirect=False, authenticated=True):
+    def request(self, method, path, *, query=None, payload=None, form=None, redirect=False,
+                authenticated=True, status_only=False):
         url = self.url + path
         if query:
             url += "?" + urllib.parse.urlencode(query)
@@ -74,10 +76,14 @@ class Api:
         try:
             request = urllib.request.Request(url, headers=headers, method=method, data=data)
             with self.opener.open(request, timeout=30) as response:
+                if status_only:
+                    return response.status
                 if not redirect:
                     return json.load(response)
         except urllib.error.HTTPError as error:
             with error:
+                if status_only:
+                    return error.code
                 location = error.headers.get("Location")
                 if redirect and error.code in {302, 303, 307, 308} and location:
                     return location
@@ -565,14 +571,18 @@ def get_snapshot(source, course, activities, attachments):
     ]
 
 
-def configure_cloudflare_r2():
-    token = os.environ["CLOUDFLARE_API_TOKEN"]
+def configure_cloudflare_r2(*, diagnose=False):
+    token = os.environ["CLOUDFLARE_API_TOKEN"].strip()
+    if not token or any(character.isspace() for character in token):
+        raise CourseImportError("Invalid Cloudflare token format")
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     if not re.fullmatch(r"[0-9a-f]{32}", account):
         raise CourseImportError("Invalid Cloudflare account ID")
-    verified = Api("https://api.cloudflare.com/client/v4", token).request(
-        "GET", f"/accounts/{account}/tokens/verify"
-    )
+    api = Api("https://api.cloudflare.com/client/v4", token)
+    if diagnose:
+        status = api.request("GET", f"/accounts/{account}/r2/buckets/{image_plan.BUCKET}", status_only=True)
+        print(f"Cloudflare REST GET HTTP {status}", flush=True)
+    verified = api.request("GET", f"/accounts/{account}/tokens/verify")
     result = verified.get("result") or {}
     token_id = result.get("id", "")
     if verified.get("success") is not True or result.get("status") != "active" or not re.fullmatch(r"[0-9a-f]{32}", token_id):
@@ -584,18 +594,38 @@ def configure_cloudflare_r2():
     })
 
 
-def r2_reader():
-    if os.environ.get("CLOUDFLARE_API_TOKEN"):
-        configure_cloudflare_r2()
+def r2_reader(*, diagnose=False):
+    if diagnose or os.environ.get("CLOUDFLARE_API_TOKEN"):
+        configure_cloudflare_r2(diagnose=diagnose)
     endpoint = os.environ["LEARNHOUSE_OUTLINE_R2_ENDPOINT"]
     if not image_plan.R2_ENDPOINT.fullmatch(endpoint):
         raise CourseImportError("Invalid R2 endpoint")
+    config = Config(signature_version="s3v4", s3={"addressing_style": "path"})
+    if diagnose:
+        config = config.merge(Config(retries={"total_max_attempts": 1}, connect_timeout=10, read_timeout=10))
     return endpoint, boto3.client(
         "s3", endpoint_url=endpoint, region_name="auto",
         aws_access_key_id=os.environ["LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ["LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY"],
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        config=config,
     )
+
+
+def diagnose_r2_object(key):
+    start = time.monotonic()
+    _, s3 = r2_reader(diagnose=True)
+    for offset in (0, 30, 60):
+        wait = start + offset - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            response = s3.head_object(Bucket=image_plan.BUCKET, Key=key)
+        except ClientError as error:
+            response = error.response
+        except BotoCoreError:
+            response = {}
+        status = response.get("ResponseMetadata", {}).get("HTTPStatusCode", "no response")
+        print(f"S3 HeadObject +{offset}s HTTP {status}", flush=True)
 
 
 def check_r2_object(s3, key):
@@ -632,16 +662,24 @@ def main():
     parser.add_argument("--catalog", type=Path, help="Current ConfigMap catalog.json or the preceding merged catalog")
     parser.add_argument("--out", type=Path, help="New directory for the snapshot, merged catalog and receipt")
     parser.add_argument("--dry-run", action="store_true", help="Only count proposed changes and image references")
-    parser.add_argument("--check-r2-object", metavar="KEY", help="Check HEAD and ranged GET on an existing outline-originals object")
+    probes = parser.add_mutually_exclusive_group()
+    probes.add_argument("--check-r2-object", metavar="KEY", help="Check HEAD and ranged GET on an existing outline-originals object")
+    probes.add_argument("--diagnose-r2-object", metavar="KEY", help="Record REST bucket and timed S3 HEAD HTTP statuses only")
     args = parser.parse_args()
-    if args.check_r2_object:
+    if args.diagnose_r2_object:
+        if args.registry or args.dry_run or args.catalog or args.out:
+            parser.error("Use --diagnose-r2-object on its own")
+    elif args.check_r2_object:
         if args.dry_run or (not args.registry and (args.catalog or args.out)):
             parser.error("Use --check-r2-object alone or with an import")
     elif not args.registry:
-        parser.error("Provide a registry to import or use --check-r2-object")
+        parser.error("Provide a registry to import or an R2 check option")
     if args.registry and not args.dry_run and not (args.catalog and args.out):
         parser.error("--catalog and --out are required for an import")
     try:
+        if args.diagnose_r2_object:
+            diagnose_r2_object(args.diagnose_r2_object)
+            return
         if args.check_r2_object:
             endpoint, s3 = r2_reader()
             check_r2_object(s3, args.check_r2_object)

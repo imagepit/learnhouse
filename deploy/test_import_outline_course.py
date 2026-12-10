@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -339,7 +341,7 @@ class ImportTest(unittest.TestCase):
         token = "mock-broker-token"
         verify = Mock()
         verify.request.return_value = {"success": True, "result": {"id": token_id, "status": "active"}}
-        env = {"CLOUDFLARE_API_TOKEN": token, "CLOUDFLARE_ACCOUNT_ID": account}
+        env = {"CLOUDFLARE_API_TOKEN": f" {token}\n", "CLOUDFLARE_ACCOUNT_ID": account}
         with (patch.dict(os.environ, env, clear=True), patch.object(importer, "Api", return_value=verify) as api,
               patch.object(importer.boto3, "client") as s3):
             endpoint, reader = importer.r2_reader()
@@ -347,8 +349,64 @@ class ImportTest(unittest.TestCase):
         verify.request.assert_called_once_with("GET", f"/accounts/{account}/tokens/verify")
         self.assertEqual(endpoint, f"https://{account}.r2.cloudflarestorage.com")
         self.assertIs(reader, s3.return_value)
-        self.assertEqual(s3.call_args.kwargs["aws_access_key_id"], token_id)
-        self.assertEqual(s3.call_args.kwargs["aws_secret_access_key"], hashlib.sha256(token.encode()).hexdigest())
+        options = s3.call_args.kwargs
+        self.assertTrue(re.fullmatch(r"[0-9a-f]{32}", options["aws_access_key_id"]) is not None)
+        self.assertTrue(re.fullmatch(r"[0-9a-f]{64}", options["aws_secret_access_key"]) is not None)
+        self.assertTrue(options["aws_access_key_id"] == token_id)
+        self.assertTrue(options["aws_secret_access_key"] == hashlib.sha256(token.encode()).hexdigest())
+
+    def test_r2_head_signs_the_account_endpoint_with_sigv4_region_auto(self):
+        account_host = f"{'a' * 32}.r2.cloudflarestorage.com"
+        env = {"LEARNHOUSE_OUTLINE_R2_ENDPOINT": f"https://{account_host}",
+               "LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID": "b" * 32,
+               "LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY": "c" * 64}
+
+        class RequestCaptured(Exception):
+            pass
+
+        def capture(request, **kwargs):
+            self.assertEqual(urlsplit(request.url).hostname, account_host)
+            self.assertEqual(urlsplit(request.url).path, "/outline-originals/uploads/sample.png")
+            authorization = request.headers["Authorization"].decode()
+            self.assertTrue(re.search(r"^AWS4-HMAC-SHA256 Credential=[0-9a-f]{32}/\d{8}/auto/s3/aws4_request,",
+                                      authorization) is not None)
+            signed_headers = authorization.split("SignedHeaders=", 1)[1].split(",", 1)[0].split(";")
+            self.assertIn("host", signed_headers)
+            raise RequestCaptured
+
+        with patch.dict(os.environ, env, clear=True):
+            _, reader = importer.r2_reader()
+            reader.meta.events.register_first("before-send.s3.HeadObject", capture)
+            with self.assertRaises(RequestCaptured):
+                reader.head_object(Bucket="outline-originals", Key="uploads/sample.png")
+
+    def test_r2_diagnostics_runs_rest_then_three_head_requests_without_learnhouse(self):
+        account = "a" * 32
+        verify = Mock()
+        verify.request.side_effect = [200, {"success": True, "result": {"id": "b" * 32, "status": "active"}}]
+        s3 = Mock()
+        denial = ClientError({"ResponseMetadata": {"HTTPStatusCode": 401}, "Error": {"Message": "mock-private"}},
+                             "HeadObject")
+        s3.head_object.side_effect = [denial, {"ResponseMetadata": {"HTTPStatusCode": 200}},
+                                     {"ResponseMetadata": {"HTTPStatusCode": 200}}]
+        env = {"CLOUDFLARE_API_TOKEN": "mock-token", "CLOUDFLARE_ACCOUNT_ID": account}
+        stdout = io.StringIO()
+        with (patch.dict(os.environ, env, clear=True), patch.object(importer, "Api", return_value=verify) as api,
+              patch.object(importer.boto3, "client", return_value=s3),
+              patch.object(importer.time, "monotonic", side_effect=[100, 104, 104, 130]),
+              patch.object(importer.time, "sleep") as sleep,
+              patch("sys.argv", ["import", "--diagnose-r2-object", "uploads/sample.png"]),
+              contextlib.redirect_stdout(stdout)):
+            importer.main()
+        api.assert_called_once_with("https://api.cloudflare.com/client/v4", "mock-token")
+        self.assertEqual([mock_call.args for mock_call in verify.request.call_args_list],
+                         [("GET", f"/accounts/{account}/r2/buckets/outline-originals"),
+                          ("GET", f"/accounts/{account}/tokens/verify")])
+        self.assertTrue(verify.request.call_args_list[0].kwargs["status_only"])
+        self.assertEqual([mock_call.args for mock_call in sleep.call_args_list], [(26,), (30,)])
+        self.assertEqual(s3.head_object.call_count, 3)
+        self.assertEqual(stdout.getvalue(), "Cloudflare REST GET HTTP 200\nS3 HeadObject +0s HTTP 401\n"
+                         "S3 HeadObject +30s HTTP 200\nS3 HeadObject +60s HTTP 200\n")
 
     def test_r2_probe_uses_only_head_and_ranged_get(self):
         s3 = Mock()
@@ -447,7 +505,8 @@ class KeychainWrapperTest(unittest.TestCase):
             uv.write_text(
                 '#!/bin/sh\nset -eu\n'
                 '[ "$CLOUDFLARE_ACCOUNT_ID" = mock-account ] && [ "$CLOUDFLARE_API_TOKEN" = mock-broker-token ]\n'
-                'if [ "$5" = --check-r2-object ]; then [ "$#" = 6 ] && [ "$6" = uploads/sample.png ]; exit; fi\n'
+                'case "$5" in --check-r2-object|--diagnose-r2-object) '
+                '[ "$#" = 6 ] && [ "$6" = uploads/sample.png ]; exit;; esac\n'
                 + ''.join(
                     f'[ "${variable}" = "mock-secret-{service}" ] || exit 8\n'
                     for variable, service in credentials.items()
@@ -461,11 +520,12 @@ class KeychainWrapperTest(unittest.TestCase):
             found = subprocess.run(command, env={**env, "MOCK_MISSING": ""}, capture_output=True, text=True)
             self.assertEqual(found.returncode, 0, found.stderr)
             self.assertNotIn("mock-secret", found.stdout + found.stderr)
-            probe = subprocess.run([*command[:-1], "--check-r2-object", "uploads/sample.png"],
-                                   env={**env, "MOCK_MISSING": "learnhouse-outline-import-token"},
-                                   capture_output=True, text=True)
-            self.assertEqual(probe.returncode, 0, probe.stderr)
-            self.assertNotIn("mock-broker-token", probe.stdout + probe.stderr)
+            for probe_option in ("--check-r2-object", "--diagnose-r2-object"):
+                probe = subprocess.run([*command[:-1], probe_option, "uploads/sample.png"],
+                                       env={**env, "MOCK_MISSING": "learnhouse-outline-import-token"},
+                                       capture_output=True, text=True)
+                self.assertEqual(probe.returncode, 0, probe.stderr)
+                self.assertNotIn("mock-broker-token", probe.stdout + probe.stderr)
             for service in credentials.values():
                 with self.subTest(service=service):
                     missing = subprocess.run(command, env={**env, "MOCK_MISSING": service},

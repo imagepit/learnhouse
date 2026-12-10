@@ -14,7 +14,7 @@ load_keychain() {
   unset credential
 }
 
-if [ "$#" -ne 2 ] || [ "$1" != --check-r2-object ]; then
+if [ "$#" -ne 2 ] || { [ "$1" != --check-r2-object ] && [ "$1" != --diagnose-r2-object ]; }; then
   load_keychain LEARNHOUSE_API_TOKEN learnhouse-outline-import-token
   load_keychain OUTLINE_API_TOKEN outline-import-read-token
 fi

@@ -149,6 +149,12 @@ probe_key=$(jq -er '.images[0].object_key' "$workdir/current-catalog.json")
 
 空の台帳から始める場合は `--check-r2-object` を省略して実行する。ドライランには R2 の承認は不要。
 
+認証を切り分ける場合は、承認済み依頼で次のコマンドを単独で実行する。同じトークンで Cloudflare REST のバケット情報を先に読み、その後、開始直後・30秒後・60秒後に S3 の `HeadObject` を呼ぶ。出力は各リクエストの HTTP ステータス。LearnHouse と Outline には接続しない。 [Cloudflare のバケット情報取得 API](https://developers.cloudflare.com/api/r2/buckets/methods/get/)
+
+```sh
+"$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh --diagnose-r2-object "$probe_key"
+```
+
 `snapshot.json` は [画像計画の入力形式](#認証と画像台帳を準備する)で、署名付き URL を含む。作業ディレクトリ内で保管し、検証後は保管期限に従って処理する。`catalog.json` は既存行に新規の行を結合した台帳。`receipt.json` は API から読み戻した UUID、件数、アクティビティの版と本文の SHA-256 を記録する。複数コースを取り込むときは、直前の出力 `catalog.json` を次の `--catalog` に渡し、最後の出力だけを反映する。
 
 5. 反映前に、現行 ConfigMap の台帳が手順3の控えから変わっていないことを確認する。変更があれば最新の台帳と取り込み結果を再結合する。最後の出力を `merged_catalog` に設定し、ConfigMap を反映して LearnHouse を再起動する。
