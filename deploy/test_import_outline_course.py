@@ -306,6 +306,14 @@ class ImportTest(unittest.TestCase):
         with self.assertRaisesRegex(importer.CourseImportError, "Conflicting Outline image catalog"):
             importer.merge_catalog(current, imported)
 
+    def test_catalog_merge_accepts_extensionless_rasters_and_rejects_extensionless_svg(self):
+        raster = {**catalog_image(), "object_key": "uploads/image", "content_type": "image/png"}
+        current = {"version": 1, "images": []}
+        self.assertEqual(importer.merge_catalog(current, {"version": 1, "images": [raster]})["images"], [raster])
+        svg = {**raster, "content_type": "image/svg+xml"}
+        with self.assertRaisesRegex(importer.CourseImportError, "Invalid Outline image catalog object"):
+            importer.merge_catalog(current, {"version": 1, "images": [svg]})
+
     def test_main_dry_run_only_prints_counts(self):
         env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
                "LEARNHOUSE_ORG_ID": "1", "OUTLINE_API_TOKEN": "mock"}

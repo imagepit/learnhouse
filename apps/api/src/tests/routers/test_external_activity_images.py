@@ -113,6 +113,27 @@ async def test_public_redirect_uses_dedicated_bucket_and_signed_response_control
     assert "fake-secret" not in response.headers["location"]
 
 
+@pytest.mark.parametrize("mime", ["image/png", "image/jpeg", "image/gif", "image/webp"])
+async def test_extensionless_raster_uses_signed_original_even_when_preview_is_enabled(images, monkeypatch, mime):
+    client, row, catalog = images
+    catalog.write_text(json.dumps({"version": 1, "images": [
+        {**row, "object_key": "uploads/folder/image", "content_type": mime},
+    ]}))
+    monkeypatch.setenv("LEARNHOUSE_OUTLINE_IMAGE_WORKER_ORIGIN", "https://preview.example.org")
+    monkeypatch.setenv("LEARNHOUSE_OUTLINE_IMAGE_PREVIEW_KEY", "00" * 32)
+
+    path = image_path(row)
+    original = await client.get(path)
+    assert original.status_code == 302
+    batch = await client.post(path.rsplit("/", 1)[0], json={"attachments": [ATTACHMENT], "width": 640})
+    assert batch.status_code == 200
+    for url in (original.headers["location"], batch.json()["images"][ATTACHMENT]):
+        parsed = urlsplit(url)
+        assert f"{parsed.scheme}://{parsed.netloc}" == R2
+        assert parsed.path == "/outline-originals/uploads/folder/image"
+        assert parse_qs(parsed.query)["response-content-type"] == [mime]
+
+
 async def test_checkout_timing_is_opt_in_and_preserves_redirect(images, caplog):
     client, row, catalog = images
     caplog.set_level("INFO", logger="uvicorn.error")
@@ -172,6 +193,8 @@ async def test_private_course_denies_other_org_and_accepts_admin(images, db, cou
     lambda row: [{**row, "object_key": "uploads/../sample.svg"}],
     lambda row: [{**row, "content_type": "image/png"}],
     lambda row: [{**row, "object_key": 5}],
+    lambda row: [{**row, "object_key": "uploads/image"}],
+    lambda row: [{**row, "object_key": "uploads/image.bin", "content_type": "image/png"}],
 ])
 async def test_invalid_catalog_disables_image_signing(images, bad_catalog):
     client, row, catalog = images

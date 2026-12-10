@@ -570,7 +570,7 @@ def merge_catalog(existing, imported):
             if (not object_key.startswith("uploads/") or len(object_key.encode()) > 1024 or "\\" in object_key
                     or any(ord(char) < 32 or ord(char) == 127 for char in object_key)
                     or any(part in {"", ".", ".."} for part in object_key.split("/"))
-                    or not mime or image_plan.MIMES.get(Path(object_key).suffix.lower()) != mime):
+                    or not image_plan.matches_image_type(object_key, mime)):
                 raise CourseImportError("Invalid Outline image catalog object")
             previous = images.setdefault(key, entry)
             if (previous["object_key"], previous["content_type"]) != (object_key, mime):

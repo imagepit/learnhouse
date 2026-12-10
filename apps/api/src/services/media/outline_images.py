@@ -25,6 +25,7 @@ _IMAGE_TYPES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
     ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 }
+_EXTENSIONLESS_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 
 
 @dataclass(frozen=True)
@@ -64,8 +65,10 @@ def parse_catalog(value: object) -> dict[ImageRef, ImageObject]:
                 or "\\" in key or any(ord(c) < 32 or ord(c) == 127 for c in key)
                 or any(part in ("", ".", "..") for part in key.split("/"))):
             raise ValueError("Invalid Outline image key")
-        mime = _IMAGE_TYPES.get(Path(key).suffix.lower())
-        if not mime or row["content_type"] != mime or ref in catalog:
+        mime = row["content_type"]
+        suffix = Path(key).suffix.lower()
+        allowed_mimes = {_IMAGE_TYPES.get(suffix)} if suffix else _EXTENSIONLESS_TYPES
+        if not isinstance(mime, str) or mime not in allowed_mimes or ref in catalog:
             raise ValueError("Invalid MIME type or duplicate Outline image")
         catalog[ref] = ImageObject(key, mime)
     return catalog
@@ -110,7 +113,8 @@ class OutlineImages:
         image = self.catalog.get(ref)
         if image is None:
             return None
-        if preview_width is not None and image.content_type in ("image/png", "image/jpeg"):
+        if (preview_width is not None and image.content_type in ("image/png", "image/jpeg")
+                and Path(image.object_key).suffix.lower() in (".png", ".jpg", ".jpeg")):
             preview = get_image_preview()
             if preview:
                 return preview.url(image.object_key, preview_width)
