@@ -158,6 +158,26 @@ R2の読み取り権限だけを確認する場合は、既存のオブジェク
 2. 同じ登録文書を新しい `--out` へ再度取り込む。2回の `receipt.json` でコース、章、アクティビティのUUIDと件数が一致することを確認する。本文に変更がない場合は、アクティビティの版と本文ハッシュも一致する。検証結果と受講画面のスクリーンショットをPRに残す。
 3. 管理画面のコース構成から対象アクティビティを公開する。コース上部の公開ボタンで、受講者に合う公開範囲を選んでコースを公開する。閲覧権限を持つ利用者で章と画像を確認し、編集を再開する。
 
+### 既存コースに確認クイズを追加する
+
+1. コース設定の登録文書を `registry` に指定する。ドライランの文書数、追加するアクティビティ数、設問形式、対象外理由を確認する。クイズ専用モードはR2の承認を必要としない。
+
+```sh
+deploy/run-import-outline-course.sh "$registry" --quizzes-only --dry-run
+```
+
+2. 取り込みを承認されたら、組織のAPIトークンの権限で、既存のコースの作成・読み取り・更新に加えて `assignments.action_create` を有効にする。対象トークンは組織管理者が `PUT /api/v1/orgs/{org_id}/api-tokens/{token_uuid}` で更新できる。既存の権限は更新時にも指定する。取り込み中は対象コースの編集を止める。
+3. 新しい出力先を指定して確認クイズを取り込む。
+
+```sh
+workdir=$(mktemp -d)
+deploy/run-import-outline-course.sh "$registry" --quizzes-only --out "$workdir/quizzes"
+```
+
+4. `receipt.json` と確認クイズ章の課題を照合する。受講者として設問に回答して提出し、採点、正解、解説を確認する。再実行時は新しい `--out` を指定する。取り込み済みのクイズについては保存時の Outline の版番号がレシートに残る。
+
+取り込んだクイズは公開済みの課題としてコース末尾に追加される。標準の修了・認定条件に含まれるため、受講中または修了済みの受講者にも追加分が反映される。最後の試行の得点で判定し、再挑戦中は標準の認定ルールに従う。
+
 ## Outlineの画像を非公開R2から表示する
 
 運用担当者は、非公開バケット `outline-originals` に限定したR2 Object Read認証を `learnhouse` 名前空間の `learnhouse-outline-r2` に登録する。キー名は `access-key-id` と `secret-access-key`。LearnHouseは、閲覧を認可したアクティビティの `extra_metadata.outline.images` から画像を解決する。保存形式と署名条件は[画像配信の仕様](../docs/imagepit/spec.md#outline画像の認可・配信)を参照する。

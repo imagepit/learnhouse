@@ -48,6 +48,12 @@
       "reason": "external_activity_imagesとimagepit_gradebookルーターをv1_routerへ登録"
     },
     {
+      "path": "apps/api/src/routers/courses/activities/activities.py",
+      "feature": "Outline確認クイズ",
+      "category": "差し込み口",
+      "reason": "確認クイズの一括取り込み経路を登録"
+    },
+    {
       "path": "apps/api/src/services/ai/tools/doc_ops.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
@@ -63,13 +69,13 @@
       "path": "apps/api/src/services/courses/activities/activities.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "画像登録の書き込みを指定の取り込みトークンに制限"
+      "reason": "画像登録の書き込みを取り込みトークンに制限し、クイズの識別情報を保護"
     },
     {
       "path": "apps/api/src/services/courses/activities/assignments.py",
       "feature": "課題・クイズ採点",
       "category": "挙動の変更",
-      "reason": "採点条件成立後の解説開示・リッチMarkdown形式の検証を追加"
+      "reason": "採点後の解説開示とMarkdown検証、Outline確認クイズの提出後の開示に対応"
     },
     {
       "path": "apps/api/src/services/courses/chapters.py",
@@ -364,6 +370,10 @@
       "feature": "Outline画像配信"
     },
     {
+      "path": "apps/api/src/services/courses/activities/outline_quizzes.py",
+      "feature": "Outline確認クイズ"
+    },
+    {
       "path": "apps/api/src/services/courses/course_gradebook.py",
       "feature": "成績表・企業別レポート"
     },
@@ -378,6 +388,10 @@
     {
       "path": "apps/api/src/tests/core/test_imagepit_db_metrics.py",
       "feature": "負荷計測"
+    },
+    {
+      "path": "apps/api/src/tests/courses/test_outline_quizzes.py",
+      "feature": "Outline確認クイズ"
     },
     {
       "path": "apps/api/src/tests/routers/test_external_activity_images.py",

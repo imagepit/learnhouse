@@ -2,9 +2,10 @@ from typing import List, Optional
 import json
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, Form, Request, Query
 from pydantic import BaseModel
+from sqlmodel.ext.asyncio.session import AsyncSession
 from src.db.courses.activities import ActivityCreate, ActivityRead, ActivityUpdate
 from src.db.courses.activity_versions import ActivityVersionRead, ActivityStateRead
-from src.db.users import PublicUser
+from src.db.users import APITokenUser, PublicUser
 from src.core.events.database import get_db_session
 from src.services.courses.activities.activities import (
     create_activity,
@@ -26,6 +27,11 @@ from src.services.courses.activities.dynamic_context import (
     DynamicPreviewRequest,
     DynamicPreviewResponse,
     DynamicReachResponse,
+)
+from src.services.courses.activities.outline_quizzes import (
+    ImportedOutlineQuiz,
+    OutlineQuizImport,
+    import_outline_quizzes,
 )
 from src.services.courses.activities.versioning import (
     get_activity_versions,
@@ -57,6 +63,18 @@ from src.services.courses.lock_usergroups import (
 )
 
 router = APIRouter()
+
+
+# IMAGEPIT: Outline confirmation quizzes are created together with their course links and task.
+@router.post("/outline-quizzes/{course_uuid}", response_model=list[ImportedOutlineQuiz])
+async def api_import_outline_quizzes(
+    request: Request,
+    course_uuid: str,
+    source: OutlineQuizImport,
+    current_user: APITokenUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+):
+    return await import_outline_quizzes(request, course_uuid, source, current_user, db_session)
 
 
 class ExternalVideoUpdateBody(BaseModel):
