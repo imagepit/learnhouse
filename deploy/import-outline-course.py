@@ -40,7 +40,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Api:
-    def __init__(self, url, token=None):
+    def __init__(self, url, token=None, *, outline_import=False):
         parts = urllib.parse.urlsplit(url)
         local_http = parts.scheme == "http" and parts.hostname in {"127.0.0.1", "localhost", "::1"}
         if (not parts.hostname or parts.username or parts.password or parts.query or parts.fragment
@@ -48,6 +48,8 @@ class Api:
             raise CourseImportError("API URL must use HTTPS or a loopback HTTP port-forward")
         self.url = url.rstrip("/")
         self.headers = {"Authorization": f"Bearer {token}"} if token else {}
+        if outline_import:
+            self.headers["X-LearnHouse-Outline-Import"] = "1"
         handlers = [urllib.request.ProxyHandler({})] if local_http else []
         self.opener = urllib.request.build_opener(NoRedirect(), *handlers)
 
@@ -794,7 +796,11 @@ def main():
         if org_id < 1 or not re.fullmatch(r"[a-zA-Z0-9-]+", args.org_slug):
             raise CourseImportError("Invalid LearnHouse organization ID or slug")
         api = LearnHouse(
-            Api(os.environ["LEARNHOUSE_API_URL"].rstrip("/") + "/api/v1", os.environ["LEARNHOUSE_API_TOKEN"]),
+            Api(
+                os.environ["LEARNHOUSE_API_URL"].rstrip("/") + "/api/v1",
+                os.environ["LEARNHOUSE_API_TOKEN"],
+                outline_import=True,
+            ),
             org_id, args.org_slug,
         )
         if args.migrate_image_catalog:

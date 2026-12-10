@@ -81,6 +81,8 @@ async function preparedAccounts(): Promise<Login[] | undefined> {
 }
 
 async function prepare(browser: Browser) {
+  const importToken = process.env.LH_LOAD_OUTLINE_IMPORT_TOKEN
+  if (!importToken) throw new Error('Set LH_LOAD_OUTLINE_IMPORT_TOKEN for the isolated test instance')
   const accounts = await preparedAccounts()
   const token = await assignments.login(ADMIN_EMAIL, ADMIN_PASSWORD)
   const org = await assignments.getOrg()
@@ -98,7 +100,7 @@ async function prepare(browser: Browser) {
   }]))
   const imageData = [...ids, ids[0]]
   const lesson = await req<{ activity_uuid: string }>(
-    'POST', `/activities/?coursechapter_id=${seeded.chapterId}&org_id=${org.id}`, token,
+    'POST', `/activities/?coursechapter_id=${seeded.chapterId}&org_id=${org.id}`, importToken,
     {
       name: 'Gitの基本操作', chapter_id: seeded.chapterId, activity_type: 'TYPE_DYNAMIC',
       activity_sub_type: 'SUBTYPE_DYNAMIC_PAGE', published: true,
@@ -110,6 +112,8 @@ async function prepare(browser: Browser) {
         })),
       ]) },
     },
+    false,
+    { 'X-LearnHouse-Outline-Import': '1' },
   )
   const learners: Learner[] = []
   for (let index = 0; index < 20; index++) {

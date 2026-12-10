@@ -92,6 +92,12 @@ spec:
                   name: learnhouse-outline-r2
                   key: access-key-id
                   optional: true
+            - name: LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID
+              valueFrom:
+                secretKeyRef:
+                  name: learnhouse-env
+                  key: LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID
+                  optional: true
             - name: LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:

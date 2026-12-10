@@ -395,7 +395,7 @@ class ImportTest(unittest.TestCase):
             with (patch.dict(os.environ, env, clear=True), patch.object(importer, "Api", return_value=self.learnhouse_api) as api,
                   patch("sys.argv", ["import", "--migrate-image-catalog", str(catalog)]), contextlib.redirect_stdout(stdout)):
                 importer.main()
-        api.assert_called_once_with("http://localhost:18032/api/v1", "mock")
+        api.assert_called_once_with("http://localhost:18032/api/v1", "mock", outline_import=True)
         self.assertEqual(json.loads(stdout.getvalue()), {"images": 1, "activities": 1, "pending": 0})
 
     def test_main_dry_run_only_prints_counts(self):

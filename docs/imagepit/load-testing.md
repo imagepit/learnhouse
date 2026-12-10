@@ -8,6 +8,8 @@ Use a dedicated LearnHouse instance, database, Redis and test image bucket. Keep
 
 Set `E2E_BASE_URL` and `LH_LOAD_TARGET` to the test origin and its host, and `LH_LOAD_DIRECTORY` to the host directory for fixture and output files. Supply the test admin credentials through the existing E2E configuration. Prepare test users within the instance's signup and login limits. To use already provisioned, distinct test learners, set `LH_LOAD_LEARNERS_FILE` to a private JSON file with 20 entries containing `id`, `email` and `password`. The initial Docker trial used a dedicated Redis instance for fixture setup.
 
+Create an organization API token for the isolated instance with activity creation access. Set the server's `LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID` to its token UUID. Supply its bearer credential to the prepare command through `LH_LOAD_OUTLINE_IMPORT_TOKEN`.
+
 From `apps/e2e`:
 
 ```bash

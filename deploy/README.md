@@ -125,6 +125,8 @@ cf_exec="$HOME/Library/Application Support/credential-broker/bin/cf-exec"
 
 ### 取り込む
 
+新APIで初めて取り込む前に、組織の `GET /api/v1/orgs/{org_id}/api-tokens` で取り込み用トークンの `token_uuid` を確認する。サーバーの `LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID` と一致するトークンを使う。 [切替時の設定先](#既存の画像台帳を移す)
+
 1. Outlineで `outlineCourse` を含む「コース設定」を開き、文書のURLまたはUUIDを `registry` に設定する。ドライランでコース、章、アクティビティ、画像参照の件数を確認する。ドライランにはR2の承認が不要。
 
 ```sh
@@ -185,9 +187,11 @@ deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/cata
 deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/catalog.json"
 ```
 
-4. 新しいアプリとKubernetes設定を同期する。旧台帳をマウントしないバックアップの取得・転送CronJobも再配備し、新しいバックアップ世代を検証する。 [フォークから更新する](#フォークから更新する) · [バックアップ運用](backup/README.md#初回配備・再配備)
+4. 取り込み用トークンの識別子 `token_uuid` を、`learnhouse-env` の `LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID` に運用経路から登録する。値は組織のAPIトークン一覧で確認できる `apitoken_…` の識別子を使う。新しいアプリとKubernetes設定を同じリリースで同期する。旧台帳をマウントしないバックアップの取得・転送CronJobも再配備し、新しいバックアップ世代を検証する。 [フォークから更新する](#フォークから更新する) · [バックアップ運用](backup/README.md#初回配備・再配備)
 5. Outlineにログインしていない閲覧許可済みの利用者で、旧「Git基礎研修」と取り込み済みのGit基礎を開く。PNG、拡張子なし画像、SVGを含む章で画像を確認し、別の章の画像と閲覧権限のないリクエストが拒否されることを確かめる。署名URLやCookieを検証記録に含めない。
 6. 確認が済んだら旧ConfigMapを削除し、控えは切り戻しに備えて保管する。編集を再開する。後続コースの投入は移行担当者が別途判断する。
+
+旧ConfigMapへの適用が失敗したコースの行は、先行移行の対象に含めない。後続コースの投入を再開するときに、Outlineの各コース設定から新しい取り込みコマンドで再取り込みする。本文と名称が同じ場合も、画像情報が欠けていれば既存のアクティビティに保存する。 [コースを取り込む](#outlineからコースを取り込む)
 
 ### 切替を戻す
 

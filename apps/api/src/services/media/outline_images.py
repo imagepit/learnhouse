@@ -41,6 +41,22 @@ class ImageObject:
     content_type: str
 
 
+def without_outline_images(metadata: dict | None) -> dict | None:
+    if not isinstance(metadata, dict):
+        return None
+    outline = metadata.get("outline")
+    if not isinstance(outline, dict) or "images" not in outline:
+        return metadata
+    retained = dict(outline)
+    retained.pop("images")
+    result = dict(metadata)
+    if retained:
+        result["outline"] = retained
+    else:
+        result.pop("outline")
+    return result
+
+
 def get_activity_image(metadata: dict | None, attachment_id: str) -> ImageObject | None:
     outline = metadata.get("outline") if metadata else None
     images = outline.get("images") if isinstance(outline, dict) else None

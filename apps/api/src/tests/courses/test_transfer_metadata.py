@@ -26,6 +26,7 @@ from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.courses import Course
+from src.services.courses.courses import clone_activity
 from src.services.courses.transfer.export_service import _load_course_export_data
 from src.services.courses.transfer.import_service import (
     _import_activity,
@@ -144,7 +145,10 @@ async def test_import_constructors_restore_extra_metadata(db, org, tmp_path):
         "activity_sub_type": "SUBTYPE_DYNAMIC_PAGE",
         "content": {"type": "doc", "content": []},
         "details": None, "published": True, "order": 1,
-        "extra_metadata": dict(ACTIVITY_META),
+        "extra_metadata": {
+            **ACTIVITY_META,
+            "outline": {"documentId": "outline-source", "images": {"attachment": {}}},
+        },
     }
 
     # No activities/ dir under chapter_path -> the loop is skipped.
@@ -185,4 +189,22 @@ async def test_import_constructors_restore_extra_metadata(db, org, tmp_path):
 
     assert persisted_course.extra_metadata == COURSE_META
     assert persisted_chapter.extra_metadata == CHAPTER_META
-    assert persisted_activity.extra_metadata == ACTIVITY_META
+    assert persisted_activity.extra_metadata == {**ACTIVITY_META, "outline": {"documentId": "outline-source"}}
+
+
+async def test_clone_keeps_the_outline_reference_without_reusing_its_image_registration(
+    db, org, course, chapter, activity, tmp_path,
+):
+    activity.content = {"type": "doc", "content": [
+        {"type": "blockImage", "attrs": {"outlineAttachmentId": "attachment"}},
+    ]}
+    activity.extra_metadata = {"outline": {"documentId": "source", "images": {"attachment": {}}}}
+    clone = await clone_activity(
+        db, activity, [], org_uuid=org.org_uuid, org_id=org.id,
+        source_course_path=str(tmp_path / "source"), new_course_uuid=course.course_uuid,
+        new_course_path=str(tmp_path / "copy"), new_course_id=course.id, new_chapter_id=chapter.id, order=1,
+    )
+    await db.commit()
+    await db.refresh(clone)
+    assert clone.content == activity.content
+    assert clone.extra_metadata == {"outline": {"documentId": "source"}}

@@ -46,6 +46,8 @@ Outline の `outlineCourse` 登録文書に従い、`courseId` と `editionId` �
 
 本文の `blockImage` は `outlineAttachmentId` で画像を参照します。アクティビティの `extra_metadata.outline.images` は添付IDをキーとし、値に `objectKey` と `contentType` を持ちます。R2キーは `uploads/<uuid>/<attachmentId>/...` 形式に限り、パス内の添付IDはリクエストの添付IDと一致する必要があります。
 
+画像情報を書き込むには、対象コースの作成・更新権限を持つ指定の組織APIトークンと `X-LearnHouse-Outline-Import: 1` が必要です。通常の更新では保存済みの画像情報を保持します。未購入・ロック・公開待ちの応答からは画像情報を除きます。
+
 | 項目 | 仕様 |
 | --- | --- |
 | 一括認可 | `POST /api/v1/courses/{course_uuid}/activities/{activity_uuid}/outline-images`。添付IDを1〜32件、幅を640または1200で指定 |
@@ -118,6 +120,7 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `LEARNHOUSE_IS_AI_ENABLED`、`LEARNHOUSE_MCP_ENABLED` | コミット済みのPoC設定では両方無効 |
 | `LEARNHOUSE_OUTLINE_R2_ENDPOINT`、`LEARNHOUSE_OUTLINE_R2_BUCKET` | Outline原本のR2接続先とバケット |
 | `LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID`、`LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY` | Outline原本の読み取り専用認証。Secretから供給 |
+| `LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID` | 画像情報を書き込める組織APIトークンの識別子。未設定時は書き込みを拒否 |
 | `LEARNHOUSE_OUTLINE_IMAGE_WORKER_ORIGIN`、`LEARNHOUSE_OUTLINE_IMAGE_PREVIEW_KEY` | 任意の画像変換を有効化。WorkerのHTTPSオリジンと64桁16進数の専用鍵 |
 | Workerの`PREVIEW_KEY`、`OUTLINE_ORIGINALS`、`IMAGES` | APIと共有するWorker Secret、非公開R2 binding、Images binding |
 | `LEARNHOUSE_REPORT_FONT` | PDF出力用のフォントパス。既定はイメージ内のNoto CJK |
