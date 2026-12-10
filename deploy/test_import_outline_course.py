@@ -34,9 +34,9 @@ def node_types(content):
     return [node["type"] for node in content["content"]]
 
 
-def catalog_image():
-    return {"course_uuid": uuid("course_"), "activity_uuid": uuid("activity_"), "attachment_id": uuid(),
-            "object_key": "uploads/sample.png", "content_type": "image/png"}
+def catalog_image(tree, activity, attachment, key):
+    return {"course_uuid": tree["course_uuid"], "activity_uuid": activity["activity_uuid"],
+            "attachment_id": attachment, "object_key": key, "content_type": "image/png"}
 
 
 class OutlineAPI:
@@ -45,7 +45,8 @@ class OutlineAPI:
         self.first, self.second, self.exercise, self.ref, self.uploader = (uuid() for _ in range(5))
         self.ref_url = f"/api/attachments.redirect?id={self.ref}"
         self.endpoint = "https://" + "1" * 32 + ".r2.cloudflarestorage.com"
-        self.signed = f"{self.endpoint}/outline-originals/uploads/sample.png?X-Amz-Signature=example"
+        self.object_key = f"uploads/{uuid()}/{self.ref}/sample.png"
+        self.signed = f"{self.endpoint}/outline-originals/{self.object_key}?X-Amz-Signature=example"
         self.collection = uuid()
         self.attachment_owner = self.text
         self.docs = {}
@@ -130,7 +131,8 @@ class LearnHouseAPI:
         if path == "/activities/":
             assert method == "POST" and not payload["published"]
             chapter = next(row for row in chapters if row["id"] == payload["chapter_id"])
-            activity = {**payload, "id": self.new_id(), "current_version": 1, "activity_uuid": uuid("activity_")}
+            activity = {**payload, "id": self.new_id(), "current_version": 1, "activity_uuid": uuid("activity_"),
+                        "course_id": chapter["course_id"]}
             chapter["activities"].append(activity)
             return copy.deepcopy(activity)
 
@@ -172,6 +174,12 @@ class ImportTest(unittest.TestCase):
         self.learnhouse_api = LearnHouseAPI()
         self.api = importer.LearnHouse(self.learnhouse_api, 1, "imagepit")
 
+    def import_source(self, source, current):
+        s3 = Mock()
+        s3.head_object.return_value = {"ContentType": "image/png", "ContentLength": 7}
+        images = importer.prepare_images(importer.Outline(self.outline_api), source, (self.outline_api.endpoint, s3))
+        return importer.import_course(self.api, source, current, images)
+
     def source(self):
         return importer.read_course(importer.Outline(self.outline_api), self.outline_api.registry)
 
@@ -190,8 +198,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(between["attrs"]["source"], " 中 ")
         self.assertTrue(after["attrs"]["source"].startswith(" 後\n"))
         self.assertEqual([n["attrs"]["alt"] for n in (image1, image2)], ["図1", "図2"])
-        refs = importer.image_plan.document_images(source)
-        self.assertEqual(importer.image_plan.rewrite_content(content, refs), content)
+        self.assertEqual([n["attrs"]["outlineAttachmentId"] for n in (image1, image2)], [self.outline_api.ref] * 2)
 
     def test_setext_heading_and_images_in_quotes_and_table_cells(self):
         url = self.outline_api.ref_url
@@ -199,7 +206,8 @@ class ImportTest(unittest.TestCase):
         body = importer.activity_content(source)
         self.assertEqual(body["content"][0]["content"][0]["text"], "見出し")
         self.assertEqual(node_types(body).count("blockImage"), 3)
-        self.assertEqual(importer.image_plan.rewrite_content(body, importer.image_plan.document_images(source)), body)
+        self.assertEqual([node["attrs"]["outlineAttachmentId"] for node in body["content"] if node["type"] == "blockImage"],
+                         [self.outline_api.ref] * 3)
 
     def test_rejects_invalid_chapter_order(self):
         self.outline_api.binding["chapterOrder"]["text"] = ["first", "first"]
@@ -235,7 +243,7 @@ class ImportTest(unittest.TestCase):
 
     def test_create_update_and_reorder_preserves_existing_ids_and_visibility(self):
         source = self.source()
-        tree, chapters, activities = importer.import_course(self.api, source, self.api.find_course(source.binding))
+        tree, chapters, activities = self.import_source(source, self.api.find_course(source.binding))
         self.assertEqual(len(tree["chapters"]), 2)
         self.assertFalse(tree["published"] or tree["public"])
         self.assertFalse(any(row["published"] for row in activities.values()))
@@ -262,7 +270,7 @@ class ImportTest(unittest.TestCase):
 
         source = self.source()
         current = self.api.find_course(source.binding)
-        tree2, chapters2, activities2 = importer.import_course(self.api, source, current)
+        tree2, chapters2, activities2 = self.import_source(source, current)
         self.assertEqual(tree2["course_uuid"], tree["course_uuid"])
         self.assertEqual(tree2["name"], "更新した研修")
         self.assertTrue(tree2["published"] and tree2["public"])
@@ -277,14 +285,15 @@ class ImportTest(unittest.TestCase):
         self.assertTrue(updated["published"])
         self.assertEqual(updated["extra_metadata"]["reader_layout"], "sections")
         self.assertEqual(updated["extra_metadata"]["custom"], "keep")
+        self.assertEqual(importer.outline_metadata(updated)["images"], {})
         self.assertIn("新しい本文", updated["content"]["content"][1]["attrs"]["source"])
         writes = len(self.learnhouse_api.writes)
-        importer.import_course(self.api, source, self.api.find_course(source.binding))
+        self.import_source(source, self.api.find_course(source.binding))
         self.assertEqual(len(self.learnhouse_api.writes), writes)
 
     def test_aborts_before_activity_put_if_version_or_body_changed(self):
         source = self.source()
-        _, _, activities = importer.import_course(self.api, source, None)
+        _, _, activities = self.import_source(source, None)
         lesson = source.groups["text"][0]
         original = activities[lesson.document["id"]]
         stored = self.learnhouse_api.activities()[0]
@@ -294,31 +303,106 @@ class ImportTest(unittest.TestCase):
                 stored.update(original)
                 stored.update(update)
                 with self.assertRaisesRegex(importer.CourseImportError, "activity changed"):
-                    self.api.activity(stored["chapter_id"], lesson, original)
+                    self.api.activity(stored["chapter_id"], lesson, importer.outline_metadata(original)["images"], original)
         self.assertEqual(len(self.learnhouse_api.writes), writes)
 
-    def test_catalog_keeps_other_courses_and_rejects_conflicting_objects(self):
-        old, new = catalog_image(), catalog_image()
-        current = {"version": 1, "images": [old]}
-        imported = {"version": 1, "images": [old, new]}
-        self.assertCountEqual(importer.merge_catalog(current, imported)["images"], [old, new])
-        imported["images"][0] = {**old, "object_key": "uploads/conflict.png"}
-        with self.assertRaisesRegex(importer.CourseImportError, "Conflicting Outline image catalog"):
-            importer.merge_catalog(current, imported)
+    def test_reimport_backfills_image_metadata_without_changing_body_or_version(self):
+        source = self.source()
+        _, _, activities = self.import_source(source, None)
+        original = activities[self.outline_api.first]
+        stored = self.learnhouse_api.activities()[0]
+        del stored["extra_metadata"]["outline"]["images"]
+        self.learnhouse_api.writes.clear()
 
-    def test_catalog_merge_accepts_extensionless_rasters_and_rejects_extensionless_svg(self):
-        raster = {**catalog_image(), "object_key": "uploads/image", "content_type": "image/png"}
-        current = {"version": 1, "images": []}
-        self.assertEqual(importer.merge_catalog(current, {"version": 1, "images": [raster]})["images"], [raster])
-        svg = {**raster, "content_type": "image/svg+xml"}
-        with self.assertRaisesRegex(importer.CourseImportError, "Invalid Outline image catalog object"):
-            importer.merge_catalog(current, {"version": 1, "images": [svg]})
+        _, _, activities = self.import_source(source, self.api.find_course(source.binding))
+        restored = activities[self.outline_api.first]
+        self.assertEqual(importer.outline_metadata(restored), importer.outline_metadata(original))
+        self.assertEqual(importer.activity_state(restored), importer.activity_state(original))
+        self.assertEqual(len(self.learnhouse_api.writes), 1)
+        self.assertEqual(set(self.learnhouse_api.writes[0][2]), {"extra_metadata"})
+
+        self.learnhouse_api.writes.clear()
+        self.import_source(source, self.api.find_course(source.binding))
+        self.assertEqual(self.learnhouse_api.writes, [])
+
+    def test_migration_verifies_and_merges_legacy_images_without_touching_content(self):
+        tree, _, activities = self.import_source(self.source(), None)
+        stored = self.learnhouse_api.activities()[0]
+        original_content = copy.deepcopy(stored["content"])
+        original_version = stored["current_version"]
+        original_outline = {"documentId": self.outline_api.first, "custom": "keep"}
+        stored["extra_metadata"] = {"outline": original_outline, "reader_layout": "sections", "other": 7}
+        object_key = self.outline_api.object_key.removesuffix(".png")
+        legacy = catalog_image(tree, activities[self.outline_api.first], self.outline_api.ref, object_key)
+        catalog = {"version": 1, "images": [legacy]}
+        writes = len(self.learnhouse_api.writes)
+        self.assertEqual(importer.migrate_image_catalog(self.api, catalog, apply=False),
+                         {"images": 1, "activities": 1, "pending": 1})
+        self.assertEqual(len(self.learnhouse_api.writes), writes)
+
+        self.assertEqual(importer.migrate_image_catalog(self.api, catalog, apply=True),
+                         {"images": 1, "activities": 1, "updated": 1})
+        self.assertEqual(stored["extra_metadata"], {
+            "reader_layout": "sections", "other": 7,
+            "outline": {**original_outline, "images": {
+                self.outline_api.ref: {"objectKey": object_key, "contentType": "image/png"},
+            }},
+        })
+        self.assertEqual(stored["content"], original_content)
+        self.assertEqual(stored["current_version"], original_version)
+        self.assertEqual(set(self.learnhouse_api.writes[-1][2]), {"extra_metadata"})
+        self.assertEqual(importer.migrate_image_catalog(self.api, catalog, apply=True),
+                         {"images": 1, "activities": 1, "updated": 0})
+        self.assertEqual(len(self.learnhouse_api.writes), writes + 1)
+
+    def test_migration_rejects_invalid_rows_and_conflicts_before_any_write(self):
+        tree, _, activities = self.import_source(self.source(), None)
+        stored = self.learnhouse_api.activities()[0]
+        stored["extra_metadata"] = None
+        first = catalog_image(tree, activities[self.outline_api.first], self.outline_api.ref, self.outline_api.object_key)
+        other = uuid()
+        second = catalog_image(tree, activities[self.outline_api.second], other, f"uploads/{uuid()}/{other}/image.gif")
+        second["content_type"] = "image/gif"
+        other_id = activities[self.outline_api.second]["activity_uuid"]
+        second_stored = next(row for row in self.learnhouse_api.activities() if row["activity_uuid"] == other_id)
+        second_stored["extra_metadata"] = {"outline": {"images": {other: {
+            "objectKey": second["object_key"].replace("image.gif", "different.gif"),
+            "contentType": "image/gif",
+        }}}}
+        writes = len(self.learnhouse_api.writes)
+        for row, error in [
+            (first, "Duplicate"),
+            ({**second, "object_key": self.outline_api.object_key}, "Invalid R2 image key"),
+            ({**second, "content_type": "image/jpeg"}, "MIME type"),
+            (second, "Conflicting"),
+        ]:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                importer.migrate_image_catalog(self.api, {"version": 1, "images": [first, row]}, apply=True)
+        second_stored["course_id"] += 1
+        with self.assertRaisesRegex(importer.CourseImportError, "does not belong"):
+            importer.migrate_image_catalog(self.api, {"version": 1, "images": [first, second]}, apply=True)
+        self.assertIsNone(stored["extra_metadata"])
+        self.assertEqual(len(self.learnhouse_api.writes), writes)
+
+    def test_migration_cli_needs_no_r2_or_outline_credentials(self):
+        tree, _, activities = self.import_source(self.source(), None)
+        legacy = catalog_image(tree, activities[self.outline_api.first], self.outline_api.ref, self.outline_api.object_key)
+        env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock", "LEARNHOUSE_ORG_ID": "1"}
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "legacy.json"
+            catalog.write_text(json.dumps({"version": 1, "images": [legacy]}))
+            with (patch.dict(os.environ, env, clear=True), patch.object(importer, "Api", return_value=self.learnhouse_api) as api,
+                  patch("sys.argv", ["import", "--migrate-image-catalog", str(catalog)]), contextlib.redirect_stdout(stdout)):
+                importer.main()
+        api.assert_called_once_with("http://localhost:18032/api/v1", "mock", outline_import=True)
+        self.assertEqual(json.loads(stdout.getvalue()), {"images": 1, "activities": 1, "pending": 0})
 
     def test_main_dry_run_only_prints_counts(self):
         env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
                "LEARNHOUSE_ORG_ID": "1", "OUTLINE_API_TOKEN": "mock"}
         stdout = io.StringIO()
-        with (patch.dict(os.environ, env), patch.object(importer, "Api", side_effect=[self.outline_api, self.learnhouse_api]),
+        with (patch.dict(os.environ, env), patch.object(importer, "Api", side_effect=[self.learnhouse_api, self.outline_api]),
               patch("sys.argv", ["import", self.outline_api.registry, "--dry-run"]), contextlib.redirect_stdout(stdout)):
             importer.main()
         self.assertEqual(self.learnhouse_api.writes, [])
@@ -327,33 +411,78 @@ class ImportTest(unittest.TestCase):
             "activities": {"create": 3, "update": 0}, "images": 1,
         })
 
-    def test_main_writes_planner_input_merged_catalog_and_verified_receipt(self):
+    def test_main_saves_verified_image_metadata_and_receipt(self):
         env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
                "LEARNHOUSE_ORG_ID": "1", "OUTLINE_API_TOKEN": "mock"}
         s3 = Mock()
         s3.head_object.return_value = {"ContentType": "image/png", "ContentLength": 7}
-        existing = catalog_image()
         with tempfile.TemporaryDirectory() as directory:
-            catalog = Path(directory) / "existing.json"
             output = Path(directory) / "results"
-            catalog.write_text(json.dumps({"version": 1, "images": [existing]}))
             with (patch.dict(os.environ, env), patch.object(importer, "r2_reader", return_value=(self.outline_api.endpoint, s3)),
-                  patch.object(importer, "Api", side_effect=[self.outline_api, self.learnhouse_api]),
-                  patch("sys.argv", ["import", self.outline_api.registry, "--catalog", str(catalog), "--out", str(output)]),
+                  patch.object(importer, "Api", side_effect=[self.learnhouse_api, self.outline_api]),
+                  patch("sys.argv", ["import", self.outline_api.registry, "--out", str(output)]),
                   contextlib.redirect_stdout(io.StringIO())):
                 importer.main()
-            snapshot = json.loads((output / "snapshot.json").read_text())
             receipt = json.loads((output / "receipt.json").read_text())
-            merged = json.loads((output / "catalog.json").read_text())
-        self.assertEqual(len(snapshot), 3)
+            self.assertEqual({path.name for path in output.iterdir()}, {"receipt.json"})
+        first, *_ = self.learnhouse_api.activities()
         self.assertEqual(receipt["activity_count"], 3)
-        self.assertEqual(receipt["course_uuid"], snapshot[0]["course_uuid"])
-        self.assertEqual(receipt["activities"][0]["content_sha256"], importer.digest(snapshot[0]["activity_content"]))
-        self.assertIn(existing, merged["images"])
-        self.assertEqual(len(merged["images"]), 2)
-        self.assertNotIn("X-Amz", json.dumps(merged))
-        self.assertEqual([call.kwargs for call in s3.head_object.call_args_list],
-                         [{"Bucket": "outline-originals", "Key": "uploads/sample.png"}] * 2)
+        self.assertEqual(receipt["activities"][0]["content_sha256"], importer.digest(first["content"]))
+        self.assertEqual(receipt["activities"][0]["image_count"], 1)
+        self.assertEqual(importer.outline_metadata(first)["images"], {
+            self.outline_api.ref: {"objectKey": self.outline_api.object_key, "contentType": "image/png"},
+        })
+        s3.head_object.assert_called_once_with(Bucket="outline-originals", Key=self.outline_api.object_key)
+
+    def test_main_preflights_all_images_before_any_learnhouse_write(self):
+        env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
+               "LEARNHOUSE_ORG_ID": "1", "OUTLINE_API_TOKEN": "mock"}
+        second = uuid()
+        self.outline_api.docs[self.outline_api.second]["text"] += f"\n\n![別](/api/attachments.redirect?id={second})"
+        endpoint = self.outline_api.endpoint
+        key = self.outline_api.object_key
+        second_key = f"uploads/{uuid()}/{second}/test.png"
+        s3 = Mock()
+        s3.head_object.side_effect = [
+            {"ContentType": "image/png", "ContentLength": 7},
+            {"ContentType": "image/png", "ContentLength": 8},
+        ]
+        attachments = [
+            [{"id": ref, "signedUrl": f"{endpoint}/outline-originals/{object_key}?X-Amz-Signature=example",
+              "contentType": "image/png", "size": 7}]
+            for ref, object_key in [(self.outline_api.ref, key), (second, second_key)]
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "results"
+            with (patch.dict(os.environ, env), patch.object(importer, "r2_reader", return_value=(endpoint, s3)),
+                  patch.object(importer, "Api", side_effect=[self.learnhouse_api, self.outline_api]),
+                  patch.object(importer.Outline, "attachments", side_effect=attachments),
+                  patch("sys.argv", ["import", self.outline_api.registry, "--out", str(output)]),
+                  contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error):
+                importer.main()
+            self.assertEqual(error.exception.code, 1)
+            self.assertFalse(output.exists())
+        self.assertEqual(s3.head_object.call_count, 2)
+        self.assertEqual(self.learnhouse_api.writes, [])
+
+    def test_extensionless_images_check_r2_type_etag_and_signature(self):
+        png = b"\x89PNG\r\n\x1a\n"
+        attachment = {"id": self.outline_api.ref, "size": len(png), "contentType": "image/png",
+                      "signedUrl": self.outline_api.signed.replace(".png?", "?")}
+        key = self.outline_api.object_key.removesuffix(".png")
+        for mime, header, accepted in [("image/png", png, True), ("image/png", b"GIF89a", False)]:
+            s3 = Mock()
+            s3.head_object.return_value = {"ContentType": mime, "ContentLength": len(png), "ETag": '"test"'}
+            body = io.BytesIO(header)
+            s3.get_object.return_value = {"Body": body}
+            if accepted:
+                self.assertEqual(importer.images.object_metadata(attachment, self.outline_api.endpoint, s3),
+                                 {"objectKey": key, "contentType": mime})
+            else:
+                with self.assertRaisesRegex(ValueError, "image signature"):
+                    importer.images.object_metadata(attachment, self.outline_api.endpoint, s3)
+            s3.get_object.assert_called_once_with(Bucket="outline-originals", Key=key, Range="bytes=0-15", IfMatch='"test"')
+            self.assertTrue(body.closed)
 
     def test_http_errors_do_not_disclose_response_or_credential(self):
         api = importer.Api("https://example.invalid", "mock-key")
@@ -487,7 +616,7 @@ class ImportTest(unittest.TestCase):
         verify.request.side_effect = importer.CourseImportError("Cloudflare token verification returned HTTP 401")
         env = {"CLOUDFLARE_API_TOKEN": "mock-token", "CLOUDFLARE_ACCOUNT_ID": "a" * 32}
         command = ["import", self.outline_api.registry, "--check-r2-object", "uploads/sample.png",
-                   "--catalog", "test-catalog.json", "--out", "test-output"]
+                   "--out", "test-output"]
         stderr = io.StringIO()
         with (patch.dict(os.environ, env, clear=True), patch.object(importer, "Api", return_value=verify) as api,
               patch("sys.argv", command), contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised):
@@ -555,7 +684,9 @@ class KeychainWrapperTest(unittest.TestCase):
                 '#!/bin/sh\nset -eu\n'
                 '[ "$CLOUDFLARE_ACCOUNT_ID" = mock-account ] && [ "$CLOUDFLARE_API_TOKEN" = mock-broker-token ]\n'
                 'case "$5" in --check-r2-object|--diagnose-r2-object) '
-                '[ "$#" = 6 ] && [ "$6" = uploads/sample.png ]; exit;; esac\n'
+                '[ "$#" = 6 ] && [ "$6" = uploads/sample.png ]; exit;;\n'
+                '--migrate-image-catalog) [ "$#" = 6 ] && [ "$6" = legacy.json ] '
+                '&& [ "$LEARNHOUSE_API_TOKEN" = mock-secret-learnhouse-outline-import-token ]; exit;; esac\n'
                 + ''.join(
                     f'[ "${variable}" = "mock-secret-{service}" ] || exit 8\n'
                     for variable, service in credentials.items()
@@ -575,6 +706,11 @@ class KeychainWrapperTest(unittest.TestCase):
                                        capture_output=True, text=True)
                 self.assertEqual(probe.returncode, 0, probe.stderr)
                 self.assertNotIn("mock-broker-token", probe.stdout + probe.stderr)
+            migration = subprocess.run([*command[:-1], "--migrate-image-catalog", "legacy.json"],
+                                       env={**env, "MOCK_MISSING": "outline-import-read-token"},
+                                       capture_output=True, text=True)
+            self.assertEqual(migration.returncode, 0, migration.stderr)
+            self.assertNotIn("mock-secret", migration.stdout + migration.stderr)
             for service in credentials.values():
                 with self.subTest(service=service):
                     missing = subprocess.run(command, env={**env, "MOCK_MISSING": service},

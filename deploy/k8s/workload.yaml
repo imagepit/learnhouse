@@ -92,6 +92,12 @@ spec:
                   name: learnhouse-outline-r2
                   key: access-key-id
                   optional: true
+            - name: LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID
+              valueFrom:
+                secretKeyRef:
+                  name: learnhouse-env
+                  key: LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID
+                  optional: true
             - name: LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
@@ -99,9 +105,6 @@ spec:
                   key: secret-access-key
                   optional: true
           volumeMounts:
-            - name: outline-image-catalog
-              mountPath: /etc/learnhouse-outline-images
-              readOnly: true
             - name: content
               mountPath: /app/api/content
           startupProbe:
@@ -128,10 +131,6 @@ spec:
             limits:
               memory: 2Gi
       volumes:
-        - name: outline-image-catalog
-          configMap:
-            name: learnhouse-outline-image-catalog
-            optional: true
         - name: content
           persistentVolumeClaim:
             claimName: learnhouse-content

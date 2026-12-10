@@ -9,7 +9,7 @@ from src.db.courses.assignments import Assignment
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.organizations import Organization, OrganizationRead
 from src.db.organization_config import OrganizationConfig
-from src.db.users import AnonymousUser, PublicUser, User
+from src.db.users import AnonymousUser, APITokenUser, PublicUser, User
 from src.db.usergroups import UserGroup
 from src.security.auth import resolve_acting_user_id
 from fastapi import HTTPException, Request
@@ -22,6 +22,7 @@ from typing import Optional
 
 import json
 import logging
+from os import getenv
 
 from src.services.courses.activities.access import (
     redact_activity_for_reader,
@@ -30,6 +31,7 @@ from src.security.rbac import check_resource_access, AccessAction
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.versioning import create_activity_version
 from src.services.courses.activities.utils import track_activity_created
+from src.services.media.outline_images import without_outline_images
 from src.services.courses.activities.dynamic_content import (
     conditional_blocks,
     conditional_reach,
@@ -89,10 +91,13 @@ async def create_activity(
 
     # Create Activity
     activity = Activity(**activity_object.model_dump())
+    outline_import = authorize_outline_import(request, current_user)
 
     activity.activity_uuid = str(f"activity_{uuid4()}")
     if activity.extra_metadata:
-        activity.extra_metadata = keep_server_owned_metadata(activity.extra_metadata, None)
+        activity.extra_metadata = keep_server_owned_metadata(
+            activity.extra_metadata, None, outline_import=outline_import,
+        )
     activity.creation_date = str(datetime.now())
     activity.update_date = str(datetime.now())
     activity.org_id = chapter.org_id
@@ -433,17 +438,33 @@ async def get_activityby_id(
 _SERVER_OWNED_METADATA_KEYS = ("captions", "chapters", "hls")
 
 
-def keep_server_owned_metadata(incoming: dict | None, current: dict | None) -> dict:
-    """Client-supplied ``extra_metadata`` with the pipeline-owned keys taken
-    from ``current`` (or dropped when it has none), so a write can never
-    forge caption or HLS state."""
-    merged = dict(incoming or {})
+def authorize_outline_import(request: Request, current_user) -> bool:
+    if request.headers.get("X-LearnHouse-Outline-Import") != "1":
+        return False
+    token_uuid = getenv("LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID")
+    if not token_uuid or not isinstance(current_user, APITokenUser) or current_user.user_uuid != token_uuid:
+        raise HTTPException(status_code=403, detail="Outline import token required")
+    return True
+
+
+def keep_server_owned_metadata(
+    incoming: dict | None, current: dict | None, *, outline_import: bool = False,
+) -> dict:
+    """Keep pipeline fields and limit Outline image writes to the import token."""
+    merged = dict(incoming or {}) if outline_import else dict(without_outline_images(incoming) or {})
     current = current or {}
     for key in _SERVER_OWNED_METADATA_KEYS:
         if key in current:
             merged[key] = current[key]
         else:
             merged.pop(key, None)
+    current_outline = current.get("outline")
+    if isinstance(current_outline, dict) and "images" in current_outline:
+        outline = merged.get("outline")
+        merged["outline"] = {
+            "images": current_outline["images"],
+            **(outline if isinstance(outline, dict) else {}),
+        }
     return merged
 
 
@@ -478,6 +499,7 @@ async def update_activity(
     # Update only the fields that were explicitly set (not default values)
     # Using model_dump(exclude_unset=True) to get only the fields that were passed in
     update_data = activity_object.model_dump(exclude_unset=True)
+    outline_import = authorize_outline_import(request, current_user)
 
     # Create a version snapshot before updating content
     # This preserves the current state for version history.
@@ -485,22 +507,24 @@ async def update_activity(
     # because current_user.id on a token is 0 (the token id, not a user id)
     # and created_by_id is an FK to user.id, so writing 0 triggers a FK
     # violation and the whole update 500s.
-    if 'content' in update_data and activity.content:
+    body_update = 'content' in update_data and bool(activity.content)
+    if body_update:
         user_id = resolve_acting_user_id(current_user)
         await create_activity_version(activity, user_id, db_session)
-        # Increment version number
-        activity.current_version = (activity.current_version or 1) + 1
-        # Track who made the change
-        activity.last_modified_by_id = user_id
 
-    # Caption and HLS state is written only by their pipelines (configure_captions,
-    # the background jobs); a client-supplied copy would feed forged codes,
-    # statuses or keys back into those jobs and the player.
     if 'extra_metadata' in update_data:
-        incoming = keep_server_owned_metadata(update_data['extra_metadata'], activity.extra_metadata)
+        # Merge with the latest metadata under a row lock, after any version snapshot commits.
+        await db_session.refresh(activity, with_for_update=True)
+        incoming = keep_server_owned_metadata(
+            update_data['extra_metadata'], activity.extra_metadata, outline_import=outline_import,
+        )
         # Clearing (null) stays null unless pipeline state has to survive it
         if update_data['extra_metadata'] is not None or incoming:
             update_data['extra_metadata'] = incoming
+
+    if body_update:
+        activity.current_version = (activity.current_version or 1) + 1
+        activity.last_modified_by_id = user_id
 
     for field, value in update_data.items():
         setattr(activity, field, value)

@@ -53,6 +53,7 @@ from src.services.ai.rag.queue import enqueue_course
 from src.security.auth import resolve_acting_user_id
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
+from src.services.media.outline_images import without_outline_images
 
 from .models import (
     ImportAnalysisResponse,
@@ -1097,7 +1098,7 @@ async def _import_activity(
         activity_uuid=new_activity_uuid,
         creation_date=str(datetime.now()),
         update_date=str(datetime.now()),
-        extra_metadata=activity_data.get("extra_metadata"),
+        extra_metadata=without_outline_images(activity_data.get("extra_metadata")),
     )
 
     db_session.add(new_activity)

@@ -19,6 +19,8 @@ kubectl --context mbp16 apply -f deploy/k8s/ingress.yaml
 
 ## フォークから更新する
 
+旧画像台帳を使う環境から初めて更新する場合は、Actionsの起動前にアクティビティへの移行を済ませる。 [既存の画像台帳を移す](#既存の画像台帳を移す)
+
 [Deploy LearnHouse](https://github.com/imagepit/learnhouse/actions/workflows/imagepit-deploy.yml)を `imagepit-main` で実行する。既定で[フォークのimagepit-mainブランチ](https://github.com/imagepit/learnhouse/tree/imagepit-main)を使う。別の版を配備する場合は、フォークのブランチから参照できる40桁のコミットSHAを `source_sha` に指定する。
 
 Actionsはlinux/amd64のCommunityイメージをビルドし、新しいPostgreSQLとRedisで起動する。ヘルスチェック、組織のログイン画面、管理者ログイン、pgvectorを確認する。イメージはDocker Hubの非公開リポジトリ `imagepit/learnhouse` にプッシュする。Actionsがダイジェストを `learnhouse-release` にコミットし、Argo CDが変更を検知してmbp16へ同期する。
@@ -121,118 +123,82 @@ cf_exec="$HOME/Library/Application Support/credential-broker/bin/cf-exec"
 
 ラッパーは LearnHouse と Outline の Keychain 項目を確認し、取得できない項目があれば項目名を表示して終了する。
 
-### 取り込みと台帳反映を行う
+### 取り込む
 
-1. Outline で `outlineCourse` のコードブロックを含む「コース設定」を開く。文書の URL または UUID を `registry` に設定する。`--dry-run` は作成・更新対象と画像参照の件数を表示する。
+新APIで初めて取り込む前に、組織の `GET /api/v1/orgs/{org_id}/api-tokens` で取り込み用トークンの `token_uuid` を確認する。サーバーの `LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID` と一致するトークンを使う。 [切替時の設定先](#既存の画像台帳を移す)
+
+1. Outlineで `outlineCourse` を含む「コース設定」を開き、文書のURLまたはUUIDを `registry` に設定する。ドライランでコース、章、アクティビティ、画像参照の件数を確認する。ドライランにはR2の承認が不要。
 
 ```sh
 deploy/run-import-outline-course.sh "$registry" --dry-run
 ```
 
-2. 対象コースの編集者に編集停止を伝え、人と自動処理による書き込みも止める。同じコースの取り込みは同時に実行しない。教材 API には条件付き更新がないので、照合、保存、読み戻しが完了するまで停止を続ける。取り込み担当者同士で台帳の変更も調整する。
-3. アクセスを制限した作業ディレクトリに、現行の ConfigMap の台帳を保存する。初回構築で ConfigMap が未作成だと確認できた場合は、`{"version":1,"images":[]}` を保存する。
+2. 対象コースの編集者に編集停止を伝え、自動処理による書き込みも止める。照合から読み戻しまで、同じコースの取り込みを同時に実行しない。
+3. アクセスを制限した作業領域を用意する。承認済みのR2読み取り依頼IDを `request_id` に設定し、新しい `--out` に取り込む。
 
 ```sh
 workdir=$(mktemp -d)
-kubectl --context mbp16 -n learnhouse get configmap learnhouse-outline-image-catalog \
-  -o jsonpath='{.data.catalog\.json}' > "$workdir/current-catalog.json"
-```
-
-4. 承認済みの依頼 ID を `request_id` に設定する。以下の例は現行台帳の既存オブジェクトを使って `outline-originals` の HEAD・GET を確認し、同じトークンで取り込みを実行する。R2 の権限だけを確認する場合は `deploy/run-import-outline-course.sh --check-r2-object "$probe_key"` を承認済みの `cf-exec --request-id` 経由で実行する。`--out` には新しいディレクトリ名を指定する。失敗後の再実行では原因を解消し、新しい承認 ID と出力先を使う。すでに保存したコース・章・アクティビティは `extra_metadata` で照合する。
-
-```sh
-probe_key=$(jq -er '.images[0].object_key' "$workdir/current-catalog.json")
 "$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh "$registry" \
-  --check-r2-object "$probe_key" \
-  --catalog "$workdir/current-catalog.json" --out "$workdir/course-1"
+  --out "$workdir/course-1"
 ```
 
-短命トークンの発行直後に R2 の HEAD が HTTP 401 を返すことがある。ラッパーは HEAD の成功を待ってから LearnHouse への書き込みを始める。401 に限って10秒間隔で再試行し、最初の HEAD から最大120秒で打ち切る。空の台帳から始める場合は `--check-r2-object` を省略すると、最初の Outline 添付で HEAD を確認する。ドライランには R2 の承認は不要。
+スクリプトは、対象の全画像をR2で確認してからLearnHouseへ書き込む。HEADがHTTP 401を返した場合は10秒間隔で最大120秒待つ。拡張子のない画像はファイル先頭の形式も照合する。失敗後は原因を解消し、新しい依頼IDと出力先で実行する。保存済みのコース、章、アクティビティは `extra_metadata` で照合して再利用する。
 
-認証を切り分ける場合は、承認済み依頼で次のコマンドを単独で実行する。同じトークンで Cloudflare REST のバケット情報を先に読み、その後、開始直後・30秒後・60秒後に S3 の `HeadObject` を呼ぶ。出力は各リクエストの HTTP ステータス。LearnHouse と Outline には接続しない。 [Cloudflare のバケット情報取得 API](https://developers.cloudflare.com/api/r2/buckets/methods/get/)
+R2の読み取り権限だけを確認する場合は、既存のオブジェクトキーを `probe_key` に設定し、承認済みトークンでHEADと範囲GETを実行する。
 
 ```sh
-"$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh --diagnose-r2-object "$probe_key"
+"$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh --check-r2-object "$probe_key"
 ```
 
-`snapshot.json` は [画像計画の入力形式](#認証と画像台帳を準備する)で、署名付き URL を含む。作業ディレクトリ内で保管し、検証後は保管期限に従って処理する。`catalog.json` は既存行に新規の行を結合した台帳。`receipt.json` は API から読み戻した UUID、件数、アクティビティの版と本文の SHA-256 を記録する。複数コースを取り込むときは、直前の出力 `catalog.json` を次の `--catalog` に渡し、最後の出力だけを反映する。
-
-5. 反映前に、現行 ConfigMap の台帳が手順3の控えから変わっていないことを確認する。変更があれば最新の台帳と取り込み結果を再結合する。最後の出力を `merged_catalog` に設定し、ConfigMap を反映して LearnHouse を再起動する。
-
-```sh
-kubectl --context mbp16 -n learnhouse create configmap learnhouse-outline-image-catalog \
-  --from-file=catalog.json="$merged_catalog" --dry-run=client -o yaml \
-  | kubectl --context mbp16 -n learnhouse apply --server-side -f -
-kubectl --context mbp16 -n learnhouse rollout restart deployment/learnhouse
-kubectl --context mbp16 -n learnhouse rollout status deployment/learnhouse
-```
+認証を切り分けるには `--diagnose-r2-object "$probe_key"` を単独で実行する。Cloudflare RESTのバケット情報と、開始直後・30秒後・60秒後のHEADのHTTPステータスを表示する。 [Cloudflareのバケット情報取得API](https://developers.cloudflare.com/api/r2/buckets/methods/get/)
 
 ### 確認して公開する
 
-1. LearnHouse のコース編集画面で下書きの章とアクティビティを確認する。章リーダーで H2 のセクションを開き、本文と画像を確認する。台帳に先に登録されていたコースでも画像が表示されることを確認する。
-2. 編集停止中に、同じ登録文書を最新の台帳と新しい `--out` で再取り込みする。2回の `receipt.json` でコース・章・アクティビティの UUID と件数が一致することを確認する。Outline で本文を変更して取り込んだ場合はアクティビティの版と本文ハッシュも確認する。同じ入力と本文なら版は増えない。検証結果と受講画面のスクリーンショットを PR に残す。
-3. 公開は LearnHouse の管理画面で行う。コース構成で対象アクティビティを公開し、コース上部の公開ボタンでコースを公開する。コースの公開範囲は対象の受講者に合わせる。受講権限のあるアカウントで章リーダー、本文、画像を確認した後、編集を再開する。
+1. `receipt.json` のUUIDと件数を対象コースと照合する。LearnHouseのコース編集画面で下書きを開き、章リーダーでセクション、本文、画像を確認する。
+2. 同じ登録文書を新しい `--out` へ再度取り込む。2回の `receipt.json` でコース、章、アクティビティのUUIDと件数が一致することを確認する。本文に変更がない場合は、アクティビティの版と本文ハッシュも一致する。検証結果と受講画面のスクリーンショットをPRに残す。
+3. 管理画面のコース構成から対象アクティビティを公開する。コース上部の公開ボタンで、受講者に合う公開範囲を選んでコースを公開する。閲覧権限を持つ利用者で章と画像を確認し、編集を再開する。
 
 ## Outlineの画像を非公開R2から表示する
 
-[画像参照と配信の実装](https://plane.itpit.net/imagepit/browse/CORE-232/)を含むアプリ版を使う。
-[配備と教材検収](https://plane.itpit.net/imagepit/browse/CORE-233/)にアプリSHA、確認件数、表示と拒否の結果を記録する。
+運用担当者は、非公開バケット `outline-originals` に限定したR2 Object Read認証を `learnhouse` 名前空間の `learnhouse-outline-r2` に登録する。キー名は `access-key-id` と `secret-access-key`。LearnHouseは、閲覧を認可したアクティビティの `extra_metadata.outline.images` から画像を解決する。保存形式と署名条件は[画像配信の仕様](../docs/imagepit/spec.md#outline画像の認可・配信)を参照する。
 
-### 認証と画像台帳を準備する
+### 既存の画像台帳を移す
 
-1. 運用担当者が、非公開バケット `outline-originals` に限定した R2 の Object Read 認証を安全な運用経路で登録する。登録先は `learnhouse` 名前空間の `learnhouse-outline-r2`。キー名は `access-key-id` と `secret-access-key`。既存のLearnHouse保存先は `filesystem`。
-2. Outlineの認証済み読み取りで、文書ごとに公開済みリビジョンのMarkdownと添付メタデータを取得する。LearnHouseの編集者向けAPIで、移行対象のコース・アクティビティIDと、各アクティビティの `current_version` と `content` を取得する。教材を配信してよい画像かを運用担当者が確認する。
-3. 同じ文書とアクティビティを結び、ローカルのアクセス制限付きJSONに次の構造で保存する。署名付きURLは台帳生成の入力にだけ使う。
+旧版から更新するときに一度実施する。旧APIとConfigMapは移行中も稼働させる。新しい構築先で既存の台帳がない場合、この作業は不要。
 
-```text
-[
-  {
-    course_uuid, activity_uuid,
-    activity_version: LearnHouseのcurrent_version,
-    activity_content: LearnHouseのTipTap JSON,
-    outline_document: {id, revision, markdown},
-    attachments: [{id, document_id, signedUrl, contentType, size}]
-  }
-]
-```
-
-`document_id` はOutlineで対象文書に紐づくことを確認した添付の所属文書ID。添付が複数箇所に出現するときは、同じ文書の添付メタデータを一度だけ入れる。LearnHouseのIDにはAPIが返す `course_` と `activity_` の接頭辞を含める。
-
-4. 専用のR2認証を外部へ出力しない実行環境で、`LEARNHOUSE_OUTLINE_R2_ENDPOINT`、`LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID`、`LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY` を供給して、次を実行する。
+1. 対象教材の編集と取り込みを止める。旧台帳をアクセス制限付きの作業領域に退避する。
 
 ```sh
-uv run deploy/prepare-outline-image-plan.py snapshot.json --out image-plan
+migration_dir=$(mktemp -d)
+kubectl --context mbp16 -n learnhouse get configmap learnhouse-outline-image-catalog \
+  -o jsonpath='{.data.catalog\.json}' > "$migration_dir/catalog.json"
 ```
 
-`catalog.json` はアクティビティと添付からR2上の画像を特定する。 `updates.json` は更新前後の教材を保持する。処理はR2のHEADでサイズと型を照合する。両ファイルの保存先を運用者に限定する。署名付きスナップショットは照合後に保管期限に従って処理する。
+2. マージ済みのcheckoutから実行する。LearnHouseのポートフォワードと組織APIトークンを準備し、確認モードで結果の `images` を退避した台帳の行数と照合する。現在の目安は338件。所属、R2キー、MIME型、既存メタデータとの衝突を解消してから次へ進む。 [接続を用意する](#接続を用意する)
 
-### 検証環境へ反映する
+```sh
+deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/catalog.json"
+```
 
-1. 良輔がマージしたアプリと配備設定の版を承認済みのGitOps手順で配備する。台帳未登録でも通常のレッスン、既存のアップロード画像、ヘルスチェックが応答することを確認する。
-2. まず未公開の検証用レッスンと自習演習に紐づく台帳を登録する。クラスタに適用する前に、同じ名前のConfigMapの現行版を保管する。
+3. `--apply` で移行する。アクティビティごとに画像情報を保存し、本文と版を含めて読み戻す。途中で失敗した場合は原因を直し、同じ控えから再実行する。確認モードを再度実行し、全件が検証されて `pending: 0` になったことを確認する。
+
+```sh
+deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/catalog.json" --apply
+deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/catalog.json"
+```
+
+4. 取り込み用トークンの識別子 `token_uuid` を、`learnhouse-env` の `LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID` に運用経路から登録する。値は組織のAPIトークン一覧で確認できる `apitoken_…` の識別子を使う。新しいアプリとKubernetes設定を同じリリースで同期する。旧台帳をマウントしないバックアップの取得・転送CronJobも再配備し、新しいバックアップ世代を検証する。 [フォークから更新する](#フォークから更新する) · [バックアップ運用](backup/README.md#初回配備・再配備)
+5. Outlineにログインしていない閲覧許可済みの利用者で、旧「Git基礎研修」と取り込み済みのGit基礎を開く。PNG、拡張子なし画像、SVGを含む章で画像を確認し、別の章の画像と閲覧権限のないリクエストが拒否されることを確かめる。署名URLやCookieを検証記録に含めない。
+6. 確認が済んだら旧ConfigMapを削除し、控えは切り戻しに備えて保管する。編集を再開する。後続コースの投入は移行担当者が別途判断する。
+
+旧ConfigMapへの適用が失敗したコースの行は、先行移行の対象に含めない。後続コースの投入を再開するときに、Outlineの各コース設定から新しい取り込みコマンドで再取り込みする。本文と名称が同じ場合も、画像情報が欠けていれば既存のアクティビティに保存する。 [コースを取り込む](#outlineからコースを取り込む)
+
+### 切替を戻す
+
+新APIでの取り込みを始める前に旧版へ戻す場合は、保存した台帳でConfigMapを先に用意する。その後、旧版のイメージと配備設定へ戻す。台帳の控えを取った後に取り込んだ画像は、その控えに含まれないため、旧版での配信に必要な行を確認してから切り戻す。
 
 ```sh
 kubectl --context mbp16 -n learnhouse create configmap learnhouse-outline-image-catalog \
-  --from-file=catalog.json=image-plan/catalog.json \
-  --dry-run=client -o yaml | kubectl --context mbp16 -n learnhouse apply -f -
-kubectl --context mbp16 -n learnhouse rollout restart deployment/learnhouse
-kubectl --context mbp16 -n learnhouse rollout status deployment/learnhouse
+  --from-file=catalog.json="$migration_dir/catalog.json" --dry-run=client -o yaml |
+  kubectl --context mbp16 -n learnhouse apply -f -
 ```
-
-3. 対象の編集を止め、新しいOutlineとLearnHouseのスナップショットを取り直す。次の照合が成功したら、LearnHouseの既存API `PUT /api/v1/activities/{activity_uuid}` で、各更新案の `after` を `content` として適用する。更新APIに条件付き書き込みはないため、照合から読み戻しまで人と自動処理の編集を止める。1件ずつ保存し、バージョンと内容を読み戻してから次へ進む。
-
-```sh
-uv run deploy/prepare-outline-image-plan.py fresh-snapshot.json \
-  --check-current image-plan/updates.json
-```
-
-4. Outlineにログインしていない閲覧許可済みアカウントで、レッスンと演習をChromeとSafariで開く。ブラウザーのネットワーク検査で次を確認する。
-   - PNG・SVGが表示され、画像リクエストはLearnHouseの同一オリジンを通ってR2に転送される。LearnHouseの302とR2の200に `Cache-Control: private, no-store` がある。SVGのR2応答には `Content-Type: image/svg+xml` と `Content-Disposition: attachment` がある。
-   - SVGを個別に開くとダウンロードになる。他の受講者のセッションを借りず、台帳外の画像、別レッスンの画像、閲覧権限のない利用者が拒否されることを確認する。発行から60秒を過ぎたURLは失効し、通常のキャッシュ設定で再読み込みすると権限が再確認される。
-   - 同じレッスンで署名なしのR2要求が拒否される。教材の画像追加前後でLearnHouseの教材ストレージの画像ファイル件数を比べる。R2にGET以外の書き込みが発生しないことを確認する。
-5. 各形式が合格した後、テキスト全6章の173参照を照合する。最多90画像のレッスンで表示時間とDBプール待ちを記録する。ヘッダーの保証やSVGの表示を確認できない場合はその形式の切り替えを保留する。証拠を保存する際はURLの署名、Cookie、R2キーを含めない。
-
-### 画像参照を切り戻す
-
-1. 対象を編集停止にし、移行後に別の編集が入っていないことを確認する。適用したアクティビティを既存のバージョン履歴または `updates.json` の `before` で戻し、本文を読み戻す。
-2. 前の台帳を再適用してPodを再起動する。LearnHouseが起動し、取り消した添付IDには新しく署名を発行しないことを確認する。発行済みの署名付きURLの有効期限は発行から60秒。

@@ -26,7 +26,7 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | [アーキテクチャ](docs/imagepit/architecture.md) | システム全体図、コンポーネント、データフロー、配備・バックアップ構成 |
 | [IMAGEPIT独自仕様](docs/imagepit/spec.md) | 教材表現、Outline画像、クイズ、成績出力、主要環境変数と制約 |
 | [フォークの改変方針](IMAGEPIT-FORK-POLICY.md) | デザインシステムの部品取り込みと対応ソースの扱い |
-| [配備手順](deploy/README.md) | Access、Actions、Argo CD、Outline画像台帳の登録、切り戻し |
+| [配備手順](deploy/README.md) | Access、Actions、Argo CD、Outline教材の取り込み、切り戻し |
 | [バックアップ運用](deploy/backup/README.md) | 日次取得、Drive転送、監視、隔離復元 |
 | [Outline画像Worker](apps/outline-image-worker/README.md) | 画像変換の有効化、短命チケット、キャッシュ、切り戻し |
 | [ローカルJudge0](docs/local-judge0.md) | 受講者のApple Silicon MacでPython演習を実行する手順 |
@@ -45,7 +45,7 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 拡張 | 内容 | 履歴の根拠 |
 | --- | --- | --- |
 | デザインシステム部品の取り込み | 必要なパーサー、表示部品、スタイルをフォークにコピー。教材向けのコールアウト、手順、ファイルツリー、注釈付きコード、Mermaidを表示 | `ab7921eb`、`3c352804`、`df94f0a4` |
-| Outline画像の配信 | アクティビティの閲覧権限と添付台帳を照合。R2原本や、任意のWorkerによるWebPプレビューを短命URLで配信 | `40337ccc`、`54635706`、`c5cfd2de` |
+| Outline画像の配信 | 閲覧権限のあるアクティビティから画像情報を取得。R2原本や、任意のWorkerによるWebPプレビューを短命URLで配信 | `40337ccc`、`54635706`、`c5cfd2de` |
 | 独自の教材UI | H2単位の章リーダー、固定目次、1問ずつ進む確認クイズ、条件を満たした後の解説表示 | `142105c8`、`7fa4cc14`、`6e3bc7f0` |
 | 成績表・企業別レポート | 章ごとの課題・提出状況を表示し、企業と開催回を指定したPDF・CSVを出力 | `b8b17345`、`1b6412be`、`463143bc`、`26afd6b2` |
 | 受講者PCでの実行 | 単一ファイルのPythonと公開テストをローカルJudge0で練習。正式な提出・採点は既存経路を使用 | `5be122a8` |
@@ -62,7 +62,7 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | `apps/e2e` | Playwrightによる操作検証、専用環境での負荷計測 |
 | `apps/outline-image-worker` | Cloudflare WorkerによるOutline画像のWebP変換 |
 | `packages/sdk`、`packages/react`、`packages/vue` | API SDKと外部アプリ向けの教材表示部品 |
-| `deploy` | Kubernetes、Argo CD、起動検証、Outline画像台帳作成、バックアップ運用 |
+| `deploy` | Kubernetes、Argo CD、起動検証、Outline教材の取り込み、バックアップ運用 |
 | `.github/workflows` | 上流CIとIMAGEPITの配備workflow |
 | `docker` | 統合イメージ内のNginx設定とサービス起動スクリプト |
 | `scripts/local-judge0` | 受講者PC用Judge0の構築・起動資材 |

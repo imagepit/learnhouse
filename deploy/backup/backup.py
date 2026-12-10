@@ -1,4 +1,4 @@
-"""LearnHouse database, local content and Outline image catalog backup."""
+"""LearnHouse database and local content backup."""
 import argparse
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
@@ -23,7 +23,8 @@ PARENT = '1YL8hRpDZP9vo7TUPmEYzIyQoiGtMNzd-'
 ID = re.compile(r'[A-Za-z0-9_-]+')
 NAME = re.compile(r'learnhouse-(\d{8}T\d{6}Z)-[a-f0-9]{12}')
 FOLDER = 'application/vnd.google-apps.folder'
-SCHEMA = 'imagepit.learnhouse.backup.v1'
+LEGACY_SCHEMA = 'imagepit.learnhouse.backup.v1'
+SCHEMA = 'imagepit.learnhouse.backup.v2'
 ARCHIVE = 'learnhouse.tar.gz'
 COMPLETE = 'COMPLETE.json'
 DB = 'database.dump'
@@ -70,13 +71,16 @@ def generation_time(name):
 
 def marker(raw, name):
     data = json.loads(raw)
-    require(set(data) == {'schema', 'generation', 'archive', 'contentFiles', 'catalogEntries'}
-            and data['schema'] == SCHEMA and data['generation'] == name, 'marker_invalid')
+    require(isinstance(data, dict) and data.get('schema') in (SCHEMA, LEGACY_SCHEMA), 'marker_invalid')
+    legacy = data['schema'] == LEGACY_SCHEMA
+    counts = {'contentFiles', 'catalogEntries'} if legacy else {'contentFiles'}
+    require(set(data) == {'schema', 'generation', 'archive'} | counts
+            and data['generation'] == name, 'marker_invalid')
     archive = data['archive']
     require(set(archive) == {'bytes', 'sha256'} and type(archive['bytes']) is int
             and 0 < archive['bytes'] <= MAX_ARCHIVE
             and re.fullmatch('[0-9a-f]{64}', archive['sha256'])
-            and all(type(data[key]) is int and data[key] >= 0 for key in ('contentFiles', 'catalogEntries')),
+            and all(type(data[key]) is int and data[key] >= 0 for key in counts),
             'marker_invalid')
     return data
 
@@ -103,7 +107,7 @@ def prune_staging(root, current):
             shutil.rmtree(old)
 
 
-def capture(root, source, catalog, now):
+def capture(root, source, now):
     name = f'learnhouse-{now:%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:12]}'
     with (root / '.capture.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -115,42 +119,39 @@ def capture(root, source, catalog, now):
             output = scratch / name
             output.mkdir()
             first = inventory(source)
-            catalog_raw = catalog.read_bytes()
-            entries = catalog_count(catalog_raw)
             run(['pg_dump', '--format=custom', '--lock-wait-timeout=5s',
                  '--file', str(scratch / DB)], 'database_dump_failed')
             run(['pg_restore', '--list', str(scratch / DB)], 'database_dump_invalid')
-            (scratch / CATALOG).write_bytes(catalog_raw)
             with tarfile.open(output / ARCHIVE, 'w:gz', compresslevel=3) as archive:
                 archive.add(scratch / DB, DB)
-                archive.add(scratch / CATALOG, CATALOG)
                 archive.add(source, 'content')
-            require(inventory(source) == first and catalog.read_bytes() == catalog_raw, 'source_changed')
+            require(inventory(source) == first, 'source_changed')
             with tarfile.open(output / ARCHIVE, 'r:gz') as archive:
                 require(archive_inventory(archive) == first, 'archive_content_mismatch')
             payload = record(output / ARCHIVE)
             require(0 < payload['bytes'] <= MAX_ARCHIVE, 'archive_size_invalid')
             evidence = dict(schema=SCHEMA, generation=name, archive=payload,
-                            contentFiles=sum(value is not None for value in first.values()), catalogEntries=entries)
+                            contentFiles=sum(value is not None for value in first.values()))
             (output / COMPLETE).write_text(json.dumps(evidence) + '\n')
             output.rename(root / name)
         prune_staging(root, name)
         emit('capture', 'verified', **evidence)
 
 
-def archive_inventory(archive):
+def archive_inventory(archive, *, legacy=False):
     result = {}
     roots = set()
+    expected_roots = {DB, 'content', CATALOG} if legacy else {DB, 'content'}
     for member in archive:
         path = Path(member.name)
         require(not path.is_absolute() and '..' not in path.parts and (member.isdir() or member.isfile()),
                 'unsafe_archive_member')
-        if path.as_posix() in (DB, CATALOG, 'content'):
+        if path.as_posix() in expected_roots:
             require(path.as_posix() not in roots, 'duplicate_archive_member')
             roots.add(path.as_posix())
             require(member.isdir() == (path.as_posix() == 'content'), 'archive_type_invalid')
             continue
-        require(path.parts[0] == 'content' and len(path.parts) > 1, 'unexpected_archive_member')
+        require(len(path.parts) > 1 and path.parts[0] == 'content', 'unexpected_archive_member')
         name = str(path.relative_to('content'))
         require(name not in result, 'duplicate_archive_member')
         if member.isfile():
@@ -158,12 +159,12 @@ def archive_inventory(archive):
                 result[name] = {'bytes': member.size, 'sha256': hashlib.file_digest(data, 'sha256').hexdigest()}
         else:
             result[name] = None
-    require(roots == {DB, CATALOG, 'content'}, 'archive_incomplete')
+    require(roots == expected_roots, 'archive_incomplete')
     return result
 
 
-def extract_archive(archive, target):
-    expected = archive_inventory(archive)
+def extract_archive(archive, target, *, legacy=False):
+    expected = archive_inventory(archive, legacy=legacy)
     for member in archive.getmembers():
         path = target / member.name
         if member.isdir():
@@ -327,15 +328,17 @@ class Drive:
                         == evidence['archive'], 'restore_archive_mismatch')
             restored = target / 'extracted'
             restored.mkdir()
+            legacy = evidence['schema'] == LEGACY_SCHEMA
             with tarfile.open(payload, 'r:gz') as archive:
-                expected = extract_archive(archive, restored)
+                expected = extract_archive(archive, restored, legacy=legacy)
             require(inventory(restored / 'content') == expected
-                    and sum(value is not None for value in expected.values()) == evidence['contentFiles']
-                    and catalog_count((restored / CATALOG).read_bytes()) == evidence['catalogEntries'],
+                    and sum(value is not None for value in expected.values()) == evidence['contentFiles'],
                     'restore_content_mismatch')
+            if legacy:
+                require(catalog_count((restored / CATALOG).read_bytes()) == evidence['catalogEntries'],
+                        'restore_catalog_mismatch')
             counts = restore_database(restored / DB, target)
-        emit('restore', 'verified', generation=name, contentFiles=evidence['contentFiles'],
-             catalogEntries=evidence['catalogEntries'], **counts)
+        emit('restore', 'verified', generation=name, contentFiles=evidence['contentFiles'], **counts)
 
 
 def restore_database(dump, target):
@@ -406,7 +409,7 @@ def main():
     try:
         now = datetime.now(timezone.utc)
         if args.stage == 'capture':
-            capture(ROOT, Path('/content'), Path('/catalog') / CATALOG, now)
+            capture(ROOT, Path('/content'), now)
         else:
             shared = load_transport()
             drive = Drive(shared, read_only=args.stage != 'transfer')

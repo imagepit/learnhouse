@@ -4,7 +4,6 @@
 # ///
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -24,12 +23,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline import image as parse_image
 
+import outline_image_import as images
 
-_spec = importlib.util.spec_from_file_location(
-    "prepare_outline_image_plan", Path(__file__).with_name("prepare-outline-image-plan.py")
-)
-image_plan = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(image_plan)
 
 CHAPTER_NAMES = {"text": "テキスト", "practice": "演習"}
 ACTIVITY_TYPE = {"activity_type": "TYPE_DYNAMIC", "activity_sub_type": "SUBTYPE_DYNAMIC_PAGE"}
@@ -45,7 +40,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Api:
-    def __init__(self, url, token=None):
+    def __init__(self, url, token=None, *, outline_import=False):
         parts = urllib.parse.urlsplit(url)
         local_http = parts.scheme == "http" and parts.hostname in {"127.0.0.1", "localhost", "::1"}
         if (not parts.hostname or parts.username or parts.password or parts.query or parts.fragment
@@ -53,6 +48,8 @@ class Api:
             raise CourseImportError("API URL must use HTTPS or a loopback HTTP port-forward")
         self.url = url.rstrip("/")
         self.headers = {"Authorization": f"Bearer {token}"} if token else {}
+        if outline_import:
+            self.headers["X-LearnHouse-Outline-Import"] = "1"
         handlers = [urllib.request.ProxyHandler({})] if local_http else []
         self.opener = urllib.request.build_opener(NoRedirect(), *handlers)
 
@@ -133,7 +130,7 @@ def registered_course(markdown):
 
 def image_node(token):
     src = token.attrGet("src")
-    attachment_id = image_plan.outline_attachment_id(src)
+    attachment_id = images.outline_attachment_id(src)
     if attachment_id:
         return {"type": "blockImage", "attrs": {"outlineAttachmentId": attachment_id, "alt": token.content}}
     if urllib.parse.urlsplit(src).scheme == "https":
@@ -244,7 +241,7 @@ class Outline:
     @cache
     def document(self, document_id):
         doc = self.api.request("POST", "/api/documents.info", payload={"id": document_id})["data"]
-        image_plan.uuid_value(doc["id"])
+        images.uuid_value(doc["id"])
         if (not doc["publishedAt"] or doc.get("archivedAt") or doc.get("deletedAt")
                 or type(doc["revision"]) is not int or doc["revision"] < 1):
             raise CourseImportError("Outline document is not an active published revision")
@@ -294,7 +291,7 @@ class Outline:
         doc_users = self.attachment_uploaders(doc)
         collect(doc["id"], doc_users)
         if missing and doc.get("parentDocumentId"):
-            group = self.document(image_plan.uuid_value(doc["parentDocumentId"]))
+            group = self.document(images.uuid_value(doc["parentDocumentId"]))
             if group["parentDocumentId"] == edition_id and group["collectionId"] == doc["collectionId"]:
                 group_users = self.attachment_uploaders(group)
                 collect(group["id"], group_users)
@@ -334,8 +331,8 @@ def read_course(outline, registry_id):
     binding = {key: registry[key] for key in ("courseId", "editionId")}
     if not all(isinstance(value, str) and value.strip() for value in binding.values()):
         raise CourseImportError("Outline courseId and editionId must be nonempty strings")
-    root = outline.document(image_plan.uuid_value(registry["courseRootDocumentId"]))
-    edition = outline.document(image_plan.uuid_value(registry["editionRootDocumentId"]))
+    root = outline.document(images.uuid_value(registry["courseRootDocumentId"]))
+    edition = outline.document(images.uuid_value(registry["editionRootDocumentId"]))
     if (edition["parentDocumentId"] != root["id"] or registry_doc["parentDocumentId"] != edition["id"]
             or len({root["collectionId"], edition["collectionId"], registry_doc["collectionId"]}) != 1):
         raise CourseImportError("Outline course, edition, and registry must be in the same document tree")
@@ -348,7 +345,7 @@ def read_course(outline, registry_id):
             if row["materialType"] != kind:
                 continue
             key = row["chapterId"]
-            doc_id = image_plan.uuid_value(row["documentId"])
+            doc_id = images.uuid_value(row["documentId"])
             if key in registered or doc_id in document_ids:
                 raise CourseImportError("The Outline course registry contains a repeated chapter or document ID")
             registered[key] = doc_id
@@ -432,7 +429,7 @@ class LearnHouse:
         if len(matches) > 1:
             raise CourseImportError("Duplicate Outline binding on LearnHouse courses")
         if matches:
-            return self.tree(image_plan.uuid_value(matches[0]["course_uuid"], "course_"))
+            return self.tree(images.uuid_value(matches[0]["course_uuid"], "course_"))
         return None
 
     def course(self, source, current):
@@ -456,25 +453,33 @@ class LearnHouse:
             "extra_metadata": {"outline": {"materialType": kind}},
         })
 
-    def activity(self, chapter_id, lesson, current):
+    def activity(self, chapter_id, lesson, image_entries, current):
         name = lesson.document["title"]
+        activity_data = {**ACTIVITY_TYPE, "name": name, "content": lesson.content}
         if not current:
-            return self.api.request("POST", "/activities/", payload={
-                **ACTIVITY_TYPE, "name": name, "chapter_id": chapter_id, "published": False,
-                "content": lesson.content,
-                "extra_metadata": {"reader_layout": "sections", "outline": {"documentId": lesson.document["id"]}},
+            created = self.api.request("POST", "/activities/", payload={
+                **activity_data, "chapter_id": chapter_id, "published": False,
+                "extra_metadata": {
+                    "reader_layout": "sections",
+                    "outline": {"documentId": lesson.document["id"], "images": image_entries},
+                },
             })
-        uuid = image_plan.uuid_value(current["activity_uuid"], "activity_")
+            if any(created[key] != value for key, value in activity_data.items()):
+                raise CourseImportError(f"LearnHouse activity creation could not be verified: {created['activity_uuid']}")
+            return created
+        uuid = images.uuid_value(current["activity_uuid"], "activity_")
         path = f"/activities/{uuid}"
         before = self.api.request("GET", path)
         if (activity_state(current) != activity_state(before)
                 or outline_metadata(before).get("documentId") != lesson.document["id"]):
             raise CourseImportError(f"LearnHouse activity changed after planning: {uuid}")
-        changes = {key: value for key, value in {**ACTIVITY_TYPE, "name": name, "content": lesson.content}.items()
-                   if before[key] != value}
-        metadata = before["extra_metadata"]
-        if "reader_layout" not in metadata:
-            changes["extra_metadata"] = {**metadata, "reader_layout": "sections"}
+        changes = {key: value for key, value in activity_data.items() if before[key] != value}
+        metadata = before["extra_metadata"] or {}
+        outline = outline_metadata(before)
+        updated_metadata = {**metadata, "outline": {**outline, "images": image_entries}}
+        updated_metadata.setdefault("reader_layout", "sections")
+        if updated_metadata != metadata:
+            changes["extra_metadata"] = updated_metadata
         if not changes:
             return before
         self.api.request("PUT", path, payload=changes)
@@ -505,10 +510,10 @@ def dry_run_counts(source, tree):
     }
 
 
-def import_course(api, source, current):
+def import_course(api, source, current, images_by_document):
     by_kind, by_document = target_index(current)
     course = api.course(source, current)
-    course_uuid = image_plan.uuid_value(course["course_uuid"], "course_")
+    course_uuid = images.uuid_value(course["course_uuid"], "course_")
     ordered = {}
     saved_activities = {}
     added = False
@@ -518,7 +523,9 @@ def import_course(api, source, current):
         added |= kind not in by_kind
         for lesson in lessons:
             document_id = lesson.document["id"]
-            activity = api.activity(chapter["id"], lesson, by_document.get(document_id))
+            activity = api.activity(
+                chapter["id"], lesson, images_by_document[document_id], by_document.get(document_id),
+            )
             ordered[chapter["id"]].append(activity["id"])
             saved_activities[document_id] = activity
             added |= document_id not in by_document
@@ -549,44 +556,101 @@ def import_course(api, source, current):
         if verified_chapters[kind]["name"] != CHAPTER_NAMES[kind]:
             raise CourseImportError(f"LearnHouse chapter name could not be verified: {kind}")
     for document_id, written in saved_activities.items():
+        saved = outline_metadata(written)
         row = verified_activities.get(document_id)
         if (row is None or row["activity_uuid"] != written["activity_uuid"]
-                or activity_state(row) != activity_state(written)):
+                or activity_state(row) != activity_state(written)
+                or saved.get("documentId") != document_id
+                or saved.get("images") != images_by_document[document_id]
+                or outline_metadata(row).get("images") != saved["images"]):
             raise CourseImportError(f"LearnHouse activity could not be verified for Outline document {document_id}")
     return read_back, verified_chapters, verified_activities
 
 
-def merge_catalog(existing, imported):
-    images = {}
-    for catalog in (existing, imported):
-        if catalog.get("version") != 1 or not isinstance(catalog.get("images"), list):
-            raise CourseImportError("Invalid Outline image catalog")
-        for entry in catalog["images"]:
-            key = (image_plan.uuid_value(entry["course_uuid"], "course_"),
-                   image_plan.uuid_value(entry["activity_uuid"], "activity_"),
-                   image_plan.uuid_value(entry["attachment_id"]))
-            object_key = entry["object_key"]
-            mime = entry["content_type"]
-            if (not object_key.startswith("uploads/") or len(object_key.encode()) > 1024 or "\\" in object_key
-                    or any(ord(char) < 32 or ord(char) == 127 for char in object_key)
-                    or any(part in {"", ".", ".."} for part in object_key.split("/"))
-                    or not image_plan.matches_image_type(object_key, mime)):
-                raise CourseImportError("Invalid Outline image catalog object")
-            previous = images.setdefault(key, entry)
-            if (previous["object_key"], previous["content_type"]) != (object_key, mime):
-                raise CourseImportError(f"Conflicting Outline image catalog entry for {key[1]} and attachment {key[2]}")
-    return {"version": 1, "images": [images[key] for key in sorted(images)]}
+def prepare_images(outline, source, storage=None):
+    by_document = {}
+    for lessons in source.groups.values():
+        for lesson in lessons:
+            refs = [
+                node["attrs"]["outlineAttachmentId"]
+                for node in lesson.content["content"]
+                if node["type"] == "blockImage" and "outlineAttachmentId" in node["attrs"]
+            ]
+            entries = {}
+            if refs:
+                if storage is None:
+                    storage = r2_reader()
+                endpoint, s3 = storage
+                for attachment in outline.attachments(lesson.document, refs, source.edition_document_id):
+                    entries[attachment["id"]] = wait_for_r2_head(
+                        lambda: images.object_metadata(attachment, endpoint, s3),
+                    )
+            by_document[lesson.document["id"]] = entries
+    return by_document
 
 
-def get_snapshot(source, course, activities, attachments):
-    return [
-        {"course_uuid": course["course_uuid"], "activity_uuid": activities[doc["id"]]["activity_uuid"],
-         "activity_version": activities[doc["id"]]["current_version"],
-         "activity_content": activities[doc["id"]]["content"],
-         "outline_document": {"id": doc["id"], "revision": doc["revision"], "markdown": doc["text"]},
-         "attachments": attachments[doc["id"]]}
-        for lessons in source.groups.values() for doc in (lesson.document for lesson in lessons)
-    ]
+def catalog_activities(catalog):
+    if (not isinstance(catalog, dict) or type(catalog.get("version")) is not int
+            or catalog["version"] != 1 or not isinstance(catalog.get("images"), list)):
+        raise CourseImportError("Invalid Outline image catalog")
+    grouped = defaultdict(dict)
+    for row in catalog["images"]:
+        course = images.uuid_value(row["course_uuid"], "course_")
+        activity = images.uuid_value(row["activity_uuid"], "activity_")
+        attachment = images.uuid_value(row["attachment_id"])
+        entries = grouped[course, activity]
+        if attachment in entries:
+            raise CourseImportError(f"Duplicate Outline image catalog entry for {activity}")
+        entries[attachment] = images.image_entry(attachment, row["object_key"], row["content_type"])
+    return grouped
+
+
+def migrate_image_catalog(api, catalog, *, apply):
+    grouped = catalog_activities(catalog)
+    courses = {}
+    pending = []
+    for (course_uuid, activity_uuid), entries in grouped.items():
+        if course_uuid not in courses:
+            course = api.tree(course_uuid)
+            if course["course_uuid"] != course_uuid or course["org_id"] != api.org_id:
+                raise CourseImportError(f"Unexpected LearnHouse course or organization: {course_uuid}")
+            courses[course_uuid] = course["id"]
+
+        path = f"/activities/{activity_uuid}"
+        row = api.api.request("GET", path)
+        if row["activity_uuid"] != activity_uuid or row["course_id"] != courses[course_uuid]:
+            raise CourseImportError(f"Activity does not belong to {course_uuid}: {activity_uuid}")
+        state = activity_state(row)
+        metadata = row["extra_metadata"] or {}
+        outline = metadata.get("outline")
+        if outline is None:
+            outline = {}
+        if not isinstance(outline, dict) or not isinstance(outline.get("images", {}), dict):
+            raise CourseImportError(f"Invalid existing Outline metadata: {activity_uuid}")
+        existing = outline.get("images", {})
+        if any(ref in existing and existing[ref] != entry for ref, entry in entries.items()):
+            raise CourseImportError(f"Conflicting existing Outline image metadata: {activity_uuid}")
+        merged = {**existing, **entries}
+        if merged != existing:
+            updated = {**metadata, "outline": {**outline, "images": merged}}
+            pending.append((path, row, state, updated))
+
+    if apply:
+        for path, before, state, updated in pending:
+            current = api.api.request("GET", path)
+            if (current["course_id"] != before["course_id"] or activity_state(current) != state
+                    or current["extra_metadata"] != before["extra_metadata"]):
+                raise CourseImportError(f"LearnHouse activity changed after planning: {path}")
+            api.api.request("PUT", path, payload={"extra_metadata": updated})
+            after = api.api.request("GET", path)
+            if after["extra_metadata"] != updated or activity_state(after) != state:
+                raise CourseImportError(f"LearnHouse image metadata update could not be verified: {path}")
+
+    return {
+        "images": sum(map(len, grouped.values())),
+        "activities": len(grouped),
+        "updated" if apply else "pending": len(pending),
+    }
 
 
 def configure_cloudflare_r2(*, diagnose=False):
@@ -598,7 +662,7 @@ def configure_cloudflare_r2(*, diagnose=False):
         raise CourseImportError("Invalid Cloudflare account ID")
     api = Api("https://api.cloudflare.com/client/v4", token)
     if diagnose:
-        status = api.request("GET", f"/accounts/{account}/r2/buckets/{image_plan.BUCKET}", status_only=True)
+        status = api.request("GET", f"/accounts/{account}/r2/buckets/{images.BUCKET}", status_only=True)
         print(f"Cloudflare REST GET HTTP {status}", flush=True)
     verified = api.request("GET", f"/accounts/{account}/tokens/verify")
     result = verified.get("result") or {}
@@ -616,7 +680,7 @@ def r2_reader(*, diagnose=False):
     if diagnose or os.environ.get("CLOUDFLARE_API_TOKEN"):
         configure_cloudflare_r2(diagnose=diagnose)
     endpoint = os.environ["LEARNHOUSE_OUTLINE_R2_ENDPOINT"]
-    if not image_plan.R2_ENDPOINT.fullmatch(endpoint):
+    if not images.R2_ENDPOINT.fullmatch(endpoint):
         raise CourseImportError("Invalid R2 endpoint")
     config = Config(signature_version="s3v4", s3={"addressing_style": "path"})
     if diagnose:
@@ -637,7 +701,7 @@ def diagnose_r2_object(key):
         if wait > 0:
             time.sleep(wait)
         try:
-            response = s3.head_object(Bucket=image_plan.BUCKET, Key=key)
+            response = s3.head_object(Bucket=images.BUCKET, Key=key)
         except ClientError as error:
             response = error.response
         except BotoCoreError:
@@ -662,11 +726,11 @@ def wait_for_r2_head(head):
 
 def check_r2_object(s3, key):
     def head():
-        return wait_for_r2_head(lambda: s3.head_object(Bucket=image_plan.BUCKET, Key=key))
+        return wait_for_r2_head(lambda: s3.head_object(Bucket=images.BUCKET, Key=key))
 
     for method, operation in (
         ("HEAD", head),
-        ("GET", lambda: s3.get_object(Bucket=image_plan.BUCKET, Key=key, Range="bytes=0-0")),
+        ("GET", lambda: s3.get_object(Bucket=images.BUCKET, Key=key, Range="bytes=0-0")),
     ):
         try:
             response = operation()
@@ -694,36 +758,56 @@ def main():
     parser.add_argument("--org-slug", default="imagepit", help="LearnHouse organization slug")
     parser.add_argument("--outline-attachment-user", action="append", default=[],
                         help="Additional Outline attachment uploader's user UUID (repeatable)")
-    parser.add_argument("--catalog", type=Path, help="Current ConfigMap catalog.json or the preceding merged catalog")
-    parser.add_argument("--out", type=Path, help="New directory for the snapshot, merged catalog and receipt")
+    parser.add_argument("--out", type=Path, help="New directory for the import receipt")
+    parser.add_argument("--apply", action="store_true", help="Write activity metadata when migrating the old catalog")
     parser.add_argument("--dry-run", action="store_true", help="Only count proposed changes and image references")
     probes = parser.add_mutually_exclusive_group()
+    probes.add_argument("--migrate-image-catalog", type=Path, help="Verify or migrate an exported legacy catalog.json")
     probes.add_argument("--check-r2-object", metavar="KEY", help="Check HEAD and ranged GET on an existing outline-originals object")
     probes.add_argument("--diagnose-r2-object", metavar="KEY", help="Record REST bucket and timed S3 HEAD HTTP statuses only")
     args = parser.parse_args()
-    if args.diagnose_r2_object:
-        if args.registry or args.dry_run or args.catalog or args.out:
+    if args.apply and not args.migrate_image_catalog:
+        parser.error("--apply requires --migrate-image-catalog")
+    if args.migrate_image_catalog:
+        if args.registry or args.dry_run or args.out:
+            parser.error("Use --migrate-image-catalog alone or with --apply")
+    elif args.diagnose_r2_object:
+        if args.registry or args.dry_run or args.out:
             parser.error("Use --diagnose-r2-object on its own")
     elif args.check_r2_object:
-        if args.dry_run or (not args.registry and (args.catalog or args.out)):
+        if args.dry_run or (not args.registry and args.out):
             parser.error("Use --check-r2-object alone or with an import")
     elif not args.registry:
-        parser.error("Provide a registry to import or an R2 check option")
-    if args.registry and not args.dry_run and not (args.catalog and args.out):
-        parser.error("--catalog and --out are required for an import")
+        parser.error("Provide a registry, a legacy catalog, or an R2 check option")
+    if args.registry and not args.dry_run and not args.out:
+        parser.error("--out is required for an import")
     try:
         if args.diagnose_r2_object:
             diagnose_r2_object(args.diagnose_r2_object)
             return
+        storage = None
         if args.check_r2_object:
-            endpoint, s3 = r2_reader()
-            check_r2_object(s3, args.check_r2_object)
+            storage = r2_reader()
+            check_r2_object(storage[1], args.check_r2_object)
             if not args.registry:
                 return
 
         org_id = int(os.environ["LEARNHOUSE_ORG_ID"])
         if org_id < 1 or not re.fullmatch(r"[a-zA-Z0-9-]+", args.org_slug):
             raise CourseImportError("Invalid LearnHouse organization ID or slug")
+        api = LearnHouse(
+            Api(
+                os.environ["LEARNHOUSE_API_URL"].rstrip("/") + "/api/v1",
+                os.environ["LEARNHOUSE_API_TOKEN"],
+                outline_import=True,
+            ),
+            org_id, args.org_slug,
+        )
+        if args.migrate_image_catalog:
+            catalog = json.loads(args.migrate_image_catalog.read_text(encoding="utf-8"))
+            print(json.dumps(migrate_image_catalog(api, catalog, apply=args.apply)))
+            return
+
         registry_id = args.registry
         if "/" in registry_id:
             match = re.fullmatch(r"/doc/([\w-]+)", urllib.parse.urlsplit(registry_id).path)
@@ -731,14 +815,10 @@ def main():
                 raise CourseImportError("Invalid Outline course registry URL")
             registry_id = match.group(1)
         else:
-            image_plan.uuid_value(registry_id)
+            images.uuid_value(registry_id)
         outline = Outline(
             Api(os.environ.get("OUTLINE_API_URL", "https://outline.itpit.net"), os.environ["OUTLINE_API_TOKEN"]),
-            tuple(image_plan.uuid_value(user) for user in args.outline_attachment_user),
-        )
-        api = LearnHouse(
-            Api(os.environ["LEARNHOUSE_API_URL"].rstrip("/") + "/api/v1", os.environ["LEARNHOUSE_API_TOKEN"]),
-            org_id, args.org_slug,
+            tuple(images.uuid_value(user) for user in args.outline_attachment_user),
         )
         source = read_course(outline, registry_id)
         current = api.find_course(source.binding)
@@ -746,41 +826,23 @@ def main():
             print(json.dumps(dry_run_counts(source, current)))
             return
 
-        existing = merge_catalog(json.loads(args.catalog.read_text()), {"version": 1, "images": []})
-        attachments = {}
-        for lessons in source.groups.values():
-            for lesson in lessons:
-                doc = lesson.document
-                refs = [ref for ref, _ in image_plan.document_images(doc["text"])]
-                attachments[doc["id"]] = outline.attachments(doc, refs, source.edition_document_id) if refs else []
-        first_attachment = next((items[0] for items in attachments.values() if items), None)
-        if first_attachment and not args.check_r2_object:
-            endpoint, s3 = r2_reader()
-            wait_for_r2_head(lambda: image_plan.object_metadata(first_attachment, endpoint, s3))
-
+        images_by_document = prepare_images(outline, source, storage)
         args.out.mkdir(mode=0o700)
-        course, chapters, activities = import_course(api, source, current)
-        snapshots = get_snapshot(source, course, activities, attachments)
-        if first_attachment:
-            catalog, plan = image_plan.prepare(snapshots, endpoint, s3)
-            if plan["activities"]:
-                raise CourseImportError("Imported image blocks did not pass the image planner unchanged")
-            existing = merge_catalog(existing, catalog)
-        write_json(args.out / "snapshot.json", snapshots)
-        write_json(args.out / "catalog.json", existing)
+        course, chapters, activities = import_course(api, source, current, images_by_document)
         write_json(args.out / "receipt.json", {
             "course_uuid": course["course_uuid"],
             "chapter_uuids": {kind: row["chapter_uuid"] for kind, row in chapters.items()},
             "activities": [
                 {"activity_uuid": row["activity_uuid"], "document_id": document_id,
-                 "current_version": row["current_version"], "content_sha256": digest(row["content"])}
+                 "current_version": row["current_version"], "content_sha256": digest(row["content"]),
+                 "image_count": len(outline_metadata(row).get("images") or {})}
                 for document_id, row in activities.items()
             ],
             "chapter_count": len(course["chapters"]),
             "activity_count": sum(len(row["activities"]) for row in course["chapters"]),
         })
-        print(f"Imported {course['course_uuid']}; verified {len(snapshots)} activity snapshots.")
-    except (CourseImportError, image_plan.PlanError) as error:
+        print(f"Imported {course['course_uuid']}; verified {len(images_by_document)} activities.")
+    except (CourseImportError, images.ImageImportError) as error:
         parser.exit(1, f"Import failed: {error}.\n")
     except KeyError:
         parser.exit(1, "Import failed. Check required environment variables and API response fields.\n")

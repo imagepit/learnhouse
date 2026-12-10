@@ -1,8 +1,8 @@
 # LearnHouseのGoogleドライブバックアップ
 
-CORE-222のバックアップ運用。毎日06:00 JSTに取得し、06:30 JSTにGoogleドライブの所有者限定フォルダ `BACKUP/learnhouse` へ転送する。各世代の `learnhouse.tar.gz` にはPostgreSQL 16の論理ダンプ、アップロードした教材ファイル、Outline画像台帳を収める。講座・教材本文・受講者・提出・採点はDBに含まれる。転送Jobは保存先の所有権と、今回の保存に必要な空き容量を確認し、データ全体を読み戻してSHA-256が一致してから完了印 `COMPLETE.json` を登録する。
+CORE-222のバックアップ運用。毎日06:00 JSTに取得し、06:30 JSTにGoogleドライブの所有者限定フォルダ `BACKUP/learnhouse` へ転送する。各世代の `learnhouse.tar.gz` にはPostgreSQL 16の論理ダンプとアップロードした教材ファイルを収める。講座・教材本文・Outline画像メタデータ・受講者・提出・採点はDBに含まれる。転送Jobは保存先の所有権と、今回の保存に必要な空き容量を確認し、データ全体を読み戻してSHA-256が一致してから完了印 `COMPLETE.json` を登録する。
 
-直近14日分を保持し、日数を過ぎた場合も最新の検証済み2世代を残す。期限を過ぎた検証済み世代はGoogleドライブのゴミ箱へ移す。未完了・同名重複・未知の世代は調査用に残す。教材PVCと台帳はDB取得の前後で照合し、変更を検出したらその世代を公開しない。DBとファイルシステムで共通のトランザクションはないので、切替・移行直前に整合した復元点が必要な場合は教材更新を止めてから単発取得する。
+直近14日分を保持し、日数を過ぎた場合も最新の検証済み2世代を残す。期限を過ぎた検証済み世代はGoogleドライブのゴミ箱へ移す。未完了・同名重複・未知の世代は調査用に残す。教材PVCはDB取得の前後で照合し、変更を検出したらその世代を公開しない。DBとファイルシステムで共通のトランザクションはないので、切替・移行直前に整合した復元点が必要な場合は教材更新を止めてから単発取得する。
 
 OutlineのR2原本は既存のOutlineバックアップで復旧する。Redis上の一時セッションやキャッシュは対象外。DB接続・OAuth・JWT・R2認証などのSecretは障害時に既存の運用経路で再登録する。アーカイブは利用者データを含むため、ダウンロードと復旧先は運用担当者に限定する。保存先は他の利用者と共有せず、アーカイブに追加の暗号化は施さない。
 
@@ -76,5 +76,5 @@ python3 deploy/backup/monitor.py
 Googleドライブから復元する世代の2ファイルを、運用担当者だけがアクセスできる新しいディレクトリへ取得する。`COMPLETE.json` の世代と `archive.bytes`・`archive.sha256` を実ファイルと照合し、アーカイブを展開する。対応するLearnHouseイメージとpgvector付きのPostgreSQL 16を準備する。
 
 1. 新規DBへ `pg_restore --exit-on-error --no-owner --no-privileges` で `database.dump` を復元する。LearnHouse用の所有者・接続設定で投入し、同じDBに上書き復元しない。
-2. 展開した `content/` の中身を新規PVCの `/app/api/content` へ復元する。`catalog.json` から `learnhouse-outline-image-catalog` ConfigMapを登録する。登録コマンドは[画像台帳の手順](../README.md#検証環境へ反映する)を参照する。
+2. 展開した `content/` の中身を新規PVCの `/app/api/content` へ復元する。新しい `imagepit.learnhouse.backup.v2` 世代の画像情報は、アクティビティとともにDBから復元される。旧 `imagepit.learnhouse.backup.v1` 世代を新APIで復元する場合は、利用者に公開する前に、展開した `catalog.json` を復旧先へ移す。旧APIで復元する場合は、同じファイルから復旧先のConfigMapを用意する。 [既存の画像台帳を移す](../README.md#既存の画像台帳を移す) · [切替を戻す](../README.md#切替を戻す)
 3. 復旧先で講座を開き、教材ファイル、Outline参照画像、受講・提出記録を照合する。Outline側にも障害がある場合は[Outline復旧手順](https://github.com/imagepit/imagepit/blob/main/ops/operation/outline-drive-backup.md)に従う。

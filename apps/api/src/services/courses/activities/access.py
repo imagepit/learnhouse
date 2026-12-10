@@ -28,6 +28,7 @@ from src.security.rbac.resource_access import (
     check_resource_access,
 )
 from src.services.courses.drip import chapter_drip_state
+from src.services.media.outline_images import without_outline_images
 from src.services.courses.locks import (
     batch_accessible_restricted_uuids,
     is_locked_for_user,
@@ -256,6 +257,8 @@ async def redact_activity_for_reader(
     )
     if state == "draft":
         raise HTTPException(status_code=404, detail="Activity not found")
+    if state in ("unpaid", "locked"):
+        activity_read.extra_metadata = without_outline_images(activity_read.extra_metadata)
     if state == "unpaid":
         activity_read.content = {"paid_access": False}
         activity_read.details = None

@@ -28,22 +28,11 @@ _IMAGE_TYPES = {
 _EXTENSIONLESS_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 
 
-@dataclass(frozen=True)
-class ImageRef:
-    course_uuid: str
-    activity_uuid: str
-    attachment_id: str
-
-    def __post_init__(self):
-        for value, prefix in (
-            (self.course_uuid, "course_"), (self.activity_uuid, "activity_"),
-            (self.attachment_id, ""),
-        ):
-            if not isinstance(value, str) or not value.startswith(prefix):
-                raise ValueError("Invalid image reference")
-            suffix = value.removeprefix(prefix)
-            if str(UUID(suffix)) != suffix:
-                raise ValueError("Invalid image reference")
+def is_image_identifier(value: str, prefix: str = "") -> bool:
+    try:
+        return value.startswith(prefix) and str(UUID(value[len(prefix):])) == value[len(prefix):]
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -52,26 +41,42 @@ class ImageObject:
     content_type: str
 
 
-def parse_catalog(value: object) -> dict[ImageRef, ImageObject]:
-    if not isinstance(value, dict) or value.get("version") != 1 or not isinstance(value.get("images"), list):
-        raise ValueError("Invalid Outline image catalog")
-    catalog = {}
-    for row in value["images"]:
-        if not isinstance(row, dict):
-            raise ValueError("Invalid Outline image entry")
-        ref = ImageRef(row["course_uuid"], row["activity_uuid"], row["attachment_id"])
-        key = row["object_key"]
-        if (not isinstance(key, str) or not key.startswith("uploads/") or len(key.encode()) > 1024
-                or "\\" in key or any(ord(c) < 32 or ord(c) == 127 for c in key)
-                or any(part in ("", ".", "..") for part in key.split("/"))):
-            raise ValueError("Invalid Outline image key")
-        mime = row["content_type"]
-        suffix = Path(key).suffix.lower()
-        allowed_mimes = {_IMAGE_TYPES.get(suffix)} if suffix else _EXTENSIONLESS_TYPES
-        if not isinstance(mime, str) or mime not in allowed_mimes or ref in catalog:
-            raise ValueError("Invalid MIME type or duplicate Outline image")
-        catalog[ref] = ImageObject(key, mime)
-    return catalog
+def without_outline_images(metadata: dict | None) -> dict | None:
+    if not isinstance(metadata, dict):
+        return None
+    outline = metadata.get("outline")
+    if not isinstance(outline, dict) or "images" not in outline:
+        return metadata
+    retained = dict(outline)
+    retained.pop("images")
+    result = dict(metadata)
+    if retained:
+        result["outline"] = retained
+    else:
+        result.pop("outline")
+    return result
+
+
+def get_activity_image(metadata: dict | None, attachment_id: str) -> ImageObject | None:
+    outline = metadata.get("outline") if metadata else None
+    images = outline.get("images") if isinstance(outline, dict) else None
+    entry = images.get(attachment_id) if isinstance(images, dict) else None
+    if not isinstance(entry, dict):
+        return None
+
+    key = entry.get("objectKey")
+    mime = entry.get("contentType")
+    if not isinstance(key, str) or not isinstance(mime, str):
+        return None
+    parts = key.split("/")
+    if (len(parts) < 4 or parts[0] != "uploads" or not is_image_identifier(parts[1])
+            or parts[2] != attachment_id or len(key.encode()) > 1024
+            or "\\" in key or any(ord(c) < 32 or ord(c) == 127 for c in key)
+            or any(part in ("", ".", "..") for part in parts)):
+        return None
+    suffix = Path(key).suffix.lower()
+    allowed_mimes = {_IMAGE_TYPES.get(suffix)} if suffix else _EXTENSIONLESS_TYPES
+    return ImageObject(key, mime) if mime in allowed_mimes else None
 
 
 class ObjectSigner(Protocol):
@@ -106,13 +111,9 @@ def get_image_preview() -> ImagePreview | None:
 class OutlineImages:
     endpoint: str
     bucket: str
-    catalog: dict[ImageRef, ImageObject]
     client: ObjectSigner
 
-    def sign(self, ref: ImageRef, *, preview_width: int | None = None) -> str | None:
-        image = self.catalog.get(ref)
-        if image is None:
-            return None
+    def sign(self, image: ImageObject, *, preview_width: int | None = None) -> str:
         if (preview_width is not None and image.content_type in ("image/png", "image/jpeg")
                 and Path(image.object_key).suffix.lower() in (".png", ".jpg", ".jpeg")):
             preview = get_image_preview()
@@ -136,21 +137,19 @@ class OutlineImages:
 def get_outline_images() -> OutlineImages | None:
     endpoint = os.environ.get("LEARNHOUSE_OUTLINE_R2_ENDPOINT", "")
     bucket = os.environ.get("LEARNHOUSE_OUTLINE_R2_BUCKET", "")
-    catalog_path = os.environ.get("LEARNHOUSE_OUTLINE_IMAGE_CATALOG", "")
     access_key = os.environ.get("LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID", "")
     secret = os.environ.get("LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY", "")
-    if not all((endpoint, bucket, catalog_path, access_key, secret)):
+    if not all((endpoint, bucket, access_key, secret)):
         return None
     try:
         if not _ENDPOINT.fullmatch(endpoint) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket):
             raise ValueError("Invalid Outline R2 endpoint or bucket")
-        catalog = parse_catalog(json.loads(Path(catalog_path).read_text(encoding="utf-8")))
         client = boto3.client(
             "s3", endpoint_url=endpoint, region_name="auto",
             aws_access_key_id=access_key, aws_secret_access_key=secret,
             config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
-        return OutlineImages(endpoint, bucket, catalog, client)
-    except (OSError, ValueError, TypeError, KeyError, BotoCoreError, ClientError):
+        return OutlineImages(endpoint, bucket, client)
+    except (ValueError, BotoCoreError, ClientError):
         logger.warning("Outline image delivery disabled: invalid configuration")
         return None

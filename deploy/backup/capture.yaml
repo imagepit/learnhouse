@@ -75,7 +75,6 @@ spec:
               volumeMounts:
                 - {name: program, mountPath: /program, readOnly: true}
                 - {name: content, mountPath: /content, readOnly: true}
-                - {name: catalog, mountPath: /catalog, readOnly: true}
                 - {name: staging, mountPath: /backup}
           volumes:
             - name: program
@@ -85,9 +84,6 @@ spec:
               persistentVolumeClaim:
                 claimName: learnhouse-content
                 readOnly: true
-            - name: catalog
-              configMap:
-                name: learnhouse-outline-image-catalog
             - name: staging
               persistentVolumeClaim:
                 claimName: learnhouse-backup-staging

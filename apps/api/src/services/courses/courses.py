@@ -49,6 +49,7 @@ from src.services.search.normalization import LIKE_ESCAPE_CHAR, build_like_patte
 from src.services.webhooks.dispatch import dispatch_webhooks
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
+from src.services.media.outline_images import without_outline_images
 from fastapi import HTTPException, Request, UploadFile, status
 from datetime import datetime
 
@@ -1396,7 +1397,7 @@ async def clone_activity(
         activity_uuid=new_activity_uuid,
         creation_date=str(datetime.now()),
         update_date=str(datetime.now()),
-        extra_metadata=original_activity.extra_metadata,
+        extra_metadata=without_outline_images(original_activity.extra_metadata),
     )
 
     db_session.add(new_activity)

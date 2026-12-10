@@ -21,7 +21,7 @@
       "path": "apps/api/app.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "起動時のlifespanでOutline画像台帳を初期化"
+      "reason": "起動時にOutline画像のR2設定を検証"
     },
     {
       "path": "apps/api/pyproject.toml",
@@ -54,10 +54,34 @@
       "reason": "AIツールでの外部・Outline画像ブロックの扱いを拡張"
     },
     {
+      "path": "apps/api/src/services/courses/activities/access.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "閲覧制限中の画像登録情報を単体応答から除外"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/activities.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "画像登録の書き込みを指定の取り込みトークンに制限"
+    },
+    {
       "path": "apps/api/src/services/courses/activities/assignments.py",
       "feature": "課題・クイズ採点",
       "category": "挙動の変更",
       "reason": "採点条件成立後の解説開示・リッチMarkdown形式の検証を追加"
+    },
+    {
+      "path": "apps/api/src/services/courses/chapters.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "閲覧制限中の画像登録情報をコース構成の応答から除外"
+    },
+    {
+      "path": "apps/api/src/services/courses/courses.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "複製先へ元のアクティビティの画像登録を付与しない"
     },
     {
       "path": "apps/api/src/services/courses/lms_import/package.py",
@@ -69,7 +93,25 @@
       "path": "apps/api/src/services/courses/transfer/import_service.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "コースインポート時にOutline画像参照を保持"
+      "reason": "コースインポート時にOutline画像参照を保持し、ZIPの画像登録情報を除外"
+    },
+    {
+      "path": "apps/api/src/tests/courses/test_activity_metadata.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "画像登録の書き込み制限と本文の版を検証"
+    },
+    {
+      "path": "apps/api/src/tests/courses/test_drip.py",
+      "feature": "コースの公開期間・Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "終了日時を実行日基準にし、公開制限中の画像登録情報を検証"
+    },
+    {
+      "path": "apps/api/src/tests/courses/test_transfer_metadata.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "ZIPと複製が画像登録情報を引き継がないことを検証"
     },
     {
       "path": "apps/api/src/tests/lms_import/test_core_package.py",
@@ -280,6 +322,12 @@
       "feature": "デザインシステム部品・章リーダー",
       "category": "差し込み口",
       "reason": "rich-markdown.cssとimagepit-reader.cssの@importのみを残す"
+    },
+    {
+      "path": "apps/e2e/core/client.ts",
+      "feature": "負荷計測",
+      "category": "挙動の変更",
+      "reason": "負荷試験のアクティビティ作成に取り込みヘッダーを追加"
     }
   ],
   "added": [

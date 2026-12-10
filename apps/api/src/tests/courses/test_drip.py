@@ -340,6 +340,10 @@ class TestReaderStates:
 
 class TestCourseTree:
     async def test_learner_sees_schedule(self, db, org, drip_course, regular_user, mock_request, tree_patches):
+        for activity_id in (1, 2):
+            row = await db.get(Activity, activity_id)
+            row.extra_metadata = {"outline": {"images": {"attachment": {}}, "documentId": "source"}}
+        await db.commit()
         chapters = await get_course_chapters(
             mock_request, drip_course.id, db, regular_user, with_unpublished_activities=False, course=drip_course,
         )
@@ -349,6 +353,8 @@ class TestCourseTree:
         assert ch2.drip_reason == "enrollment"
         assert ch2.activities[0].is_locked and ch2.activities[0].content == {}
         assert ch2.activities[0].drip_reason == "enrollment"
+        assert "images" in ch1.activities[0].extra_metadata["outline"]
+        assert ch2.activities[0].extra_metadata == {"outline": {"documentId": "source"}}
 
     async def test_enrolled_learner_after_a_week(self, db, org, drip_course, regular_user, mock_request, tree_patches):
         enrolled = datetime.now(timezone.utc) - timedelta(days=8)
@@ -431,11 +437,16 @@ class TestActivityGate:
         assert read.content
 
     async def test_learner_is_locked(self, db, drip_course, regular_user, mock_request):
+        from src.services.courses.activities.access import redact_activity_for_reader
+
         activity = await db.get(Activity, 2)
+        activity.extra_metadata = {"outline": {"images": {"attachment": {}}, "documentId": "source"}}
         read = ActivityRead.model_validate(activity)
         with patch("src.services.courses.activities.access.check_ee_activity_paid_access", new=AsyncMock(return_value=True)), \
              patch("src.services.courses.activities.access.can_edit_course", new=AsyncMock(return_value=False)):
-            assert await _reader_state(mock_request, read, activity, drip_course, regular_user, db) == "locked"
+            result = await redact_activity_for_reader(mock_request, read, activity, drip_course, regular_user, db)
+        assert result.is_locked and result.content == {}
+        assert result.extra_metadata == {"outline": {"documentId": "source"}}
 
 
 # ── AI assistant access ─────────────────────────────────────────────────────
@@ -638,7 +649,8 @@ class TestMoreConditions:
     async def test_tree_reports_closing_date(self, db, org, course, regular_user):
         from src.db.courses.chapters import ChapterRead
 
-        course.drip_settings = {"enabled": True, "anchor": "fixed_date", "start_date": (NOW - timedelta(days=1)).isoformat()}
+        start = datetime.now(timezone.utc) - timedelta(days=1)
+        course.drip_settings = {"enabled": True, "anchor": "fixed_date", "start_date": start.isoformat()}
         ch = await _add_chapter(db, org, course, 1, 1, {"available_days": 30})
         reads = [ChapterRead(**ch.model_dump(), activities=[])]
         await drip_service.apply_drip_to_chapters(reads, course, regular_user, db, None)

@@ -22,22 +22,20 @@ flowchart TD
     API --> Redis["Redis / PVC"]
     Collab --> Redis
     API --> Content["教材ファイル / PVC"]
-    API --> Catalog["Outline画像台帳 / ConfigMap"]
     Browser -->|"短命URLで画像取得"| R2["Outline画像原本 / 非公開R2"]
     Browser -->|"任意のプレビュー"| Worker["Cloudflare Worker / Images変換"]
     Worker --> R2
-    Outline["Outline公開済み文書・添付メタデータ"] -->|"認証済みスナップショット"| Plan["運用者 / 画像台帳・教材更新案の作成"]
-    Plan --> Catalog
-    Plan -->|"既存APIで教材を更新"| API
+    Outline["Outline公開済み文書・添付メタデータ"] -->|"認証済み読み取り"| Import["Outline教材取り込み"]
+    Import -->|"原本のサイズと型を検証"| R2
+    Import -->|"教材と画像情報を保存"| API
     PG --> Capture["取得Job / learnhouse名前空間"]
     Content --> Capture
-    Catalog --> Capture
     Capture --> Stage["ステージングPVC"]
     Stage --> DriveJob["転送Job / plane名前空間"]
     DriveJob --> Drive["Googleドライブ / BACKUP/learnhouse"]
 ```
 
-画像URLはLearnHouse APIの閲覧権限検査後に発行します。R2とWorkerへの画像リクエストはブラウザーが送信します。図のOutlineからの入力は、運用者が取得するスナップショットです。
+画像URLはLearnHouse APIの閲覧権限検査後に発行します。R2とWorkerへの画像リクエストはブラウザーが送信します。取り込みスクリプトはOutlineの公開済み文書と添付メタデータを取得します。
 
 ## 技術スタック・コンポーネント
 
@@ -61,10 +59,10 @@ Nginxは`/api/auth`をWeb、`/api/v1`と`/content`をAPI、`/collab`を共同編
 | PostgreSQL 16・pgvector | コース、教材本文、利用者、受講、課題、提出、成績。専用PVCを使用 | [PostgreSQLマニフェスト](../../deploy/k8s/postgres.yaml)、[DB初期化](../../apps/api/src/core/events/database.py) |
 | Redis | セッション失効情報などの一時データとキャッシュ。専用PVCを使用 | [Redisマニフェスト](../../deploy/k8s/redis.yaml)、[認証処理](../../apps/api/src/security/auth.py) |
 | 教材用PVC | LearnHouseにアップロードした教材ファイル。アプリでは`/app/api/content`にマウント | [workload.yaml](../../deploy/k8s/workload.yaml) |
-| Outline画像台帳 | コース・アクティビティ・添付IDとR2オブジェクトの対応。ConfigMapをファイルとしてマウント | [画像サービス](../../apps/api/src/services/media/outline_images.py)、[配備手順](../../deploy/README.md) |
-| Outline・R2 | 公開済み文書のMarkdownと添付メタデータを教材移行に使用。画像原本は非公開R2に保持 | [台帳生成](../../deploy/prepare-outline-image-plan.py) |
+| Outline画像メタデータ | アクティビティの `extra_metadata.outline.images` に添付IDとR2オブジェクトの対応を保存 | [画像サービス](../../apps/api/src/services/media/outline_images.py)、[配備手順](../../deploy/README.md) |
+| Outline・R2 | 公開済み文書のMarkdownと添付メタデータを教材移行に使用。画像原本は非公開R2に保持 | [コース取り込み](../../deploy/import-outline-course.py) |
 | Cloudflare Worker | 任意の画像変換経路。認証済みチケットを検査し、原本のETagごとに変換キャッシュを保持 | [Workerの手順](../../apps/outline-image-worker/README.md) |
-| Googleドライブ | DBダンプ、教材ファイル、画像台帳の世代別バックアップ | [バックアップ運用](../../deploy/backup/README.md) |
+| Googleドライブ | DBダンプと教材ファイルの世代別バックアップ | [バックアップ運用](../../deploy/backup/README.md) |
 
 配備設定の教材保存先は`filesystem`です。Outline原本用のR2認証は専用の読み取り権限で用意します。LearnHouseの教材保存先とOutlineの画像保存先は別です。
 
@@ -84,13 +82,13 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 
 ### Outline連携
 
-運用者がOutlineの公開済みリビジョンのMarkdown・添付メタデータと、LearnHouseの対象教材の版・内容を取得します。[台帳生成スクリプト](../../deploy/prepare-outline-image-plan.py)は両者を照合し、R2のHEADでサイズと型を確認して`catalog.json`と`updates.json`を出力します。
+[コース取り込みスクリプト](../../deploy/import-outline-course.py) は、公開済みのOutline文書から教材本文を作ります。添付画像のサイズと型をR2で照合した後、既存のアクティビティAPIで本文と画像メタデータを保存し、読み戻します。
 
-運用者は台帳をConfigMapへ登録し、現在の教材との再照合後、既存のアクティビティ更新APIで教材を保存します。更新APIには条件付き書き込みがないため、照合から読み戻しまで対象教材の編集を止めます。自動同期サービスの配備はこの手順に含まれません。
+更新APIには条件付き書き込みがないため、運用者は照合から読み戻しまで対象教材の編集を止めます。 [取り込み手順](../../deploy/README.md#outlineからコースを取り込む)
 
 ### Outline画像の配信
 
-本文の表示範囲に近づいた画像は、WebからAPIへアクティビティ単位で最大32件ずつ認可を要求します。APIは閲覧権限と台帳を検査し、60秒有効のR2署名付きURL、またはWorker向けの暗号化チケットを返します。
+本文の表示範囲に近づいた画像は、WebからAPIへアクティビティ単位で最大32件ずつ認可を要求します。APIは閲覧権限とアクティビティの画像メタデータを検査し、60秒有効のR2署名付きURL、またはWorker向けの暗号化チケットを返します。
 
 変換を有効にした場合、PNG・JPEGのプレビューを640pxまたは1200px以下のWebPに変換します。Workerはチケットを検査してからキャッシュを参照します。SVGなどの形式と拡大表示には原本を使い、変換失敗時もLearnHouse経由で原本へ戻します。受講者への応答は`private, no-store`です。[Workerの手順](../../apps/outline-image-worker/README.md)と[画像配信の仕様](spec.md#outline画像の認可・配信)に詳細があります。
 
@@ -110,7 +108,7 @@ Actionsはlinux/amd64のCommunityイメージをビルドし、新規PostgreSQL�
 
 ### バックアップ
 
-日次処理は、06:00 JSTの取得Jobと06:30 JSTのDrive転送Jobに分かれます。取得Jobは`learnhouse`名前空間でDB、教材PVC、画像台帳を取得し、ステージングPVCへ書き込みます。`plane`名前空間の転送Jobはステージングを読み取り、所有者限定の`BACKUP/learnhouse`へ保存します。
+日次処理は、06:00 JSTの取得Jobと06:30 JSTのDrive転送Jobに分かれます。取得Jobは`learnhouse`名前空間で画像メタデータを含むDBと教材PVCを取得し、ステージングPVCへ書き込みます。`plane`名前空間の転送Jobはステージングを読み取り、所有者限定の`BACKUP/learnhouse`へ保存します。
 
 転送後は全体を読み戻してSHA-256を照合し、成功した世代に`COMPLETE.json`を登録します。保持期間は直近14日で、期限超過時も最新の検証済み2世代を残します。CronJobの初期設定は停止状態で、単発取得・転送・隔離復元を確認してから有効化します。
 

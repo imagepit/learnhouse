@@ -1,5 +1,4 @@
 import { chromium, expect, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test'
-import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -38,6 +37,7 @@ type Subject = {
 }
 
 const sections = ['作業の準備', '履歴を読む', '差分を確認する']
+const imageUploadFolder = '00000000-0000-4000-8000-000000000001'
 const questions = Array.from({ length: 10 }, (_, index) => ({
   questionUUID: `question-${index}`,
   questionText: `Which step belongs to exercise ${index + 1}?`,
@@ -81,6 +81,8 @@ async function preparedAccounts(): Promise<Login[] | undefined> {
 }
 
 async function prepare(browser: Browser) {
+  const importToken = process.env.LH_LOAD_OUTLINE_IMPORT_TOKEN
+  if (!importToken) throw new Error('Set LH_LOAD_OUTLINE_IMPORT_TOKEN for the isolated test instance')
   const accounts = await preparedAccounts()
   const token = await assignments.login(ADMIN_EMAIL, ADMIN_PASSWORD)
   const org = await assignments.getOrg()
@@ -89,13 +91,20 @@ async function prepare(browser: Browser) {
     autoGrading: true, allowRetries: true, maxRetries: 0,
     tasks: [{ title: 'Git questions', assignment_type: 'QUIZ', contents: { questions } }],
   })
-  const ids = Array.from({ length: 89 }, () => randomUUID())
+  const ids = Array.from({ length: 89 }, (_, index) =>
+    `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+  )
+  const images = Object.fromEntries(ids.map((id, index) => [id, {
+    objectKey: `uploads/${imageUploadFolder}/${id}/image-${index}.png`,
+    contentType: 'image/png',
+  }]))
   const imageData = [...ids, ids[0]]
   const lesson = await req<{ activity_uuid: string }>(
-    'POST', `/activities/?coursechapter_id=${seeded.chapterId}&org_id=${org.id}`, token,
+    'POST', `/activities/?coursechapter_id=${seeded.chapterId}&org_id=${org.id}`, importToken,
     {
       name: 'Gitの基本操作', chapter_id: seeded.chapterId, activity_type: 'TYPE_DYNAMIC',
-      activity_sub_type: 'SUBTYPE_DYNAMIC_PAGE', published: true, extra_metadata: { reader_layout: 'sections' },
+      activity_sub_type: 'SUBTYPE_DYNAMIC_PAGE', published: true,
+      extra_metadata: { reader_layout: 'sections', outline: { images } },
       content: { type: 'doc', content: sections.flatMap((text, chapter) => [
         { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text }] },
         ...imageData.slice(chapter * 30, chapter * 30 + 30).map((outlineAttachmentId, index) => ({
@@ -103,14 +112,9 @@ async function prepare(browser: Browser) {
         })),
       ]) },
     },
+    false,
+    { 'X-LearnHouse-Outline-Import': '1' },
   )
-  await writeFile(file('catalog.json'), JSON.stringify({
-    version: 1,
-    images: ids.map((attachment_id, i) => ({
-      course_uuid: seeded.courseUuid, activity_uuid: lesson.activity_uuid, attachment_id,
-      object_key: `uploads/image-${i}.png`, content_type: 'image/png',
-    })),
-  }))
   const learners: Learner[] = []
   for (let index = 0; index < 20; index++) {
     const student = makeStudent(`core222${index}`)
@@ -139,7 +143,11 @@ async function prepare(browser: Browser) {
 function classify(request: Request, assignment: string): string | undefined {
   const url = new URL(request.url())
   const path = url.pathname
-  if (url.origin !== origin) return request.resourceType() === 'image' && path.includes('/uploads/image-') ? 'object' : undefined
+  if (url.origin !== origin) {
+    return request.resourceType() === 'image' && path.includes(`/uploads/${imageUploadFolder}/`)
+      ? 'object'
+      : undefined
+  }
   if (path.endsWith('/outline-images') && request.method() === 'POST') return 'image-batch'
   if (path.includes('/outline-images/')) return 'image-sign'
   if (path.includes(`/assignments/${assignment}/tasks/`) && path.endsWith('/submissions') && request.method() === 'PUT') return 'answer-save'
