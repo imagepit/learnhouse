@@ -26,6 +26,22 @@
 
 仕様の根拠は[DB定義](../../apps/api/src/db/courses/assignments.py)、[保存時の検証](../../apps/api/src/services/courses/activities/assignments.py)、[Markdown表示](../../apps/web/components/Objects/RichMarkdown/RichMarkdown.tsx)、[レッスン用ブロック](../../apps/web/components/Objects/Editor/Extensions/RichMarkdown/RichMarkdownBlock.ts)です。
 
+## Outlineからのコース取り込み
+
+Outline の `outlineCourse` 登録文書に従い、`courseId` と `editionId` の組を1つの LearnHouse コースに対応させます。教材種別 `text` と `practice` をそれぞれ「テキスト」「演習」の章にし、各 `chapterOrder` の順で本文文書をアクティビティとして並べます。対応づけは LearnHouse API の `extra_metadata.outline` に保存します。
+
+| LearnHouse の対象 | `extra_metadata.outline` のキー |
+| --- | --- |
+| コース | `courseId`、`editionId` |
+| 章 | `materialType` |
+| アクティビティ | `documentId` |
+
+アクティビティは `TYPE_DYNAMIC` / `SUBTYPE_DYNAMIC_PAGE` です。本文の H2 を Tiptap のレベル2の `heading` にし、章リーダーの区切りに使います。Markdown が参照する画像は出現ごとに `blockImage` にし、Outline 添付では `outlineAttachmentId` を入れます。残りの Markdown は `blockRichMarkdown` の `source` に保存します。スライドと理解度確認は取り込みの対象外です。
+
+新規コースとアクティビティは下書きで作成します。再取り込みでは同じ対応のレコードを更新し、既存の公開状態を引き継ぎます。コース・章・アクティビティを特定したあとに、本文の変更直前の `current_version` と本文ハッシュを読み直します。照合時から変化していれば取り込みを中断します。教材 API には条件付き更新がないため、照合から読み戻しまで対象コースの編集を止めます。
+
+画像台帳は、章本文の参照を実際の Outline 添付と照合し、R2 上のサイズと MIME 型を検証してから結合します。既存台帳の他の参照を引き継ぎ、同じコース・アクティビティ・添付のキーが異なる配信先を指す場合は中断します。 [取り込みと公開の運用手順](../../deploy/README.md#outlineからコースを取り込む)
+
 ## Outline画像の認可・配信
 
 Outlineの添付画像は、コースUUID・アクティビティUUID・添付IDを画像台帳に登録して参照します。台帳の形式は`version: 1`と`images`配列です。各行に`course_uuid`、`activity_uuid`、`attachment_id`、`object_key`、`content_type`を保持します。実際の台帳や署名付きURLはこの文書に掲載しません。

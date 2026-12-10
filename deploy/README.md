@@ -86,6 +86,69 @@ kubectl --context mbp16 -n learnhouse port-forward --address 127.0.0.1 svc/learn
 
 日次の取得、Googleドライブ転送、隔離復元の手順は [バックアップ運用](backup/README.md) を参照する。
 
+## Outlineからコースを取り込む
+
+### 接続を用意する
+
+1. 良輔が対象組織の管理画面で **Developers → API Access → Create Token** を開く。コース、章、アクティビティの **Create・Read・Update** だけを有効にして、組織のトークンを発行する。登録後の公開操作は、管理画面にログインした編集者が行う。 [IMAGEPITの組織API設定](https://learnhouse.image-pit.com/orgs/imagepit/dash/developers/api)
+2. 取り込みを実行する Mac のログインアカウントで、発行画面に表示されたトークンを Keychain の `learnhouse-outline-import-token` に登録する。末尾の `-w` が開く対話プロンプトへ値を入力する。
+
+```sh
+security add-generic-password -a "$(id -un)" -s learnhouse-outline-import-token -w
+```
+
+3. LearnHouse のポートフォワードを開く。
+
+```sh
+kubectl --context mbp16 -n learnhouse port-forward --address 127.0.0.1 svc/learnhouse 18032:80
+```
+
+4. 別の端末で `LEARNHOUSE_API_URL=http://127.0.0.1:18032` と対象の数値ID `LEARNHOUSE_ORG_ID` を環境変数に設定する。組織スラッグの既定値は `imagepit`。別組織では `--org-slug` も指定する。ラッパーが Keychain のトークンを `LEARNHOUSE_API_TOKEN` として子プロセスへ渡す。
+5. Outline に接続できる運用環境で、対象コレクションを読める Outline API トークンを `OUTLINE_API_TOKEN` に供給する。`OUTLINE_API_URL` の既定値は `https://outline.itpit.net`。認証済みの内部経路を使う場合は接続先を指定する。API には `documents.info`、`attachments.list`、`attachments.redirect` の読み取りを許可する。画像が別ユーザーのアップロードなら、アップロード担当者のトークンか、該当コレクションを読める Outline ワークスペース管理者のトークンを使う。章や親文書の作成者・更新者・共同編集者以外の添付を探すときは `--outline-attachment-user` にそのユーザーの UUID を指定する。
+6. Outline 添付があるコースの取り込みでは、`outline-originals` の Object Read 認証を `LEARNHOUSE_OUTLINE_R2_ENDPOINT`、`LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID`、`LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY` として運用者の端末に供給する。
+
+### 取り込みと台帳反映を行う
+
+1. Outline で `outlineCourse` のコードブロックを含む「コース設定」を開く。文書の URL または UUID を `registry` に設定する。`--dry-run` は作成・更新対象と画像参照の件数を表示する。
+
+```sh
+deploy/run-import-outline-course.sh "$registry" --dry-run
+```
+
+2. 対象コースの編集者に編集停止を伝え、人と自動処理による書き込みも止める。同じコースの取り込みは同時に実行しない。教材 API には条件付き更新がないので、照合、保存、読み戻しが完了するまで停止を続ける。取り込み担当者同士で台帳の変更も調整する。
+3. アクセスを制限した作業ディレクトリに、現行の ConfigMap の台帳を保存する。初回構築で ConfigMap が未作成だと確認できた場合は、`{"version":1,"images":[]}` を保存する。
+
+```sh
+workdir=$(mktemp -d)
+kubectl --context mbp16 -n learnhouse get configmap learnhouse-outline-image-catalog \
+  -o jsonpath='{.data.catalog\.json}' > "$workdir/current-catalog.json"
+```
+
+4. 台帳を指定して実行する。`--out` には新しいディレクトリ名を指定する。失敗後の再実行では原因を解消し、新しい出力先を使う。すでに保存したコース・章・アクティビティは `extra_metadata` で照合する。
+
+```sh
+deploy/run-import-outline-course.sh "$registry" \
+  --catalog "$workdir/current-catalog.json" --out "$workdir/course-1"
+```
+
+`snapshot.json` は [画像計画の入力形式](#認証と画像台帳を準備する)で、署名付き URL を含む。作業ディレクトリ内で保管し、検証後は保管期限に従って処理する。`catalog.json` は既存行に新規の行を結合した台帳。`receipt.json` は API から読み戻した UUID、件数、アクティビティの版と本文の SHA-256 を記録する。複数コースを取り込むときは、直前の出力 `catalog.json` を次の `--catalog` に渡し、最後の出力だけを反映する。
+
+5. 反映前に、現行 ConfigMap の台帳が手順3の控えから変わっていないことを確認する。変更があれば最新の台帳と取り込み結果を再結合する。最後の出力を `merged_catalog` に設定し、ConfigMap を反映して LearnHouse を再起動する。
+
+```sh
+kubectl --context mbp16 -n learnhouse create configmap learnhouse-outline-image-catalog \
+  --from-file=catalog.json="$merged_catalog" --dry-run=client -o yaml \
+  | kubectl --context mbp16 -n learnhouse apply --server-side -f -
+kubectl --context mbp16 -n learnhouse rollout restart deployment/learnhouse
+kubectl --context mbp16 -n learnhouse rollout status deployment/learnhouse
+```
+
+### 確認して公開する
+
+1. LearnHouse のコース編集画面で下書きの章とアクティビティを確認する。章リーダーで H2 のセクションを開き、本文と画像を確認する。台帳に先に登録されていたコースでも画像が表示されることを確認する。
+2. 編集停止中に、同じ登録文書を最新の台帳と新しい `--out` で再取り込みする。2回の `receipt.json` でコース・章・アクティビティの UUID と件数が一致することを確認する。Outline で本文を変更して取り込んだ場合はアクティビティの版と本文ハッシュも確認する。同じ入力と本文なら版は増えない。検証結果と受講画面のスクリーンショットを PR に残す。
+3. 公開は LearnHouse の管理画面で行う。コース構成で対象アクティビティを公開し、コース上部の公開ボタンでコースを公開する。コースの公開範囲は対象の受講者に合わせる。受講権限のあるアカウントで章リーダー、本文、画像を確認した後、編集を再開する。
+
 ## Outlineの画像を非公開R2から表示する
 
 [画像参照と配信の実装](https://plane.itpit.net/imagepit/browse/CORE-232/)を含むアプリ版を使う。
