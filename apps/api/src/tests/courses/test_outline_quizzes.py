@@ -205,17 +205,94 @@ async def test_failure_rolls_back_every_quiz_in_the_request(db, course, import_c
     source = quiz_input()
     other = quiz_input().quizzes[0]
     source.quizzes.append(other)
-    original = outline_quizzes.add_quiz
+    other.title = "Unexpected stored content"
+    original_refresh = db.refresh
 
-    async def fail_after_saving(*args):
-        result = await original(*args)
-        if args[3].document_id == other.document_id:
-            raise HTTPException(status_code=500, detail="simulated failure")
-        return result
+    async def refresh_with_invalid_readback(row):
+        await original_refresh(row)
+        if isinstance(row, Assignment) and row.title == other.title:
+            row.solution = "different stored solution"
 
-    monkeypatch.setattr(outline_quizzes, "add_quiz", fail_after_saving)
-    with pytest.raises(HTTPException, match="simulated failure"):
+    monkeypatch.setattr(db, "refresh", refresh_with_invalid_readback)
+    with pytest.raises(HTTPException, match="Saved Outline quiz did not match"):
         await run_import(db, course, import_context, source)
     await db.rollback()
     for model in (Chapter, CourseChapter, Activity, ChapterActivity, Assignment, AssignmentTask):
         assert not (await db.execute(select(model))).scalars().all()
+
+@pytest.mark.asyncio
+async def test_import_route_rejects_invalid_input_before_saving(db, course, import_context):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from src.core.events.database import get_db_session
+    from src.routers.courses.activities.activities import router
+    from src.security.auth import get_current_user
+
+    _, principal = import_context
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: principal
+    payload = quiz_input().model_dump(mode="json")
+    path = f"/outline-quizzes/{course.course_uuid}"
+    headers = {"X-LearnHouse-Outline-Import": "1"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        options = payload["quizzes"][0]["questions"][0]["options"]
+        options[0]["correct"] = False
+        rejected_answer = await client.post(path, json=payload, headers=headers)
+        assert rejected_answer.status_code == 422
+        assert "Correct options" in rejected_answer.text
+
+        options[0]["correct"] = True
+        payload["quizzes"].append(payload["quizzes"][0])
+        rejected_document = await client.post(path, json=payload, headers=headers)
+        assert rejected_document.status_code == 422
+        assert "must appear once" in rejected_document.text
+        assert not (await db.execute(select(Activity))).scalars().all()
+
+        payload["quizzes"].pop()
+        result = await client.post(path, json=payload, headers=headers)
+        assert result.status_code == 200
+        assert result.json()[0]["created"] is True
+
+
+@pytest.mark.asyncio
+async def test_import_returns_404_if_course_disappears_after_authorization(db, course, import_context, monkeypatch):
+    monkeypatch.setattr(outline_quizzes, "check_resource_access", AsyncMock())
+    monkeypatch.setattr(outline_quizzes, "authorize_assignment_access", AsyncMock())
+    course.course_uuid = "course_removed"
+    request, principal = import_context
+    with pytest.raises(HTTPException, match="Course not found") as error:
+        await outline_quizzes.import_outline_quizzes(request, "course_test", quiz_input(), principal, db)
+    assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["duplicate_chapter", "missing_chapter_binding"])
+async def test_import_rejects_ambiguous_existing_bindings(db, course, activity, import_context, case):
+    source = quiz_input()
+    await run_import(db, course, import_context, source)
+    chapters = (await db.execute(select(Chapter).order_by(Chapter.id))).scalars().all()
+    if case == "duplicate_chapter":
+        chapters[0].extra_metadata = chapters[1].extra_metadata
+    else:
+        chapters[1].extra_metadata = {}
+    await db.commit()
+
+    with pytest.raises(HTTPException) as error:
+        await run_import(db, course, import_context, source)
+    assert error.value.status_code == 409
+    assert len((await db.execute(select(Assignment))).scalars().all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_import_appends_only_previously_unseen_documents(db, course, import_context):
+    source = quiz_input()
+    [created] = await run_import(db, course, import_context, source)
+    source.quizzes.append(quiz_input().quizzes[0])
+    [existing, added] = await run_import(db, course, import_context, source)
+    assert not existing.created and existing.activity_uuid == created.activity_uuid
+    assert added.created and added.activity_uuid != created.activity_uuid
+    assert len((await db.execute(select(Chapter))).scalars().all()) == 1
