@@ -565,7 +565,26 @@ def get_snapshot(source, course, activities, attachments):
     ]
 
 
+def configure_cloudflare_r2():
+    token = os.environ["CLOUDFLARE_API_TOKEN"]
+    account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+    if not re.fullmatch(r"[0-9a-f]{32}", account):
+        raise CourseImportError("Invalid Cloudflare account ID")
+    verified = Api("https://api.cloudflare.com/client/v4", token).request("GET", "/user/tokens/verify")
+    result = verified.get("result") or {}
+    token_id = result.get("id", "")
+    if verified.get("success") is not True or result.get("status") != "active" or not re.fullmatch(r"[0-9a-f]{32}", token_id):
+        raise CourseImportError("Cloudflare token verification did not return an active token")
+    os.environ.update({
+        "LEARNHOUSE_OUTLINE_R2_ENDPOINT": f"https://{account}.r2.cloudflarestorage.com",
+        "LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID": token_id,
+        "LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY": hashlib.sha256(token.encode()).hexdigest(),
+    })
+
+
 def r2_reader():
+    if os.environ.get("CLOUDFLARE_API_TOKEN"):
+        configure_cloudflare_r2()
     endpoint = os.environ["LEARNHOUSE_OUTLINE_R2_ENDPOINT"]
     if not image_plan.R2_ENDPOINT.fullmatch(endpoint):
         raise CourseImportError("Invalid R2 endpoint")
@@ -577,6 +596,24 @@ def r2_reader():
     )
 
 
+def check_r2_object(s3, key):
+    for method, operation, options in (
+        ("HEAD", s3.head_object, {}),
+        ("GET", s3.get_object, {"Range": "bytes=0-0"}),
+    ):
+        try:
+            response = operation(Bucket=image_plan.BUCKET, Key=key, **options)
+        except ClientError as error:
+            status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            code = error.response.get("Error", {}).get("Code", "Unknown")
+            if not re.fullmatch(r"[a-zA-Z0-9]{1,40}", code):
+                code = "Unknown"
+            raise CourseImportError(f"R2 {method} HTTP {status} ({code})") from None
+        if method == "GET":
+            response["Body"].close()
+        print(f"R2 {method} HTTP {response['ResponseMetadata']['HTTPStatusCode']}")
+
+
 def write_json(path, value):
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
@@ -586,17 +623,29 @@ def write_json(path, value):
 
 def main():
     parser = argparse.ArgumentParser(description="Import an Outline course registry into LearnHouse.")
-    parser.add_argument("registry", help="Outline course registration document UUID or /doc/ URL")
+    parser.add_argument("registry", nargs="?", help="Outline course registration document UUID or /doc/ URL")
     parser.add_argument("--org-slug", default="imagepit", help="LearnHouse organization slug")
     parser.add_argument("--outline-attachment-user", action="append", default=[],
                         help="Additional Outline attachment uploader's user UUID (repeatable)")
     parser.add_argument("--catalog", type=Path, help="Current ConfigMap catalog.json or the preceding merged catalog")
     parser.add_argument("--out", type=Path, help="New directory for the snapshot, merged catalog and receipt")
     parser.add_argument("--dry-run", action="store_true", help="Only count proposed changes and image references")
+    parser.add_argument("--check-r2-object", metavar="KEY", help="Check HEAD and ranged GET on an existing outline-originals object")
     args = parser.parse_args()
-    if not args.dry_run and not (args.catalog and args.out):
+    if args.check_r2_object:
+        if args.dry_run or (not args.registry and (args.catalog or args.out)):
+            parser.error("Use --check-r2-object alone or with an import")
+    elif not args.registry:
+        parser.error("Provide a registry to import or use --check-r2-object")
+    if args.registry and not args.dry_run and not (args.catalog and args.out):
         parser.error("--catalog and --out are required for an import")
     try:
+        if args.check_r2_object:
+            endpoint, s3 = r2_reader()
+            check_r2_object(s3, args.check_r2_object)
+            if not args.registry:
+                return
+
         org_id = int(os.environ["LEARNHOUSE_ORG_ID"])
         if org_id < 1 or not re.fullmatch(r"[a-zA-Z0-9-]+", args.org_slug):
             raise CourseImportError("Invalid LearnHouse organization ID or slug")
@@ -630,7 +679,7 @@ def main():
                 refs = [ref for ref, _ in image_plan.document_images(doc["text"])]
                 attachments[doc["id"]] = outline.attachments(doc, refs, source.edition_document_id) if refs else []
         has_attachments = any(attachments.values())
-        if has_attachments:
+        if has_attachments and not args.check_r2_object:
             endpoint, s3 = r2_reader()
 
         args.out.mkdir(mode=0o700)
