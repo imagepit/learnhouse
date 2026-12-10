@@ -306,6 +306,25 @@ class ImportTest(unittest.TestCase):
                     self.api.activity(stored["chapter_id"], lesson, importer.outline_metadata(original)["images"], original)
         self.assertEqual(len(self.learnhouse_api.writes), writes)
 
+    def test_reimport_backfills_image_metadata_without_changing_body_or_version(self):
+        source = self.source()
+        _, _, activities = self.import_source(source, None)
+        original = activities[self.outline_api.first]
+        stored = self.learnhouse_api.activities()[0]
+        del stored["extra_metadata"]["outline"]["images"]
+        self.learnhouse_api.writes.clear()
+
+        _, _, activities = self.import_source(source, self.api.find_course(source.binding))
+        restored = activities[self.outline_api.first]
+        self.assertEqual(importer.outline_metadata(restored), importer.outline_metadata(original))
+        self.assertEqual(importer.activity_state(restored), importer.activity_state(original))
+        self.assertEqual(len(self.learnhouse_api.writes), 1)
+        self.assertEqual(set(self.learnhouse_api.writes[0][2]), {"extra_metadata"})
+
+        self.learnhouse_api.writes.clear()
+        self.import_source(source, self.api.find_course(source.binding))
+        self.assertEqual(self.learnhouse_api.writes, [])
+
     def test_migration_verifies_and_merges_legacy_images_without_touching_content(self):
         tree, _, activities = self.import_source(self.source(), None)
         stored = self.learnhouse_api.activities()[0]

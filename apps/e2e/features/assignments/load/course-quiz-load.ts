@@ -37,6 +37,7 @@ type Subject = {
 }
 
 const sections = ['作業の準備', '履歴を読む', '差分を確認する']
+const imageUploadFolder = '00000000-0000-4000-8000-000000000001'
 const questions = Array.from({ length: 10 }, (_, index) => ({
   questionUUID: `question-${index}`,
   questionText: `Which step belongs to exercise ${index + 1}?`,
@@ -88,12 +89,11 @@ async function prepare(browser: Browser) {
     autoGrading: true, allowRetries: true, maxRetries: 0,
     tasks: [{ title: 'Git questions', assignment_type: 'QUIZ', contents: { questions } }],
   })
-  const uploadFolder = '00000000-0000-4000-8000-000000000001'
   const ids = Array.from({ length: 89 }, (_, index) =>
     `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
   )
   const images = Object.fromEntries(ids.map((id, index) => [id, {
-    objectKey: `uploads/${uploadFolder}/${id}/image-${index}.png`,
+    objectKey: `uploads/${imageUploadFolder}/${id}/image-${index}.png`,
     contentType: 'image/png',
   }]))
   const imageData = [...ids, ids[0]]
@@ -139,7 +139,11 @@ async function prepare(browser: Browser) {
 function classify(request: Request, assignment: string): string | undefined {
   const url = new URL(request.url())
   const path = url.pathname
-  if (url.origin !== origin) return request.resourceType() === 'image' && path.includes('/uploads/image-') ? 'object' : undefined
+  if (url.origin !== origin) {
+    return request.resourceType() === 'image' && path.includes(`/uploads/${imageUploadFolder}/`)
+      ? 'object'
+      : undefined
+  }
   if (path.endsWith('/outline-images') && request.method() === 'POST') return 'image-batch'
   if (path.includes('/outline-images/')) return 'image-sign'
   if (path.includes(`/assignments/${assignment}/tasks/`) && path.endsWith('/submissions') && request.method() === 'PUT') return 'answer-save'
