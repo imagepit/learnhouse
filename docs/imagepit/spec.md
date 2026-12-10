@@ -36,7 +36,7 @@ Outline の `outlineCourse` 登録文書に従い、`courseId` と `editionId` �
 | 章 | `materialType` |
 | アクティビティ | `documentId` |
 
-アクティビティは `TYPE_DYNAMIC` / `SUBTYPE_DYNAMIC_PAGE` です。本文の H2 を Tiptap のレベル2の `heading` にし、章リーダーの区切りに使います。Markdown が参照する画像は出現ごとに `blockImage` にし、Outline 添付では `outlineAttachmentId` を入れます。残りの Markdown は `blockRichMarkdown` の `source` に保存します。スライドと理解度確認は取り込みの対象外です。
+アクティビティは `TYPE_DYNAMIC` / `SUBTYPE_DYNAMIC_PAGE` です。`extra_metadata.reader_layout` が未設定なら `sections` を設定し、本文の H2 を Tiptap のレベル2の `heading` にして章リーダーの区切りに使います。Markdown が参照する画像は出現ごとに `blockImage` にし、Outline 添付では `outlineAttachmentId` を入れます。残りの Markdown は `blockRichMarkdown` の `source` に保存します。スライドと理解度確認は取り込みの対象外です。
 
 新規コースとアクティビティは下書きで作成します。再取り込みでは同じ対応のレコードを更新し、既存の公開状態を引き継ぎます。コース・章・アクティビティを特定したあとに、本文の変更直前の `current_version` と本文ハッシュを読み直します。照合時から変化していれば取り込みを中断します。教材 API には条件付き更新がないため、照合から読み戻しまで対象コースの編集を止めます。
 

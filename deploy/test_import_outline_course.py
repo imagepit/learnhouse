@@ -228,6 +228,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(len(tree["chapters"]), 2)
         self.assertFalse(tree["published"] or tree["public"])
         self.assertFalse(any(row["published"] for row in activities.values()))
+        self.assertTrue(all(row["extra_metadata"]["reader_layout"] == "sections" for row in activities.values()))
         self.assertIn(("PUT", f"/chapters/course/{tree['course_uuid']}/order"),
                       [(method, path) for method, path, _ in self.learnhouse_api.writes])
 
@@ -236,6 +237,9 @@ class ImportTest(unittest.TestCase):
         stored["public"] = stored["published"] = True
         stored["chapters"].reverse()
         stored["chapters"][1]["activities"][0]["published"] = True
+        stored_metadata = stored["chapters"][1]["activities"][0]["extra_metadata"]
+        del stored_metadata["reader_layout"]
+        stored_metadata["custom"] = "keep"
         other = self.api.chapter(tree["id"], "practice", None)
         stored["chapters"][-1]["extra_metadata"] = None
         manual = {**stored["chapters"][1]["activities"][0], "id": 800, "activity_uuid": uuid("activity_"),
@@ -260,6 +264,8 @@ class ImportTest(unittest.TestCase):
         updated = activities2[self.outline_api.first]
         self.assertEqual(updated["current_version"], 2)
         self.assertTrue(updated["published"])
+        self.assertEqual(updated["extra_metadata"]["reader_layout"], "sections")
+        self.assertEqual(updated["extra_metadata"]["custom"], "keep")
         self.assertIn("新しい本文", updated["content"]["content"][1]["attrs"]["source"])
         writes = len(self.learnhouse_api.writes)
         importer.import_course(self.api, source, self.api.find_course(source.binding))

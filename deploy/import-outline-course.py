@@ -447,7 +447,8 @@ class LearnHouse:
         if not current:
             return self.api.request("POST", "/activities/", payload={
                 **ACTIVITY_TYPE, "name": name, "chapter_id": chapter_id, "published": False,
-                "content": lesson.content, "extra_metadata": {"outline": {"documentId": lesson.document["id"]}},
+                "content": lesson.content,
+                "extra_metadata": {"reader_layout": "sections", "outline": {"documentId": lesson.document["id"]}},
             })
         uuid = image_plan.uuid_value(current["activity_uuid"], "activity_")
         path = f"/activities/{uuid}"
@@ -457,6 +458,9 @@ class LearnHouse:
             raise CourseImportError(f"LearnHouse activity changed after planning: {uuid}")
         changes = {key: value for key, value in {**ACTIVITY_TYPE, "name": name, "content": lesson.content}.items()
                    if before[key] != value}
+        metadata = before["extra_metadata"]
+        if "reader_layout" not in metadata:
+            changes["extra_metadata"] = {**metadata, "reader_layout": "sections"}
         if not changes:
             return before
         self.api.request("PUT", path, payload=changes)
