@@ -13,4 +13,4 @@ configMapGenerator:
 images:
   - name: ghcr.io/learnhouse/app
     newName: docker.io/imagepit/learnhouse
-    digest: sha256:cfad5d1b0d296c3b117fd35ad95f667917055f527dbf0097b2ca0c25b7b94ae8
+    digest: sha256:219fcdaf108731c06d57e0005d58867ab5bf906b9b13053a20a14fbecd7730e4
