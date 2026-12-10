@@ -344,7 +344,7 @@ class ImportTest(unittest.TestCase):
               patch.object(importer.boto3, "client") as s3):
             endpoint, reader = importer.r2_reader()
         api.assert_called_once_with("https://api.cloudflare.com/client/v4", token)
-        verify.request.assert_called_once_with("GET", "/user/tokens/verify")
+        verify.request.assert_called_once_with("GET", f"/accounts/{account}/tokens/verify")
         self.assertEqual(endpoint, f"https://{account}.r2.cloudflarestorage.com")
         self.assertIs(reader, s3.return_value)
         self.assertEqual(s3.call_args.kwargs["aws_access_key_id"], token_id)
@@ -374,6 +374,20 @@ class ImportTest(unittest.TestCase):
         with self.assertRaisesRegex(importer.CourseImportError, r"^R2 HEAD HTTP 403 \(AccessDenied\)$"):
             importer.check_r2_object(s3, "uploads/sample.png")
         s3.get_object.assert_not_called()
+
+    def test_broker_verification_failure_stops_before_learnhouse_access(self):
+        verify = Mock()
+        verify.request.side_effect = importer.CourseImportError("Cloudflare token verification returned HTTP 401")
+        env = {"CLOUDFLARE_API_TOKEN": "mock-token", "CLOUDFLARE_ACCOUNT_ID": "a" * 32}
+        command = ["import", self.outline_api.registry, "--check-r2-object", "uploads/sample.png",
+                   "--catalog", "test-catalog.json", "--out", "test-output"]
+        stderr = io.StringIO()
+        with (patch.dict(os.environ, env, clear=True), patch.object(importer, "Api", return_value=verify) as api,
+              patch("sys.argv", command), contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised):
+            importer.main()
+        self.assertEqual(raised.exception.code, 1)
+        api.assert_called_once_with("https://api.cloudflare.com/client/v4", "mock-token")
+        self.assertIn("returned HTTP 401", stderr.getvalue())
 
     def test_http_transport_sends_multipart_and_returns_signed_redirect_without_following(self):
         requests = []

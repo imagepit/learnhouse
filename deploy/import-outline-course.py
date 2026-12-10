@@ -570,7 +570,9 @@ def configure_cloudflare_r2():
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     if not re.fullmatch(r"[0-9a-f]{32}", account):
         raise CourseImportError("Invalid Cloudflare account ID")
-    verified = Api("https://api.cloudflare.com/client/v4", token).request("GET", "/user/tokens/verify")
+    verified = Api("https://api.cloudflare.com/client/v4", token).request(
+        "GET", f"/accounts/{account}/tokens/verify"
+    )
     result = verified.get("result") or {}
     token_id = result.get("id", "")
     if verified.get("success") is not True or result.get("status") != "active" or not re.fullmatch(r"[0-9a-f]{32}", token_id):

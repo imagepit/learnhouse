@@ -117,7 +117,7 @@ cf_exec="$HOME/Library/Application Support/credential-broker/bin/cf-exec"
 "$cf_exec" r2-read --request-only --reason 'LearnHouseのOutline原本を読み取り'
 ```
 
-取り込みプロセスは `cf-exec` が渡したトークンを `/user/tokens/verify` で照合する。応答のトークン ID とトークン値の SHA-256 を S3 互換認証として使い、アカウント ID から R2 エンドポイントを組み立てる。 [Cloudflare R2 の認証仕様](https://developers.cloudflare.com/r2/api/tokens/)
+ブローカーは Cloudflare アカウント所有のトークンを発行する。取り込みプロセスは `cf-exec` が渡したトークンを `/accounts/{account_id}/tokens/verify` で照合する。応答のトークン ID とトークン値の SHA-256 を S3 互換認証として使い、アカウント ID から R2 エンドポイントを組み立てる。 [アカウントトークンの検証 API](https://developers.cloudflare.com/api/accounts/tokens/methods/verify/) · [Cloudflare R2 の認証仕様](https://developers.cloudflare.com/r2/api/tokens/)
 
 ラッパーは LearnHouse と Outline の Keychain 項目を確認し、取得できない項目があれば項目名を表示して終了する。
 
