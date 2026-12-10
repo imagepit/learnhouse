@@ -18,12 +18,6 @@
       "reason": "日本語PDF生成用にfont-noto-cjkを追加"
     },
     {
-      "path": "apps/api/app.py",
-      "feature": "Outline画像配信",
-      "category": "挙動の変更",
-      "reason": "起動時のlifespanでOutline画像台帳を初期化"
-    },
-    {
       "path": "apps/api/pyproject.toml",
       "feature": "成績表・PDF出力",
       "category": "挙動の変更",
@@ -70,6 +64,12 @@
       "feature": "Outline画像配信",
       "category": "挙動の変更",
       "reason": "コースインポート時にOutline画像参照を保持"
+    },
+    {
+      "path": "apps/api/src/tests/courses/test_drip.py",
+      "feature": "コースの公開期間",
+      "category": "挙動の変更",
+      "reason": "終了日時が固定のテストデータを実行日基準に更新"
     },
     {
       "path": "apps/api/src/tests/lms_import/test_core_package.py",
