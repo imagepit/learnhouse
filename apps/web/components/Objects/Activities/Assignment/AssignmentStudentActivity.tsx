@@ -177,12 +177,9 @@ function AssignmentStudentActivity() {
   const isSubmitted = submissionStatus === 'SUBMITTED'
   const isAwaitingSubmission = !isSubmitted && !isGraded
 
-  const retriesRemain = !isUngraded && allowRetries && (maxRetries === 0 || currentAttempt < maxRetries)
-  const quizSolutionReady = !retriesRemain && (
-    solutionRevealsOnSubmission
-      ? isSubmitted || isGraded || submissionStatus === 'LATE'
-      : solutionReveal === 'AFTER_GRADING' && isGraded
-  )
+  const quizSolutionReady = solutionRevealsOnSubmission
+    ? isSubmitted || isGraded || submissionStatus === 'LATE'
+    : solutionReveal === 'AFTER_GRADING' && isGraded
 
   // One status for the whole assignment, in the learner's words.
   const status = isGraded

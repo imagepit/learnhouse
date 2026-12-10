@@ -64,6 +64,7 @@ from src.security.rbac import (
 )
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.access import verify_activity_reader_access
+from src.services.courses.activities.activities import outline_quiz_binding
 from src.services.courses.activities.uploads.sub_file import upload_submission_file
 from src.services.courses.activities.uploads.tasks_ref_files import (
     upload_reference_file,
@@ -312,6 +313,21 @@ def _strip_answer_key(contents, keep_answer_keys: bool = False):
     return c
 
 
+async def _allows_outline_quiz_feedback(assignment, db_session: AsyncSession) -> bool:
+    if not getattr(assignment, "auto_grading", False):
+        return False
+    activity = await db_session.get(Activity, assignment.activity_id)
+    if activity is None or outline_quiz_binding(
+        activity.extra_metadata, activity.activity_uuid
+    ).get("assignmentUuid") != assignment.assignment_uuid:
+        return False
+    task_types = (await db_session.execute(
+        select(AssignmentTask.assignment_type)
+        .where(AssignmentTask.assignment_id == assignment.id).limit(2)
+    )).scalars().all()
+    return list(task_types) == [AssignmentTaskTypeEnum.QUIZ]
+
+
 async def _student_may_see_answer_key(
     current_user, assignment, db_session: AsyncSession
 ) -> bool:
@@ -332,17 +348,14 @@ async def _student_may_see_answer_key(
     if not (sub and sub.submission_status == AssignmentUserSubmissionStatus.GRADED):
         return False
 
-    # While the student can still retry, revealing the key is a trivial 100%
-    # bypass: read the correct answers now, then hit "Try again" and resubmit
-    # them for full marks. Only reveal once no retry attempt remains, i.e.
-    # retries are disabled, or the attempt cap has been reached. This mirrors the
-    # retry endpoint's own eligibility check (max_retries=0 means unlimited).
+    # Ordinary assessments keep their key sealed until the last attempt.
+    # An imported confirmation quiz gives feedback after each graded attempt.
     if getattr(assignment, "allow_retries", False):
         max_retries = int(getattr(assignment, "max_retries", 0) or 0)
         attempt = int(getattr(sub, "attempt_number", 1) or 1)
         retries_remain = (max_retries == 0) or (attempt < max_retries)
         if retries_remain:
-            return False
+            return await _allows_outline_quiz_feedback(assignment, db_session)
     return True
 
 
@@ -369,12 +382,9 @@ async def _student_may_see_solution(
                         in, get the corrige back immediately.
       AFTER_GRADING  -> only once their submission is GRADED.
 
-    One extra guard on a *graded* assignment: while a retry attempt is still
-    available, handing over the corrige is a free 100% (read it, hit "Try
-    again", resubmit it). So we withhold it until no attempt remains, mirroring
-    ``_student_may_see_answer_key``. An ungraded (formative) assignment has no
-    score to game, so the retry guard does not apply there: seeing the worked
-    solution and trying again is exactly the intended loop.
+    On a graded assignment, the solution normally stays sealed while retries
+    remain. An imported confirmation quiz gives feedback after each graded
+    attempt. An ungraded assignment follows its reveal rule on hand-in.
     """
     reveal = getattr(assignment, "solution_reveal", None) or SolutionRevealEnum.NEVER
     if reveal == SolutionRevealEnum.NEVER:
@@ -404,7 +414,10 @@ async def _student_may_see_solution(
         attempt = int(getattr(sub, "attempt_number", 1) or 1)
         retries_remain = (max_retries == 0) or (attempt < max_retries)
         if retries_remain:
-            return False
+            return (
+                sub.submission_status == AssignmentUserSubmissionStatus.GRADED
+                and await _allows_outline_quiz_feedback(assignment, db_session)
+            )
 
     return True
 
@@ -1699,7 +1712,7 @@ async def read_assignment_tasks(
 
     # Students must not receive the answer key in the task payload. Instructors
     # see everything; a reveal-eligible student (own submission GRADED +
-    # show_correct_answers, no retries left) sees the per-answer keys but never
+    # show_correct_answers, retry policy allows feedback) sees per-answer keys but never
     # the CODE solution or hidden tests; everyone else gets a full strip.
     is_instructor = await _is_assignment_instructor(request, current_user, course.course_uuid, db_session)
     reveal_to_student = (

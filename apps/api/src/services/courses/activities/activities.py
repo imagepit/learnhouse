@@ -435,7 +435,15 @@ async def get_activityby_id(
     )
 
 
-_SERVER_OWNED_METADATA_KEYS = ("captions", "chapters", "hls")
+OUTLINE_QUIZ_METADATA = "outlineQuiz"
+_SERVER_OWNED_METADATA_KEYS = ("captions", "chapters", "hls", OUTLINE_QUIZ_METADATA)
+
+
+def outline_quiz_binding(metadata: dict | None, activity_uuid: str) -> dict:
+    binding = metadata.get(OUTLINE_QUIZ_METADATA) if isinstance(metadata, dict) else None
+    if isinstance(binding, dict) and binding.get("activityUuid") == activity_uuid:
+        return binding
+    return {}
 
 
 def authorize_outline_import(request: Request, current_user) -> bool:
@@ -450,7 +458,7 @@ def authorize_outline_import(request: Request, current_user) -> bool:
 def keep_server_owned_metadata(
     incoming: dict | None, current: dict | None, *, outline_import: bool = False,
 ) -> dict:
-    """Keep pipeline fields and limit Outline image writes to the import token."""
+    """Preserve server-owned fields and limit Outline image writes to the import token."""
     merged = dict(incoming or {}) if outline_import else dict(without_outline_images(incoming) or {})
     current = current or {}
     for key in _SERVER_OWNED_METADATA_KEYS:

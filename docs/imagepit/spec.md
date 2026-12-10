@@ -36,7 +36,9 @@ Outline の `outlineCourse` 登録文書に従い、`courseId` と `editionId` �
 | 章 | `materialType` |
 | アクティビティ | `documentId` |
 
-アクティビティは `TYPE_DYNAMIC` / `SUBTYPE_DYNAMIC_PAGE` です。`extra_metadata.reader_layout` が未設定なら `sections` を設定し、本文の H2 を Tiptap のレベル2の `heading` にして章リーダーの区切りに使います。Markdown が参照する画像は出現ごとに `blockImage` にし、Outline 添付では `outlineAttachmentId` を入れます。残りの Markdown は `blockRichMarkdown` の `source` に保存します。スライドと理解度確認は取り込みの対象外です。
+テキストと演習のアクティビティは `TYPE_DYNAMIC` / `SUBTYPE_DYNAMIC_PAGE` です。`extra_metadata.reader_layout` が未設定なら `sections` を設定し、本文の H2 を Tiptap のレベル2の `heading` にして章リーダーの区切りに使います。Markdown が参照する画像は出現ごとに `blockImage` にし、Outline 添付では `outlineAttachmentId` を入れます。残りの Markdown は `blockRichMarkdown` の `source` に保存します。スライドは取り込みの対象外です。
+
+`--quizzes-only` は、既存コースの末尾に「確認クイズ」章を追加します。登録文書の `chapterOrder.quiz` に従い、取り込める設問がある文書ごとに `TYPE_ASSIGNMENT` と単一の `QUIZ` タスクを作ります。章は `extra_metadata.outline.materialType=quiz`、アクティビティは `extra_metadata.outlineQuiz.documentId` で照合します。再実行で照合済みのクイズの本文と受講記録を保ちます。
 
 新規コースとアクティビティは下書きで作成します。再取り込みでは同じ対応のレコードを更新し、既存の公開状態を引き継ぎます。コース・章・アクティビティを特定したあとに、本文の変更直前の `current_version` と本文ハッシュを読み直します。照合時から変化していれば取り込みを中断します。教材 API には条件付き更新がないため、照合から読み戻しまで対象コースの編集を止めます。
 
@@ -72,7 +74,9 @@ Outline の `outlineCourse` 登録文書に従い、`courseId` と `editionId` �
 
 1問ずつの表示は、課題が単一の`QUIZ`タスクだけで構成され、そのタスクに2問以上ある場合に適用します。回答を保存して次へ進み、最後の設問の回答後に提出できます。複数タスクを持つ課題はこの表示条件に含みません。
 
-正解表示は`GRADED`かつ`show_correct_answers`が有効な場合に行います。クイズの解説パネルは再試行が残っていないことを条件とし、提出時または採点後という`solution_reveal`の設定にも従います。解説と正解の表示条件は別です。
+通常の採点付き課題は、残りの再挑戦回数と設定に応じて正解と解説を開示します。正解は `GRADED` かつ `show_correct_answers` が有効な場合に、解説は `solution_reveal` の設定に従って表示します。
+
+Outline から取り込んだ確認クイズは自動採点し、本人の提出が `GRADED` になったら正解と解説を表示します。再挑戦の回数は無制限です。再挑戦を始めると、次に提出して採点されるまで表示を閉じます。複数選択は選んだ選択肢が正解の組み合わせと一致した場合に得点します。公開された確認クイズは標準のコース修了と認定の条件に含まれます。
 
 根拠は[対象クイズの判定](../../apps/web/components/Objects/Activities/Assignment/assignmentUI.ts)、[クイズ表示](../../apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx)、[課題表示](../../apps/web/components/Objects/Activities/Assignment/AssignmentStudentActivity.tsx)です。
 

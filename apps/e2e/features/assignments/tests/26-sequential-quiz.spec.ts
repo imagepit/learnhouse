@@ -125,3 +125,85 @@ test('reveals quiz navigation after answering, supports review, and grades once 
   await expect(next).toBeHidden()
   await expect(page.getByRole('radio', { name: /Option a/ })).toBeDisabled()
 })
+
+test('imports one confirmation quiz and unlocks feedback after each completed attempt', async ({ page }) => {
+  const importToken = process.env.E2E_OUTLINE_IMPORT_TOKEN || null
+  test.skip(!importToken, 'Requires the Outline import token for this test instance')
+
+  const s = await setupScenario('outline-quiz', {
+    courseName: 'Existing Outline course',
+    assignmentTitle: 'Existing assignment',
+    tasks: [],
+  })
+  const courseId = 'e2e-outline-confirmation'
+  const binding = { courseId, editionId: 'v1' }
+  await req('PUT', '/courses/' + s.seeded.courseUuid, s.adminToken, { extra_metadata: { outline: binding } })
+  const before = await req<{ chapters: { id: number }[] }>(
+    'GET', '/courses/' + s.seeded.courseUuid + '/meta', s.adminToken,
+  )
+  const payload = {
+    course_id: courseId,
+    edition_id: 'v1',
+    quizzes: [{
+      document_id: 'a643712e-9c63-4166-8454-46dce7908341',
+      title: 'Outline confirmation quiz',
+      revision: 1,
+      solution: '### 第一問\n\nExplanation for question one.\n\n### 第二問\n\nExplanation for question two.',
+      questions: [
+        {
+          prompt: 'Which command starts a repository?',
+          response_type: 'single',
+          options: [{ text: '1. git init', correct: true }, { text: '2. git push', correct: false }],
+        },
+        {
+          prompt: 'Select both correct options.',
+          response_type: 'multiple',
+          options: [
+            { text: '1. First correct option', correct: true },
+            { text: '2. Second correct option', correct: true },
+            { text: '3. Wrong option', correct: false },
+          ],
+        },
+      ],
+    }],
+  }
+  type Receipt = { activity_uuid: string; assignment_uuid: string; created: boolean }
+  const sendImport = () => req<Receipt[]>(
+    'POST', '/activities/outline-quizzes/' + s.seeded.courseUuid, importToken, payload, false,
+    { 'X-LearnHouse-Outline-Import': '1' },
+  )
+  const [[first], [second]] = await Promise.all([sendImport(), sendImport()])
+  expect([first.created, second.created].sort()).toEqual([false, true])
+  expect(first.activity_uuid).toBe(second.activity_uuid)
+  expect(first.assignment_uuid).toBe(second.assignment_uuid)
+  const after = await req<{ chapters: { id: number }[] }>(
+    'GET', '/courses/' + s.seeded.courseUuid + '/meta', s.adminToken,
+  )
+  expect(after.chapters).toHaveLength(before.chapters.length + 1)
+  expect(after.chapters.slice(0, -1)).toEqual(before.chapters)
+
+  const view = new AssignmentPage(page)
+  await view.open(s.bareCourseUuid, first.activity_uuid.replace(/^activity_/, ''))
+  const solution = page.getByText('Explanation for question one.', { exact: true })
+  const correct = page.getByText('Correct', { exact: true })
+  const position = page.getByRole('heading', { name: 'Question 1/2' })
+  const next = page.getByRole('button', { name: 'Next question' })
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await expect(position).toBeVisible()
+    await expect(solution).toHaveCount(0)
+    await expect(correct).toHaveCount(0)
+    await view.answerQuiz(attempt === 1 ? 'B' : 'A')
+    await next.click()
+    await view.answerQuiz('A')
+    await view.answerQuiz('B')
+    await view.submitForGrading()
+    await view.expectGraded(attempt === 1 ? 50 : 100)
+    await expect(solution).toBeVisible()
+    await expect(page.getByText('Explanation for question two.', { exact: true })).toBeVisible()
+    await expect(correct.first()).toBeVisible()
+    const submission = await getUserSubmission(first.assignment_uuid, s.studentId, s.adminToken)
+    expect(submission.attempt_number).toBe(attempt)
+    if (attempt === 1) await view.retry()
+  }
+})

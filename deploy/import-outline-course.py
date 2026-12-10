@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -24,6 +24,7 @@ from markdown_it import MarkdownIt
 from markdown_it.rules_inline import image as parse_image
 
 import outline_image_import as images
+import outline_quiz_import
 
 
 CHAPTER_NAMES = {"text": "テキスト", "practice": "演習"}
@@ -325,7 +326,7 @@ class SourceCourse:
     groups: dict[str, list[Lesson]]
 
 
-def read_course(outline, registry_id):
+def read_registry(outline, registry_id):
     registry_doc = outline.document(registry_id)
     registry = registered_course(registry_doc["text"])
     binding = {key: registry[key] for key in ("courseId", "editionId")}
@@ -336,6 +337,11 @@ def read_course(outline, registry_id):
     if (edition["parentDocumentId"] != root["id"] or registry_doc["parentDocumentId"] != edition["id"]
             or len({root["collectionId"], edition["collectionId"], registry_doc["collectionId"]}) != 1):
         raise CourseImportError("Outline course, edition, and registry must be in the same document tree")
+    return registry, binding, root, edition
+
+
+def read_course(outline, registry_id):
+    registry, binding, root, edition = read_registry(outline, registry_id)
 
     groups = {}
     document_ids = set()
@@ -361,6 +367,116 @@ def read_course(outline, registry_id):
     if not groups:
         raise CourseImportError("The Outline course has no registered text or practice chapters")
     return SourceCourse(root["title"], binding, edition["id"], groups)
+
+
+def read_quizzes(outline, registry_id):
+    registry, binding, _, edition = read_registry(outline, registry_id)
+    registered = {}
+    document_counts = Counter(row["documentId"] for row in registry["documents"])
+    for row in registry["documents"]:
+        if row["materialType"] != "quiz":
+            continue
+        key = row["chapterId"]
+        doc_id = images.uuid_value(row["documentId"])
+        if key in registered or document_counts[doc_id] != 1:
+            raise CourseImportError("The Outline registry contains a repeated quiz chapter or document ID")
+        registered[key] = doc_id
+    order = registry["chapterOrder"].get("quiz", [])
+    if not isinstance(order, list) or len(order) != len(registered) or set(order) != registered.keys():
+        raise CourseImportError("Outline chapterOrder.quiz does not match the registered quiz documents")
+
+    quizzes = []
+    for key in order:
+        doc = outline.document(registered[key])
+        parent = outline.document(images.uuid_value(doc["parentDocumentId"]))
+        if (parent["title"] != "クイズ" or parent["parentDocumentId"] != edition["id"]
+                or parent["collectionId"] != edition["collectionId"]
+                or doc["collectionId"] != edition["collectionId"]):
+            raise CourseImportError(f"Registered quiz document {doc['id']} is outside the edition's クイズ section")
+        quizzes.append(outline_quiz_import.parse_quiz(doc))
+    return binding, quizzes
+
+
+def outline_quiz_index(tree):
+    return indexed(
+        (row for chapter in tree["chapters"] for row in chapter["activities"]),
+        lambda row: (
+            quiz.get("documentId")
+            if isinstance(quiz := (row.get("extra_metadata") or {}).get("outlineQuiz"), dict)
+            and quiz.get("activityUuid") == row["activity_uuid"]
+            else None
+        ),
+        "quiz activities",
+    )
+
+
+def quiz_report(tree, quizzes):
+    existing = outline_quiz_index(tree)
+    activity_counts = {"create": 0, "existing": 0}
+    question_counts = Counter({"single": 0, "multiple": 0, "written": 0})
+    pending = 0
+    already_bound = 0
+    skipped = []
+    for quiz in quizzes:
+        skipped.extend(quiz.skipped)
+        question_counts.update(row["format"] for row in quiz.skipped)
+        if quiz.questions:
+            if quiz.document_id in existing:
+                activity_counts["existing"] += 1
+                already_bound += len(quiz.questions)
+            else:
+                activity_counts["create"] += 1
+                pending += len(quiz.questions)
+        for question in quiz.questions:
+            question_counts[question["response_type"]] += 1
+    return {
+        "course_uuid": tree["course_uuid"],
+        "quiz_documents": len(quizzes),
+        "documents_without_importable_questions": len(quizzes) - sum(activity_counts.values()),
+        "activities": activity_counts,
+        "questions": {
+            "total": pending + already_bound + len(skipped),
+            "formats": question_counts,
+            "create": pending,
+            "in_existing_activities": already_bound,
+            "skipped": len(skipped),
+        },
+        "skipped": skipped,
+    }
+
+
+def import_quizzes(api, binding, tree, quizzes):
+    payload = []
+    for quiz in quizzes:
+        if not quiz.questions:
+            continue
+        parts = []
+        for i, question in enumerate(quiz.questions, start=1):
+            title = question["title"] or f"問題{i}"
+            parts.append(f"### {title}\n\n{question['solution']}")
+        payload.append({
+            "document_id": quiz.document_id, "title": quiz.title, "revision": quiz.revision,
+            "solution": "\n\n".join(parts),
+            "questions": [
+                {key: question[key] for key in ("prompt", "response_type", "options")}
+                for question in quiz.questions
+            ],
+        })
+    if not payload:
+        return []
+
+    course_uuid = images.uuid_value(tree["course_uuid"], "course_")
+    result = api.api.request("POST", f"/activities/outline-quizzes/{course_uuid}", payload={
+        "course_id": binding["courseId"], "edition_id": binding["editionId"], "quizzes": payload,
+    })
+    saved = outline_quiz_index(api.tree(course_uuid))
+    by_document = indexed(result, lambda row: row["document_id"], "quiz import receipt")
+    if by_document.keys() != {item["document_id"] for item in payload} or any(
+        document_id not in saved or saved[document_id]["activity_uuid"] != row["activity_uuid"]
+        for document_id, row in by_document.items()
+    ):
+        raise CourseImportError("LearnHouse did not return all imported quiz activities after the import")
+    return result
 
 
 def outline_metadata(row):
@@ -762,6 +878,7 @@ def main():
     parser.add_argument("--apply", action="store_true", help="Write activity metadata when migrating the old catalog")
     parser.add_argument("--dry-run", action="store_true", help="Only count proposed changes and image references")
     probes = parser.add_mutually_exclusive_group()
+    probes.add_argument("--quizzes-only", action="store_true", help="Add confirmation quizzes to the existing course")
     probes.add_argument("--migrate-image-catalog", type=Path, help="Verify or migrate an exported legacy catalog.json")
     probes.add_argument("--check-r2-object", metavar="KEY", help="Check HEAD and ranged GET on an existing outline-originals object")
     probes.add_argument("--diagnose-r2-object", metavar="KEY", help="Record REST bucket and timed S3 HEAD HTTP statuses only")
@@ -820,6 +937,18 @@ def main():
             Api(os.environ.get("OUTLINE_API_URL", "https://outline.itpit.net"), os.environ["OUTLINE_API_TOKEN"]),
             tuple(images.uuid_value(user) for user in args.outline_attachment_user),
         )
+        if args.quizzes_only:
+            binding, quizzes = read_quizzes(outline, registry_id)
+            current = api.find_course(binding)
+            if current is None:
+                raise CourseImportError("Import the Outline course before adding its confirmation quizzes")
+            report = quiz_report(current, quizzes)
+            if not args.dry_run:
+                args.out.mkdir(mode=0o700)
+                report["imported"] = import_quizzes(api, binding, current, quizzes)
+                write_json(args.out / "receipt.json", report)
+            print(json.dumps(report, ensure_ascii=False))
+            return
         source = read_course(outline, registry_id)
         current = api.find_course(source.binding)
         if args.dry_run:

@@ -221,6 +221,79 @@ class ImportTest(unittest.TestCase):
         self.assertEqual([item.document["id"] for item in source.groups["text"]],
                          [self.outline_api.first, self.outline_api.second])
 
+    def quiz_source(self):
+        return importer.read_quizzes(importer.Outline(self.outline_api), self.outline_api.registry)
+
+    def register_quiz(self, source):
+        row = self.outline_api.binding["documents"][-1]
+        group = uuid()
+        self.outline_api.add_doc(group, "クイズ", self.outline_api.edition)
+        self.outline_api.add_doc(row["documentId"], "Git", group, source)
+        self.outline_api.binding["chapterOrder"]["quiz"] = [row["chapterId"]]
+        return row["documentId"]
+
+    def test_quiz_source_preserves_code_and_reports_unimportable_questions(self):
+        question = (
+            ":::quiz 問題1\n:::question\nChoose the code.\n\n~~~text\n:::quiz code\n:::\n~~~\n\n:::\n"
+            ":::select\n1. `<div>`\n2. hello\n3. bye\n:::\n"
+            ":::correct 1,2\nAn explanation with code.\n\n~~~text\n:::\n~~~\n\n:::\n:::\n"
+        )
+        bad_number = question.replace(":::correct 1,2", ":::correct 4")
+        duplicate_number = question.replace(":::correct 1,2", ":::correct 1,1")
+        unsupported = question.replace(":::select", ":::text")
+        image = question.replace("Choose the code.", "![Image](/api/attachments.redirect?id=sample)")
+        document_id = self.register_quiz("\n".join((question, bad_number, duplicate_number, unsupported, image)))
+        binding, [quiz] = self.quiz_source()
+        self.assertEqual(quiz.document_id, document_id)
+        [parsed] = quiz.questions
+        self.assertIn(":::quiz code", parsed["prompt"])
+        self.assertIn("~~~text\n:::", parsed["solution"])
+        self.assertEqual(parsed["response_type"], "multiple")
+        self.assertEqual(parsed["options"][0], {"text": "1. <div>", "correct": True})
+        self.assertEqual([row["reason"] for row in quiz.skipped], [
+            "correct_number_not_in_options", "invalid_correct_numbers",
+            "unsupported_question_format", "unsupported_question_image",
+        ])
+        report = importer.quiz_report({"course_uuid": "course_test", "chapters": []}, [quiz])
+        self.assertEqual(report["questions"]["total"], 5)
+        self.assertEqual(report["questions"]["create"], 1)
+        self.assertEqual(report["questions"]["skipped"], 4)
+        self.assertEqual(report["questions"]["formats"]["written"], 1)
+        self.assertEqual(binding, {"courseId": "training", "editionId": "v1"})
+
+    def test_quiz_source_requires_order_and_edition_parent(self):
+        with self.assertRaisesRegex(importer.CourseImportError, r"chapterOrder\.quiz"):
+            self.quiz_source()
+        document_id = self.register_quiz("")
+        self.outline_api.docs[document_id]["parentDocumentId"] = self.outline_api.text
+        with self.assertRaisesRegex(importer.CourseImportError, "outside the edition"):
+            self.quiz_source()
+        self.outline_api.binding["documents"][0]["documentId"] = document_id
+        with self.assertRaisesRegex(importer.CourseImportError, "repeated quiz"):
+            self.quiz_source()
+
+    def test_quiz_dry_run_uses_existing_course_without_images_or_writes(self):
+        self.register_quiz("")
+        source = self.source()
+        tree, _, _ = self.import_source(source, None)
+        self.learnhouse_api.writes.clear()
+        stdout = io.StringIO()
+        with patch.object(importer, "Api", side_effect=[self.learnhouse_api, self.outline_api]), \
+                patch.object(importer, "prepare_images", side_effect=AssertionError("R2 called")), \
+                patch.dict(os.environ, {
+                    "LEARNHOUSE_ORG_ID": "1", "LEARNHOUSE_API_URL": "https://learnhouse.example",
+                    "LEARNHOUSE_API_TOKEN": "unused", "OUTLINE_API_TOKEN": "unused",
+                }), patch("sys.argv", ["import-outline-course.py", self.outline_api.registry, "--quizzes-only", "--dry-run"]), \
+                contextlib.redirect_stdout(stdout):
+            importer.main()
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["course_uuid"], tree["course_uuid"])
+        self.assertEqual(report["quiz_documents"], 1)
+        self.assertEqual(report["documents_without_importable_questions"], 1)
+        self.assertEqual(report["activities"]["create"], 0)
+        self.assertEqual(report["questions"]["total"], 0)
+        self.assertEqual(self.learnhouse_api.writes, [])
+
     def test_verifies_group_owned_attachments_before_using_redirect(self):
         source = self.source()
         outline = importer.Outline(self.outline_api)
