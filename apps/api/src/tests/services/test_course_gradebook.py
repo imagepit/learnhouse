@@ -12,7 +12,7 @@ from src.db.users import PublicUser
 from src.services.courses.course_gradebook import get_course_gradebook, read_course_gradebook
 
 
-async def test_gradebook_only_includes_enrolled_members_and_preserves_zero(
+async def test_gradebook_includes_enrolled_members_only(
     db, course, assignment, assignment_task, regular_user, user_submission
 ):
     gradebook = await read_course_gradebook(course, db)
