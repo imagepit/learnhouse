@@ -29,7 +29,7 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | [配備手順](deploy/README.md) | Access、Actions、Argo CD、Outline教材の取り込み、切り戻し |
 | [バックアップ運用](deploy/backup/README.md) | 日次取得、Drive転送、監視、隔離復元 |
 | [Outline画像Worker](apps/outline-image-worker/README.md) | 画像変換の有効化、短命チケット、キャッシュ、切り戻し |
-| [ローカルJudge0](docs/local-judge0.md) | 受講者のApple Silicon MacでPython演習を実行する手順 |
+| [ローカルJudge0](docs/local-judge0.md) | 受講者のApple Silicon MacでPython・TypeScript演習を実行する手順 |
 | [教材UIの取り込み元](apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md) | デザインシステムの基点とライセンス情報 |
 | [CLI](apps/cli/README.md) | 上流の開発・セルフホスト用CLI |
 | [E2Eテスト](apps/e2e/README.md) | Playwrightによる検収（上流） |
@@ -48,7 +48,7 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | Outline画像の配信 | 閲覧権限のあるアクティビティから画像情報を取得。R2原本や、任意のWorkerによるWebPプレビューを短命URLで配信 | `40337ccc`、`54635706`、`c5cfd2de` |
 | 独自の教材UI | H2単位の章リーダー、固定目次、1問ずつ進む確認クイズ、条件を満たした後の解説表示 | `142105c8`、`7fa4cc14`、`6e3bc7f0` |
 | 成績表・企業別レポート | 章ごとの課題・提出状況を表示し、企業と開催回を指定したPDF・CSVを出力 | `b8b17345`、`1b6412be`、`463143bc`、`26afd6b2` |
-| 受講者PCでの実行 | 単一ファイルのPythonと公開テストをローカルJudge0で練習。正式な提出・採点は既存経路を使用 | `5be122a8` |
+| 受講者PCでの実行 | 単一ファイルのPython・TypeScriptと公開テストをローカルJudge0で練習。正式な提出・採点は既存経路を使用 | `5be122a8`、#43 |
 | 配備・運用 | Communityイメージの検証とGitOps配備、Driveバックアップ、画像表示とクイズ提出の同時負荷計測 | `f9ebdb51`、`8b72a5eb` |
 
 ## ディレクトリ構成

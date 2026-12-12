@@ -1,10 +1,10 @@
-# LearnHouseでPythonをローカル実行する
+# LearnHouseでPythonとTypeScriptをローカル実行する
 
-この構成はApple Silicon MacとOrbStackで、LearnHouseの単一ファイルPython演習をChromeから試すためのものです。受講者のPCでJudge0 API、実行ワーカー、Redis、PostgreSQLが起動します。APIの待ち受け先は `127.0.0.1:2358` です。
+この構成はApple Silicon MacとOrbStackを対象に、LearnHouseの単一ファイルPython・TypeScript演習をChromeから試すためのものです。受講者のPCでJudge0 API、実行ワーカー、Redis、PostgreSQLが起動します。APIの待ち受け先は `127.0.0.1:2358` です。
 
 ## 起動
 
-以下のコマンドは、`scripts/local-judge0/` の4ファイルを同じHTTPS配布先へ置いてから使います。リリースごとに固定のURLを案内してください。
+`scripts/local-judge0/` の `setup.sh`、`compose.yaml`、`Dockerfile`、`python-arm64.patch` を同じHTTPS配布先へ置きます。リリースごとに固定のURLを案内してください。
 
 ```sh
 asset_url='https://配布先の固定URL'
@@ -12,17 +12,24 @@ curl -fsS "${asset_url}/setup.sh" -o setup.sh
 bash setup.sh "$asset_url"
 ```
 
-初回はJudge0のイメージを取得し、ARM64で動くPythonとIsolateを含むワーカーをビルドします。準備ができると、`Judge0 is ready` とローカル実行キーが表示されます。配布先からの取得をローカルで確認する場合は、`scripts/local-judge0/` をループバック上のHTTPサーバーから配布できます。
+初回はJudge0 1.13.1のイメージを取得し、ARM64のIsolate 2.4、Python 3.12.16、Node.js 24.17.0、TypeScript 5.9.3を含むワーカーをビルドします。インストーラーはPythonとTypeScriptで `42` が出力されることと、型の不一致でTypeScriptがコンパイルに失敗することを確認し、`Judge0 is ready` とローカル実行キーを表示します。配布経路を手元で確認する場合は、`scripts/local-judge0/` をループバック上のHTTPサーバーから配布できます。
 
-セットアップは既定で `https://learnhouse.image-pit.com` からの接続を許可します。ローカルのLearnHouseで確認する場合は、第2引数にそのオリジンを指定します。設定ファイルとキーは `~/.local/share/learnhouse-local-judge0/` に保存されます。起動スクリプトを同じオリジンで再実行すると、既存のキーを使います。
+セットアップは既定で `https://learnhouse.image-pit.com` からの接続を許可します。ローカルのLearnHouseで確認する場合は、第2引数にそのオリジンを指定します。設定ファイルとキーは `~/.local/share/learnhouse-local-judge0/` に保存されます。Pythonのみの版から更新する場合は、同じオリジンで新しいスクリプトを再実行します。以前のインストーラーの既定値に一致する制限を更新し、既存のキーとデータベースを使います。
 
 ## LearnHouseから実行する
 
-1. ChromeでLearnHouseにログインし、単一ファイルのPythonレッスンか、公開テストのあるPythonのCODE課題を開きます。
-2. レッスンでは **このPCで実行**、課題では **テストを実行** を押します。課題の出題者は、編集画面で「公開テストを受講者のPCで実行」をオンにします。この設定は公開テストの合格を保存条件にしていないPython課題で使えます。起動スクリプトに表示されたローカル実行キーを入力し、Chromeがローカル接続を確認したら許可します。
-3. 標準出力や公開テスト結果を画面で確認します。このPCでの実行結果は練習用です。成績に使う正式な提出と採点は、従来の手順で行います。
+1. Chromeでログインし、単一ファイルのPython・TypeScriptレッスンか、公開テストのある同言語のCODE課題を開きます。課題を出すときは、受講者のテスト実行を許可し、編集画面で **公開テストを受講者のPCで実行** をオンにします。合格を保存条件にする課題はサーバーでテストします。
+2. **このPCのJudge0に接続** を押し、ローカル実行キーを入力します。Chromeがローカル接続の許可を求めたら許可します。
+3. 接続確認が成功したら、レッスンで **このPCで実行**、課題で **テストを実行** を押します。TypeScriptは型検査の後、生成したJavaScriptを実行します。標準入力は、たとえば `require('node:fs').readFileSync(0, 'utf8')` で読み取れます。標準出力、出力不一致、コンパイルエラー、実行エラー、時間切れは画面で区別できます。
+4. **切断** を押すと接続確認を破棄します。課題で練習を終えたら、正式な提出を従来どおり行います。
 
-ワーカーは単一プロセス、CPU実行時間1秒、実時間4秒、メモリ64,000 KBに制限します。提出コードのネットワーク接続は無効です。今回の構成で確認する言語はPythonです。JavaやNode.jsの教材、Safari、受講者別のAWS EC2は別途検証します。
+| 処理 | CPU時間 | 実時間 | アドレス空間 | プロセス・スレッド |
+| --- | ---: | ---: | ---: | ---: |
+| Python実行 | 1秒 | 4秒 | 64,000 KiB | 1 |
+| TypeScript型検査・コンパイル | 5秒 | 8秒 | 1,024,000 KiB | 16 |
+| TypeScriptから生成したJavaScriptの実行 | 2秒 | 4秒 | 1,024,000 KiB | 16 |
+
+提出コードのネットワーク接続は無効です。ARM64のDocker Desktopでは、APIへの送信から結果取得までがPythonで約2.3秒、短いTypeScriptの型検査と実行で約4.2秒でした。短いTypeScriptの実行プロセスの最大RSSは約48,500 KiBでした。コンパイラを単体で動かした計測では、512,000 KiBのアドレス空間制限でNode.jsの起動に失敗し、768,000 KiBと1,024,000 KiBでコンパイルできました。OrbStackでの計測は未実施です。
 
 ## 停止
 
@@ -30,3 +37,16 @@ bash setup.sh "$asset_url"
 cd ~/.local/share/learnhouse-local-judge0
 docker compose stop
 ```
+
+レッスンではサーバー実行を選べます。CODE課題のテストをサーバー実行に戻すときは、講師が **公開テストを受講者のPCで実行** をオフにします。Pythonのみのワーカーへ戻す場合は、過去の配布版を別の `LEARNHOUSE_JUDGE0_DIR` にセットアップします。先に現在の環境を停止し、待ち受けポートを空けてください。データを分離する場合は、インストーラー実行時の `COMPOSE_PROJECT_NAME` も別名にします。
+
+## 検証用のLearnHouseで確認する
+
+フォークからビルドしたローカルイメージを渡すと、専用のデータベースとLearnHouseを起動し、Judge0の応答を模擬するPlaywrightテストを実行できます。
+
+```sh
+docker build --build-arg LEARNHOUSE_PUBLIC=true -t learnhouse-local-runtime:verify .
+bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify
+```
+
+実機テストも実行するときは、Judge0が検証用オリジン `http://localhost:18043` を許可するようにセットアップし、`E2E_LOCAL_JUDGE0=1` と起動時に表示されたキーを `E2E_LOCAL_JUDGE0_KEY` に設定してから同じコマンドを実行します。実機テストのトレースには実行キーを記録しません。

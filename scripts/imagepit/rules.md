@@ -35,6 +35,6 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-025 | Markdown内のOutline画像は認証付き表示を使い、手順内で元の幅制限を保持する。 | docs/imagepit/spec.md § Outline画像の認可・配信 | `apps/web/tests/rich-markdown.test.mjs::keeps an authenticated Outline image inside its step with the original size limit` |
 | LH-026 | ローカルJudge0はコードと公開入力だけをloopbackへ送り、期待出力との比較はブラウザーで行い、不正な返却トークンで接続先を変えさせない。 | docs/imagepit/spec.md § 受講者PCのJudge0 | `apps/web/tests/local-judge0.test.mjs::sends only the source and public input to loopback, then compares the result locally`<br>`apps/web/tests/local-judge0.test.mjs::rejects a token that could change the destination` |
 | LH-027 | Judge0がAcceptedでも期待出力と一致しなければ公開テストを不合格にする。 | docs/imagepit/spec.md § 受講者PCのJudge0 | `apps/web/tests/local-judge0.test.mjs::an accepted run with the wrong output fails the public test` |
-| LH-028 | ローカル実行は単一ファイルPythonと公開テストを持つ許可済み課題に限定し、練習結果を正式な成績に使わない。 | docs/imagepit/spec.md § 受講者PCのJudge0 |  |
+| LH-028 | ローカル実行は単一ファイルのPythonとTypeScriptに限定する。課題では講師が許可した公開テストだけを使い、練習結果を正式な成績に使わない。 | docs/imagepit/spec.md § 受講者PCのJudge0 | `apps/e2e/features/assignments/tests/local-runtime.spec.ts::許可された単一ファイルだけでPC実行でき、練習では成績が変わらない` |
 | LH-029 | 独自の翻訳オーバーレイを上流辞書へマージして、解説と画像URLの独自キーを保つ。 | PR #29 | `apps/web/tests/imagepit-i18n.test.mjs::IMAGEPIT locale overlays contain expected custom keys and merge cleanly` |
 | LH-030 | サーバー側の認証プロキシとトークン交換はLEARNHOUSE_INTERNAL_API_URLを公開API URLより優先する。 | docs/imagepit/spec.md § 主要環境変数 |  |

@@ -5,14 +5,21 @@
     "stdout": "標準出力",
     "empty_output": "（出力なし）",
     "use_local": "公開テストを受講者のPCで実行",
-    "use_local_hint": "練習には受講者のPCのPython環境を使います。提出後の採点は別に行います。",
+    "use_local_hint": "練習には受講者のPCのPythonまたはTypeScript環境を使います。提出後の採点は別に行います。",
     "run": "このPCで実行",
     "practice": "このPCでの実行結果（練習用）",
     "key_prompt": "Judge0の起動スクリプトに表示されたローカル実行キーを入力してください。",
-    "key": "ローカル実行キーを確認してください。",
-    "connection": "このPCのJudge0に接続できません。起動状態とChromeのローカル接続許可を確認してください。",
-    "response": "ローカルJudge0が実行結果を返せませんでした。",
-    "timeout": "ローカルJudge0の応答が間に合いませんでした。"
+    "connect": "このPCのJudge0に接続",
+    "disconnect": "切断",
+    "checking": "このPCで選択した言語を実行できるか確認中です…",
+    "ready": "このPCで選択した言語を実行できます。",
+    "auth": "ローカル実行キーを確認してください。",
+    "unsupported": "このPCのJudge0は選択した言語に対応していません。",
+    "disconnected": "このPCのJudge0で実行できません。起動状態とChromeのローカル接続許可を確認してください。",
+    "timeout": "このPCでの実行が制限時間を超えました。",
+    "mismatch": "出力が期待値と一致しませんでした。",
+    "compile_error": "コンパイルに失敗しました。",
+    "runtime_error": "プログラムの実行中にエラーが発生しました。"
   },
   "assignments": {
     "quiz": {

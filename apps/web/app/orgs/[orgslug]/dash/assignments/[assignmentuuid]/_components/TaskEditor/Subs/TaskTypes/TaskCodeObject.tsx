@@ -42,11 +42,10 @@ import { v4 as uuidv4 } from 'uuid'
 import { useTranslation } from 'react-i18next'
 // IMAGEPIT: 受講者PCのローカルJudge0によるPython実行（CORE-241）
 import {
-  LOCAL_PYTHON_LANGUAGE_ID,
-  localJudge0ErrorKey,
-  requestLocalJudge0Key,
-  runLocalPython,
+  isLocalLanguage,
+  localResultStatus,
 } from '@services/code/localJudge0'
+import { useLocalRuntime } from '@services/code/useLocalRuntime'
 import dynamic from 'next/dynamic'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
@@ -573,29 +572,26 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
     }
   }
 
-  const canRunLocal = view === 'student' && contents.allow_student_run !== false &&
-    contents.run_on_student_pc === true && !submissionGatedByPassing &&
-    contents.language_id === LOCAL_PYTHON_LANGUAGE_ID && visibleTestCases.length > 0
+  const localEligible = isLocalLanguage(contents.language_id) && contents.allow_student_run !== false &&
+    contents.require_passing_to_submit !== true && visibleTestCases.length > 0
+  const canRunLocal = view === 'student' && localEligible && contents.run_on_student_pc === true
+  const localRuntime = useLocalRuntime(canRunLocal ? contents.language_id : null)
 
   async function runLocalCode() {
-    if (!canRunLocal || !access_token || isRunning) return
+    if (localRuntime.status !== 'ready' || !access_token || isRunning) return
 
     try {
-      const key = requestLocalJudge0Key(t('local_judge0.key_prompt'))
-      if (!key) return
       setIsRunning(true)
       setShowResults(false)
       setLocalResults(null)
-      const output = await runLocalPython({
+      const output = await localRuntime.run({
         code,
         tests: visibleTestCases,
         outputLabel: t('local_judge0.practice'),
-        key,
       })
+      if (!output) return
       setLocalResults(output)
       setShowResults(true)
-    } catch (error) {
-      toast.error(t(localJudge0ErrorKey(error)))
     } finally {
       setIsRunning(false)
     }
@@ -935,7 +931,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
                   checked={contents.allow_student_run !== false}
                   onChange={(v) => setContents((prev) => ({ ...prev, allow_student_run: v }))}
                 />
-                {contents.language_id === LOCAL_PYTHON_LANGUAGE_ID && contents.allow_student_run !== false && !submissionGatedByPassing && (
+                {localEligible && (
                   <CodeOptionToggle
                     icon={<Play size={13} />}
                     label={t('local_judge0.use_local')}
@@ -1059,16 +1055,28 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
 
             {/* Run Button: only if the task allows students to run */}
             {contents.allow_student_run !== false && (
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={canRunLocal ? runLocalCode : runCode}
-                  disabled={isRunning || !access_token}
-                  className="flex items-center space-x-1.5 px-3 py-1.5 text-sm font-semibold bg-emerald-600 text-white rounded-md hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  {isRunning ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-                  <span>{t(isRunning ? 'local_judge0.running' : 'local_judge0.run_tests')}</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {(!canRunLocal || localRuntime.status !== 'checking') && (
+                  <button
+                    type="button"
+                    onClick={!canRunLocal ? runCode : localRuntime.status === 'ready'
+                      ? runLocalCode : () => localRuntime.connect(t('local_judge0.key_prompt'))}
+                    disabled={isRunning || !access_token}
+                    className="flex items-center space-x-1.5 px-3 py-1.5 text-sm font-semibold bg-emerald-600 text-white rounded-md hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {isRunning ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+                    <span>{t(isRunning ? 'local_judge0.running' : canRunLocal && localRuntime.status !== 'ready'
+                      ? 'local_judge0.connect' : 'local_judge0.run_tests')}</span>
+                  </button>
+                )}
+                {canRunLocal && (localRuntime.status === 'checking' || localRuntime.status === 'ready') && (
+                  <button type="button" onClick={localRuntime.disconnect} className="text-xs text-slate-600 hover:underline">
+                    {t('local_judge0.disconnect')}
+                  </button>
+                )}
+                {canRunLocal && localRuntime.status !== 'idle' && (
+                  <span role="status" className="text-xs text-slate-600">{t(`local_judge0.${localRuntime.status}`)}</span>
+                )}
               </div>
             )}
 
@@ -1088,6 +1096,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
                 results={localResults ?? results}
                 testCases={contents.test_cases}
                 view="student"
+                local={localResults !== null}
                 showDetailsOnFail={contents.show_test_details_on_fail !== false}
                 maskedTestCases={contents.test_cases.filter(
                   (tc) => tc.hidden && !(localResults ?? results).some((r) => r.id === tc.id)
@@ -1185,6 +1194,7 @@ function TestResultsPanel({
   results,
   testCases,
   view,
+  local = false,
   showDetailsOnFail = true,
   maskedTestCases = [],
   showMaskedCount = true,
@@ -1192,6 +1202,7 @@ function TestResultsPanel({
   results: CodeTestResult[]
   testCases: CodeTestCase[]
   view: 'student' | 'grading'
+  local?: boolean
   showDetailsOnFail?: boolean
   // Test cases that were NOT run client-side (hidden ones, whose stdin /
   // expected output the API withholds from students). They are rendered as
@@ -1206,6 +1217,7 @@ function TestResultsPanel({
 
   return (
     <div className="flex flex-col space-y-2 p-3 bg-slate-50 rounded-md border border-slate-200">
+      {local && <p className="text-xs text-slate-600">{t('local_judge0.practice')}</p>}
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold text-slate-600">
           {t('dashboard.assignments.editor.task_editor.code_object.results_summary', { passed: passedCount, total: totalCount })}
@@ -1245,6 +1257,9 @@ function TestResultsPanel({
                   <XCircle size={14} className="text-red-600 flex-none" />
                 )}
                 <span className="font-medium text-slate-700">{result.label}</span>
+                {local && !result.passed && !detailsSuppressed && (
+                  <span className="text-xs text-red-600">{t(`local_judge0.${localResultStatus(result)}`)}</span>
+                )}
                 {result.time && (
                   <span className="text-[10px] text-slate-400 ms-auto">{result.time}s</span>
                 )}
