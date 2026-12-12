@@ -68,7 +68,7 @@ export class TeacherSubmissionsPage {
 
   /** Open the grading modal for the first (or only) submission row. */
   async evaluateFirst(): Promise<GradingModal> {
-    await this.page.getByText('Evaluate', { exact: true }).first().click()
+    await this.page.getByRole('button', { name: 'Evaluate', exact: true }).first().click()
     const dialog = this.page.getByRole('dialog', { name: /Evaluate @/ })
     await expect(dialog).toBeVisible({ timeout: 15_000 })
     return new GradingModal(this.page, dialog)
@@ -83,7 +83,7 @@ export class AssignmentEditorPage {
     await this.page.goto(
       `${BASE_URL}/dash/assignments/${bareAssignmentUuid}?subpage=editor`,
     )
-    await expect(this.page.getByRole('button', { name: 'Add Task' })).toBeVisible({
+    await expect(this.page.getByRole('button', { name: 'Add Task', exact: true }).first()).toBeVisible({
       timeout: 20_000,
     })
   }
@@ -147,7 +147,7 @@ export class AssignmentEditorPage {
   async addTask(
     type: 'Quiz' | 'File submission' | 'Form' | 'Code' | 'Short answer' | 'Number answer',
   ): Promise<void> {
-    await this.page.getByRole('button', { name: 'Add Task' }).click()
+    await this.page.getByRole('button', { name: 'Add Task', exact: true }).first().click()
     const dialog = this.page.getByRole('dialog', { name: 'Add an Assignment Task' })
     await expect(dialog).toBeVisible({ timeout: 15_000 })
     await dialog.getByRole('button', { name: new RegExp(`^${type}`) }).click()

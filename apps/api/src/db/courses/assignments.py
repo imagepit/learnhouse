@@ -475,6 +475,7 @@ class AssignmentUserSubmissionRead(AssignmentUserSubmissionBase):
     id: int
     creation_date: str
     update_date: str
+    awarded_grade: Optional[Dict] = None
 
 
 class AssignmentUserSubmissionUpdate(SQLModel):
@@ -511,6 +512,7 @@ class AssignmentUserSubmission(AssignmentUserSubmissionBase, table=True):
     )
     grade: int
     overall_feedback: Optional[str] = None
+    grade_snapshot: Optional[Dict] = Field(default=None, sa_column=Column(JSON))
     attempt_number: int = 1
     user_id: int = Field(
         sa_column=Column("user_id", ForeignKey("user.id", ondelete="CASCADE"))
@@ -520,3 +522,10 @@ class AssignmentUserSubmission(AssignmentUserSubmissionBase, table=True):
             "assignment_id", ForeignKey("assignment.id", ondelete="CASCADE")
         )
     )
+
+    @property
+    def awarded_grade(self) -> Optional[Dict]:
+        if not self.grade_snapshot or self.submission_status != AssignmentUserSubmissionStatus.GRADED:
+            return None
+        grade = self.grade_snapshot["grade"]
+        return {key: grade[key] for key in ("grade", "max_grade", "percentage", "passed", "passing_threshold")}

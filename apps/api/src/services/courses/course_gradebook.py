@@ -13,7 +13,6 @@ from src.db.courses.assignments import (
     AssignmentTask,
     AssignmentUserSubmission,
     AssignmentUserSubmissionStatus,
-    GradingTypeEnum,
 )
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
@@ -23,7 +22,7 @@ from src.db.trail_runs import TrailRun
 from src.db.user_organizations import UserOrganization
 from src.db.users import PublicUser, User
 from src.security.rbac import AccessAction, check_resource_access
-from src.services.courses.activities.assignments import compute_assignment_grade
+from src.services.courses.activities.assignments import saved_assignment_grade
 from src.services.courses.courses import get_course_user_rights
 
 
@@ -158,15 +157,10 @@ async def read_course_gradebook(
         assignment = by_id[submission.assignment_id]
         display_grade = None
         if not assignment.ungraded and submission.submission_status == AssignmentUserSubmissionStatus.GRADED:
-            grade = compute_assignment_grade(
-                submission.grade,
-                maxima.get(assignment.id) or 0,
-                assignment.grading_type,
-                pass_threshold_percentage=assignment.pass_threshold_percentage,
-            )
+            grade = saved_assignment_grade(submission, assignment, maxima.get(assignment.id) or 0)
             points = f"{grade['grade']}/{grade['max_grade']}"
             display_grade = (
-                points if assignment.grading_type == GradingTypeEnum.NUMERIC
+                points if grade["grading_type"] == "NUMERIC"
                 else f"{grade['display_grade']} ({points})"
             )
         learners[submission.user_id].results.append(GradebookResult(

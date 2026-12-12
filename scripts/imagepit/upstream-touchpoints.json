@@ -6,10 +6,46 @@
   },
   "modified": [
     {
+      "path": "apps/api/src/routers/code_execution.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "採点サーバーでTypeScriptの言語IDを確認し、キュー経由で採点に必要な結果だけを取得する"
+    },
+    {
+      "path": "apps/api/src/services/audit/answers.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "提出時のひな型と空欄回答から監査表示を復元し、正答例と非公開テストを除く"
+    },
+    {
+      "path": "apps/api/src/services/courses/certifications.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "版付き課題では確定時に保存した判定を修了条件に使う"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_audit_answers.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "コード穴埋めの監査で提出時のひな型を使い、非公開データが含まれないことを検証する"
+    },
+    {
+      "path": "apps/e2e/features/assignments/pages/teacher.ts",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "講師の課題一覧と提出一覧で実際に表示されるボタンを操作する"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/Modals/EvaluateAssignment.tsx",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "採点保留中の評価画面に確定済みの合否を表示しない"
+    },
+    {
       "path": ".github/workflows/e2e.yaml",
       "feature": "ローカルJudge0",
       "category": "挙動の変更",
-      "reason": "imagepit-mainとTypeScript先行ブランチ向けのPRでフォークの検証イメージをビルドし、ローカル実行と教材実行例のBun・Playwrightテストを実行する"
+      "reason": "フォークの検証イメージでローカル実行・教材実行例・コード穴埋めの各テストを実行し、受講者画面の証跡を保存する"
     },
     {
       "path": ".gitignore",
@@ -51,7 +87,7 @@
       "path": "apps/api/src/db/courses/assignments.py",
       "feature": "課題・リッチMarkdown",
       "category": "挙動の変更",
-      "reason": "課題・タスクのDBモデルに独自フィールドを追加"
+      "reason": "課題のMarkdown形式と版付き提出の確定成績を保存する"
     },
     {
       "path": "apps/api/src/router.py",
@@ -87,7 +123,7 @@
       "path": "apps/api/src/services/courses/activities/assignments.py",
       "feature": "課題・クイズ採点",
       "category": "挙動の変更",
-      "reason": "採点後の解説開示とMarkdown検証、Outline確認クイズの提出後の開示に対応"
+      "reason": "採点後の解説開示とMarkdown検証、Outline確認クイズ、コード穴埋めの回答検証と版ごとの採点を扱う"
     },
     {
       "path": "apps/api/src/services/courses/chapters.py",
@@ -183,7 +219,7 @@
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskCodeObject.tsx",
       "feature": "課題・ローカルJudge0",
       "category": "挙動の変更",
-      "reason": "講師が許可したPython・TypeScriptの公開テストにPC接続と練習ボタンを表示する"
+      "reason": "公開テストのPC練習とコード穴埋めの編集・回答・提出時の復元を表示する"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskFormObject.tsx",
@@ -237,7 +273,7 @@
       "path": "apps/web/components/Objects/Activities/Assignment/AssignmentStudentActivity.tsx",
       "feature": "確認クイズ",
       "category": "挙動の変更",
-      "reason": "1問ずつ進む確認クイズと解説パネルの表示順制御（上流の提出フローと密結合のため挙動変更として管理）"
+      "reason": "1問ずつ進む確認クイズと解説に対応し、版付き課題は確定時の配点で成績を表示する"
     },
     {
       "path": "apps/web/components/Objects/Activities/Assignment/AssignmentTools.tsx",
@@ -249,7 +285,7 @@
       "path": "apps/web/components/Objects/Activities/Assignment/assignmentUI.ts",
       "feature": "確認クイズ",
       "category": "挙動の変更",
-      "reason": "課題UIの定数・型拡張"
+      "reason": "課題UIの共通定数と空欄回答を含む途中経過を扱う"
     },
     {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/CustomHeadingExtenstion.tsx",
@@ -361,6 +397,26 @@
     }
   ],
   "added": [
+    {
+      "path": "apps/api/migrations/versions/lh45_assignment_grade_snapshot.py",
+      "feature": "版付き課題の確定成績"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/code_blanks.py",
+      "feature": "課題のひな型・空欄・版の検証と復元"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_code_blanks.py",
+      "feature": "コード穴埋めの採点・秘匿・版保持の検証"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/code-blanks.spec.ts",
+      "feature": "コード穴埋めのブラウザー検証"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/CodeBlanks.tsx",
+      "feature": "コード穴埋めの講師・受講者画面"
+    },
     {
       "path": ".claude/settings.json",
       "feature": "上流差分の台帳"

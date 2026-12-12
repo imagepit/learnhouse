@@ -49,6 +49,7 @@ export default function AssignmentTools(props: {
   const dirtyTasks = useAssignmentDirtyTasks();
   const { data: tasks, isPending: assignmentTasksPending } = useAssignmentTasksQuery(props.assignment?.assignment_uuid)
   const usesSequentialSubmit = getSequentialQuizQuestions(tasks).length > 0
+  const hasCodeBlanks = tasks?.some((task: any) => task.contents?.format === 'code_blanks')
   const [gradeData, setGradeData] = React.useState<any>(null);
   const [isGradeModalOpen, setIsGradeModalOpen] = React.useState(false);
   const { width: windowWidth, height: windowHeight } = useWindowSize();
@@ -62,7 +63,7 @@ export default function AssignmentTools(props: {
     if (props.assignment) {
       if (isSubmitting) return
       if (!dirtyTasks.canSubmit()) {
-        toast.error(t('assignments.quiz.complete_before_submit'))
+        toast.error(t(hasCodeBlanks ? 'code_blanks.complete_before_submit' : 'assignments.quiz.complete_before_submit'))
         return
       }
       setIsSubmitting(true)
@@ -96,7 +97,12 @@ export default function AssignmentTools(props: {
           queryClient.invalidateQueries({ queryKey: queryKeys.assignments.detail(props.assignment?.assignment_uuid) })
         }
         else {
-          toast.error(t('assignments.failed_submit_assignment'))
+          if (hasCodeBlanks && (res.status === 409 || res.status === 422)) {
+            queryClient.invalidateQueries({ queryKey: queryKeys.assignments.tasks(props.assignment?.assignment_uuid) })
+            toast.error(t('code_blanks.complete_before_submit'))
+          } else {
+            toast.error(t('assignments.failed_submit_assignment'))
+          }
         }
       } catch {
         toast.error(t('assignments.failed_submit_assignment'))

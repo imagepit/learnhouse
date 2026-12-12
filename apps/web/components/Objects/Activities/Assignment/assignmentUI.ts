@@ -21,7 +21,7 @@ export const answerKeyPanelClass = 'flex flex-col gap-1.5 rounded-xl border bord
 
 // Whether a saved task submission holds an actual answer. Covers every task
 // payload shape: free text / number ({ answer }), quiz ({ submissions }),
-// file ({ fileUUID }), code ({ code }) and fill-in forms ({ submissions }).
+// file ({ fileUUID }), code ({ code }), code blanks ({ answers }) and fill-in forms ({ submissions }).
 export function taskSubmissionHasAnswer(taskSubmission: any): boolean {
   const ts = taskSubmission?.task_submission ?? taskSubmission
   if (!ts || typeof ts !== 'object') return false
@@ -29,6 +29,9 @@ export function taskSubmissionHasAnswer(taskSubmission: any): boolean {
   if (typeof ts.answer === 'number') return true
   if (ts.fileUUID) return true
   if (typeof ts.code === 'string' && ts.code.trim()) return true
+  if (ts.format === 'code_blanks' && Array.isArray(ts.answers)) {
+    return ts.answers.some((answer: any) => typeof answer?.value === 'string' && answer.value.trim().length > 0)
+  }
   if (Array.isArray(ts.submissions)) {
     return ts.submissions.some(
       (s: any) => s?.answer === true || (typeof s?.answer === 'string' && s.answer.trim().length > 0)
