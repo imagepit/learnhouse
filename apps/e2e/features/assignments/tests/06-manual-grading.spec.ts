@@ -59,7 +59,7 @@ test('teacher manually grades a submission to full marks and finalizes', async (
   const submissions = new TeacherSubmissionsPage(page)
   await submissions.open(s.bareAssignmentUuid)
 
-  expect(await submissions.statCount('Submitted')).toBeGreaterThanOrEqual(1)
+  await expect.poll(() => submissions.statCount('Submitted')).toBeGreaterThanOrEqual(1)
 
   const modal = await submissions.evaluateFirst()
   await modal.gradeFirstTask('Full')
