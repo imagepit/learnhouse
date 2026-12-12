@@ -1,10 +1,31 @@
 export const LOCAL_PYTHON_LANGUAGE_ID = 71
+export const LOCAL_TYPESCRIPT_LANGUAGE_ID = 74
+
+const runtimes = {
+  [LOCAL_PYTHON_LANGUAGE_ID]: {
+    name: /^Python \(3\./,
+    sample: 'print(42)',
+    checkTimeout: 8_000,
+    runTimeout: 30_000,
+  },
+  [LOCAL_TYPESCRIPT_LANGUAGE_ID]: {
+    name: /^TypeScript \(/,
+    sample: 'const answer: number = 42; console.log(answer);',
+    checkTimeout: 15_000,
+    runTimeout: 20_000,
+  },
+}
+
+type LocalLanguageId = keyof typeof runtimes
+type LocalRuntimeCheck = 'ready' | 'auth' | 'unsupported' |
+  'disconnected' | 'timeout' | 'mismatch' | 'compile_error' | 'runtime_error'
+export type LocalRuntimeStatus = 'idle' | 'checking' | LocalRuntimeCheck
 
 const endpoint = 'http://127.0.0.1:2358'
 const keyName = 'learnhouse.localJudge0.key'
 
 type PublicTest = { id: string; label: string; stdin: string; expectedStdout: string }
-type LocalExecution = {
+export type LocalExecution = {
   code: string
   tests: readonly PublicTest[]
   outputLabel: string
@@ -12,9 +33,17 @@ type LocalExecution = {
 }
 
 export class LocalJudge0Error extends Error {
-  constructor(readonly reason: 'key' | 'connection' | 'response' | 'timeout') {
+  constructor(readonly reason: 'key' | 'connection' | 'response' | 'timeout' | 'unsupported') {
     super(reason)
   }
+}
+
+export function isLocalLanguage(languageId: number): languageId is LocalLanguageId {
+  return Object.hasOwn(runtimes, languageId)
+}
+
+export function forgetLocalJudge0Key() {
+  globalThis.sessionStorage?.removeItem(keyName)
 }
 
 export function requestLocalJudge0Key(message: string): string | null {
@@ -22,7 +51,7 @@ export function requestLocalJudge0Key(message: string): string | null {
   if (!input?.trim()) return null
   const key = input.trim().replace(/^Local run key:\s*/i, '')
   if (!/^[a-f0-9]{48}$/.test(key)) {
-    sessionStorage.removeItem(keyName)
+    forgetLocalJudge0Key()
     throw new LocalJudge0Error('key')
   }
   sessionStorage.setItem(keyName, key)
@@ -73,9 +102,10 @@ async function request(path: string, key: string, signal: AbortSignal, body?: ob
   }
 
   if (response.status === 401 || response.status === 403) {
-    sessionStorage.removeItem(keyName)
+    forgetLocalJudge0Key()
     throw new LocalJudge0Error('key')
   }
+  if (response.status === 404 && path.startsWith('/languages/')) throw new LocalJudge0Error('unsupported')
   if (!response.ok) throw new LocalJudge0Error('response')
   let value: unknown
   try {
@@ -87,12 +117,13 @@ async function request(path: string, key: string, signal: AbortSignal, body?: ob
 }
 
 async function executeCase(
+  languageId: LocalLanguageId,
   { code, key, outputLabel }: LocalExecution,
   signal: AbortSignal,
   test: PublicTest | null,
 ) {
   const { token } = await request('/submissions?base64_encoded=true&wait=false', key, signal, {
-    language_id: LOCAL_PYTHON_LANGUAGE_ID,
+    language_id: languageId,
     source_code: encode(code),
     stdin: encode(test?.stdin ?? ''),
   })
@@ -129,20 +160,72 @@ async function executeCase(
   throw new LocalJudge0Error('timeout')
 }
 
-export async function runLocalPython(execution: LocalExecution) {
-  const signal = AbortSignal.timeout(30_000)
+async function executeTests(languageId: LocalLanguageId, execution: LocalExecution, caseSignal: () => AbortSignal) {
   if (!execution.tests.length) {
-    return [await executeCase(execution, signal, null)]
+    return [await executeCase(languageId, execution, caseSignal(), null)]
   }
 
   const results = []
   for (const test of execution.tests) {
-    results.push(await executeCase(execution, signal, test))
+    results.push(await executeCase(languageId, execution, caseSignal(), test))
   }
   return results
 }
 
-/** LocalJudge0Error から翻訳キー（local_judge0.*）を返す。 */
-export function localJudge0ErrorKey(error: unknown): string {
-  return `local_judge0.${error instanceof LocalJudge0Error ? error.reason : 'response'}`
+export function runLocalPython(execution: LocalExecution) {
+  const signal = AbortSignal.timeout(30_000)
+  return executeTests(LOCAL_PYTHON_LANGUAGE_ID, execution, () => signal)
+}
+
+async function verifyLanguage(languageId: LocalLanguageId, key: string, signal: AbortSignal) {
+  const language = await request(`/languages/${languageId}`, key, signal)
+  if (language.id !== languageId || language.is_archived === true ||
+      typeof language.name !== 'string' || !runtimes[languageId].name.test(language.name)) {
+    throw new LocalJudge0Error('unsupported')
+  }
+}
+
+export async function runLocalCode(languageId: number, execution: LocalExecution, cancel?: AbortSignal) {
+  if (!isLocalLanguage(languageId)) throw new LocalJudge0Error('unsupported')
+  const runtime = runtimes[languageId]
+  await verifyLanguage(languageId, execution.key, deadline(runtime.checkTimeout, cancel))
+  return executeTests(languageId, execution, () => deadline(runtime.runTimeout, cancel))
+}
+
+function deadline(ms: number, cancel?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(ms)
+  return cancel ? AbortSignal.any([timeout, cancel]) : timeout
+}
+
+export function localRuntimeFailure(error: unknown): LocalRuntimeCheck {
+  if (error instanceof LocalJudge0Error) {
+    if (error.reason === 'key') return 'auth'
+    if (error.reason === 'unsupported' || error.reason === 'timeout') return error.reason
+  }
+  return 'disconnected'
+}
+
+export function localResultStatus(result: { status: { id: number } | null; passed: boolean; compile_output: string | null }) {
+  switch (result.status?.id) {
+    case 3: return result.passed ? 'ready' : 'mismatch'
+    case 5: return 'timeout'
+    case 6: return result.compile_output?.trim() === 'Compilation time limit exceeded.' ? 'timeout' : 'compile_error'
+    case 13:
+    case 14: return 'disconnected'
+    default: return 'runtime_error'
+  }
+}
+
+export async function checkLocalRuntime(languageId: number, key: string, cancel?: AbortSignal): Promise<LocalRuntimeCheck> {
+  if (!isLocalLanguage(languageId)) return 'unsupported'
+  const runtime = runtimes[languageId]
+  const signal = deadline(runtime.checkTimeout, cancel)
+  try {
+    await verifyLanguage(languageId, key, signal)
+    const result = await executeCase(languageId, { code: runtime.sample, tests: [], key, outputLabel: '' }, signal,
+      { id: 'probe', label: '', stdin: '', expectedStdout: '42' })
+    return localResultStatus(result)
+  } catch (error) {
+    return localRuntimeFailure(error)
+  }
 }

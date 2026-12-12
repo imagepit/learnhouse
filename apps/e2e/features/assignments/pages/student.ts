@@ -31,6 +31,29 @@ export class AssignmentPage {
     return this.page.locator('main')
   }
 
+  // IMAGEPIT: Local runtime controls in the assignment student view.
+  localConnect(): Locator {
+    return this.body().getByRole('button', { name: 'Connect to local Judge0' })
+  }
+
+  async connectLocal(key: string): Promise<void> {
+    this.page.once('dialog', dialog => dialog.accept(key))
+    await this.localConnect().click()
+  }
+
+  async editCode(code: string): Promise<void> {
+    await this.body().locator('.cm-content[contenteditable="true"]').fill(code)
+  }
+
+  async runCodeTests(): Promise<void> {
+    await this.body().getByRole('button', { name: 'Run Tests', exact: true }).click()
+  }
+
+  async expectLocalOutput(output: string): Promise<void> {
+    await expect(this.body().getByText('Local practice results', { exact: true })).toBeVisible()
+    await expect(this.body().getByText(output, { exact: true }).and(this.body().locator('pre'))).toBeVisible()
+  }
+
   /** Select a quiz option by its visible letter (e.g. "A"). */
   async answerQuiz(optionLetter: string): Promise<void> {
     await this.body().getByText(optionLetter, { exact: true }).first().click()

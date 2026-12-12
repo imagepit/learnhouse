@@ -8,18 +8,18 @@ permissions:
 # drives the UI with Playwright across every feature module under
 # apps/e2e/features/.
 #
-# Because it validates the *published image*, it is intentionally NOT a
-# per-PR gate (a PR's own code isn't in that image yet; chicken-and-egg).
-# It runs on demand and nightly, so it catches regressions in the shipped
-# self-host. To gate a PR on E2E, run it against an image built from the
-# branch (future enhancement).
+# The published-image suite runs on demand and nightly. The IMAGEPIT PR
+# check builds the proposed fork image and runs the local runtime specs.
 on:
   workflow_dispatch:
   schedule:
     - cron: '0 3 * * *' # nightly at 03:00 UTC
+  pull_request:
+    branches: [imagepit-main, imagepit/lh43-typescript]
 
 jobs:
   e2e:
+    if: github.event_name != 'pull_request'
     name: E2E (self-host acceptance)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -50,9 +50,12 @@ jobs:
         working-directory: apps/e2e
         env:
           E2E_CLI: node ${{ github.workspace }}/apps/cli/dist/bin/learnhouse.js
-          E2E_ADMIN_PASSWORD: E2eTestAdmin!234
           E2E_PORT: '8080'
-        run: bun run test
+        run: |
+          E2E_ADMIN_PASSWORD=$(openssl rand -hex 24)
+          export E2E_ADMIN_PASSWORD
+          echo "::add-mask::$E2E_ADMIN_PASSWORD"
+          bun run test --grep-invert @imagepit
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
@@ -68,4 +71,43 @@ jobs:
         with:
           name: playwright-test-results
           path: apps/e2e/test-results/
+          retention-days: 7
+
+  imagepit-local-runtime:
+    if: github.repository == 'imagepit/learnhouse' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Build the proposed fork image
+        run: docker build --build-arg LEARNHOUSE_PUBLIC=true -t learnhouse-local-runtime:verify .
+
+      - name: Verify the loopback client
+        working-directory: apps/web
+        run: |
+          bun install --frozen-lockfile
+          bun test tests/local-judge0.test.mjs tests/rich-markdown.test.mjs
+
+      - name: Install Playwright
+        working-directory: apps/e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
+      - name: Verify local practice in the fork image
+        run: bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify local-runtime.spec.ts lesson-exec-pair.spec.ts
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: local-runtime-screenshots
+          path: |
+            apps/e2e/test-results/**/before-connection.png
+            apps/e2e/test-results/**/after-practice.png
+            apps/e2e/test-results/**/lesson-*.png
           retention-days: 7

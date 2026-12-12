@@ -6,6 +6,12 @@
   },
   "modified": [
     {
+      "path": ".github/workflows/e2e.yaml",
+      "feature": "ローカルJudge0",
+      "category": "挙動の変更",
+      "reason": "imagepit-mainとTypeScript先行ブランチ向けのPRでフォークの検証イメージをビルドし、ローカル実行と教材実行例のBun・Playwrightテストを実行する"
+    },
+    {
       "path": ".gitignore",
       "feature": "上流差分の台帳",
       "category": "挙動の変更",
@@ -165,7 +171,7 @@
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
-      "reason": "アクティビティ画面で章リーダー表示へ接続"
+      "reason": "アクティビティ画面で章リーダー表示へ接続し、取り込み済みの受講レッスンで実行例を許可"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/AssignmentTaskGeneralEdit.tsx",
@@ -177,7 +183,7 @@
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskCodeObject.tsx",
       "feature": "課題・ローカルJudge0",
       "category": "挙動の変更",
-      "reason": "ローカルJudge0実行オプションと実行ボタンを追加（通信・エラー翻訳はlocalJudge0.tsへ分離済み）"
+      "reason": "講師が許可したPython・TypeScriptの公開テストにPC接続と練習ボタンを表示する"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskFormObject.tsx",
@@ -255,7 +261,7 @@
       "path": "apps/web/components/Objects/Activities/DynamicCanva/DynamicCanva.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
-      "reason": "LessonSectionReaderの組み込み"
+      "reason": "LessonSectionReaderの組み込みと受講レッスンの実行例表示許可の受け渡し"
     },
     {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/activityExtensions.ts",
@@ -267,7 +273,7 @@
       "path": "apps/web/components/Objects/Editor/Editor.tsx",
       "feature": "デザインシステム部品",
       "category": "挙動の変更",
-      "reason": "RichMarkdownBlock拡張をエディターへ登録"
+      "reason": "RichMarkdownBlock拡張をエディターへ登録し、ツールバーのプレビューで教材の実行例を無効化"
     },
     {
       "path": "apps/web/components/Objects/Editor/EditorPreview.tsx",
@@ -279,7 +285,7 @@
       "path": "apps/web/components/Objects/Editor/Extensions/CodePlayground/CodePlaygroundComponent.tsx",
       "feature": "ローカルJudge0",
       "category": "挙動の変更",
-      "reason": "ローカルJudge0実行ボタンと結果表示を追加（通信・エラー翻訳はlocalJudge0.tsへ分離済み）"
+      "reason": "単一ファイルのPython・TypeScriptにPC接続とローカルの実行結果を表示する"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageBlock.ts",
@@ -340,6 +346,18 @@
       "feature": "負荷計測",
       "category": "挙動の変更",
       "reason": "負荷試験のアクティビティ作成に取り込みヘッダーを追加"
+    },
+    {
+      "path": "apps/e2e/features/assignments/api.ts",
+      "feature": "ローカルJudge0",
+      "category": "差し込み口",
+      "reason": "受講者のローカル実行を検証するCODE課題と公開・非公開テストを作成する"
+    },
+    {
+      "path": "apps/e2e/features/assignments/pages/student.ts",
+      "feature": "ローカルJudge0",
+      "category": "差し込み口",
+      "reason": "受講者の接続操作、公開テストの実行と出力確認を追加する"
     }
   ],
   "added": [
@@ -432,6 +450,10 @@
       "feature": "確認クイズ"
     },
     {
+      "path": "apps/e2e/features/assignments/tests/lesson-exec-pair.spec.ts",
+      "feature": "教材の実行例"
+    },
+    {
       "path": "apps/outline-image-worker/",
       "feature": "Outline画像配信"
     },
@@ -468,6 +490,10 @@
       "feature": "デザインシステム部品"
     },
     {
+      "path": "apps/web/components/Objects/RichMarkdown/ExecutableExample.tsx",
+      "feature": "教材の実行例"
+    },
+    {
       "path": "apps/web/lib/imagepitI18n.ts",
       "feature": "翻訳"
     },
@@ -477,6 +503,10 @@
     },
     {
       "path": "apps/web/services/code/localJudge0.ts",
+      "feature": "ローカルJudge0"
+    },
+    {
+      "path": "apps/web/services/code/useLocalRuntime.ts",
       "feature": "ローカルJudge0"
     },
     {
@@ -516,8 +546,16 @@
       "feature": "配備・バックアップ"
     },
     {
+      "path": "deploy/outline_exec_pair.py",
+      "feature": "教材の実行例"
+    },
+    {
       "path": "docs/imagepit/",
       "feature": "説明"
+    },
+    {
+      "path": "docs/imagepit/lh44-verification/",
+      "feature": "教材の実行例の画面検証"
     },
     {
       "path": "docs/local-judge0.md",
@@ -529,6 +567,14 @@
     },
     {
       "path": "scripts/local-judge0/",
+      "feature": "ローカルJudge0"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/local-runtime.spec.ts",
+      "feature": "ローカルJudge0"
+    },
+    {
+      "path": "apps/e2e/run-local-runtime.sh",
       "feature": "ローカルJudge0"
     }
   ]

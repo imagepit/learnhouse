@@ -37,11 +37,10 @@ import { uploadSqliteDb } from '@services/blocks/CodePlayground/sqlite'
 import { getAPIUrl } from '@services/config/config'
 // IMAGEPIT: 受講者PCのローカルJudge0によるPython実行（CORE-241）
 import {
-  LOCAL_PYTHON_LANGUAGE_ID,
-  localJudge0ErrorKey,
-  requestLocalJudge0Key,
-  runLocalPython,
+  isLocalLanguage,
+  localResultStatus,
 } from '@services/code/localJudge0'
+import { useLocalRuntime } from '@services/code/useLocalRuntime'
 import { PLAYGROUND_LANGUAGES, getLanguageById } from './languages'
 import SubmissionHistory from './SubmissionHistory'
 import CodeDiff from './CodeDiff'
@@ -468,7 +467,6 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
   const [results, setResults] = useState<TestResult[] | null>(null)
   const [isRunning, setIsRunning] = useState(false)
   const [isLocalResult, setIsLocalResult] = useState(false)
-  const [localRunError, setLocalRunError] = useState<string | null>(null)
   const [extensions, setExtensions] = useState<any[]>([])
   const [showLangDropdown, setShowLangDropdown] = useState(false)
   const [activeTab, setActiveTab] = useState<RightTab>('description')
@@ -801,7 +799,6 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
     setIsRunning(true)
     setResults(null)
     setIsLocalResult(false)
-    setLocalRunError(null)
 
     const allTestCases = [...testCases, ...studentTestCases]
 
@@ -917,30 +914,26 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
     }
   }, [isRunning, accessToken, testCases, languageId, code, isEditable, isSqlLanguage, sqliteDbPath, activityUuid, blockId, timedMode, challengeExpired, t])
 
-  const canRunLocal = !isEditable && languageId === LOCAL_PYTHON_LANGUAGE_ID && !additionalFiles.length
+  const canRunLocal = !isEditable && isLocalLanguage(languageId) && !additionalFiles.length
+  const localRuntime = useLocalRuntime(canRunLocal ? languageId : null)
 
   async function runLocalCode() {
-    if (!canRunLocal || !accessToken || isRunning || (timedMode && challengeExpired)) return
+    if (localRuntime.status !== 'ready' || !accessToken || isRunning || (timedMode && challengeExpired)) return
 
     try {
-      setLocalRunError(null)
-      const key = requestLocalJudge0Key(t('local_judge0.key_prompt'))
-      if (!key) return
       setIsRunning(true)
       setResults(null)
       setIsLocalResult(true)
       setActiveTab('output')
-      const output = await runLocalPython({
+      const output = await localRuntime.run({
         code,
         tests: [...testCases, ...studentTestCases],
         outputLabel: t('editor.blocks.code_playground.tab_output'),
-        key,
       })
+      if (!output) return
       setResults(output)
       parsedErrorsRef.current = parseErrors(output[0]?.stderr ?? null, output[0]?.compile_output ?? null)
       cmViewRef.current?.dispatch({})
-    } catch (error) {
-      setLocalRunError(t(localJudge0ErrorKey(error)))
     } finally {
       setIsRunning(false)
     }
@@ -1618,7 +1611,9 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
                   {r.passed ? <CheckCircle weight="duotone" size={13} className="text-emerald-500" /> : <XCircle weight="duotone" size={13} className="text-red-500" />}
                   <span className="text-[12px] font-semibold text-neutral-700">{r.label}</span>
                   <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${r.passed ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'}`}>
-                    {r.status?.description || (r.passed ? t('editor.blocks.code_playground.accepted') : t('editor.blocks.code_playground.failed'))}
+                    {isLocalResult
+                      ? t(r.passed ? 'editor.blocks.code_playground.accepted' : `local_judge0.${localResultStatus(r)}`)
+                      : r.status?.description || (r.passed ? t('editor.blocks.code_playground.accepted') : t('editor.blocks.code_playground.failed'))}
                   </span>
                   <div className="ml-auto flex items-center gap-2">
                     {r.time && <span className="text-[10px] text-neutral-400 font-mono">{r.time}s</span>}
@@ -1870,11 +1865,13 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
                 <div className="h-0.5 w-full bg-white/[0.06] overflow-hidden">
                   <div
                     className={`h-full ${timerBarColor} transition-all ${isRunning ? 'duration-100' : 'duration-300'}`}
-                    style={{ width: isRunning ? `${timerProgress}%` : '100%' }}
+                    style={{ width: isRunning && !isLocalResult ? `${timerProgress}%` : '100%' }}
                   />
                 </div>
               )}
-              {localRunError && <p role="alert" className="px-4 pt-2 text-sm text-red-300">{localRunError}</p>}
+              {canRunLocal && localRuntime.status !== 'idle' && (
+                <p role="status" className="px-4 pt-2 text-xs text-neutral-300">{t(`local_judge0.${localRuntime.status}`)}</p>
+              )}
               {isLocalResult && !isRunning && results && (
                 <p className="px-4 pt-2 text-xs text-neutral-300">{t('local_judge0.practice')}</p>
               )}
@@ -1895,14 +1892,23 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
                   )}
                   {isEditable ? t('editor.blocks.code_playground.test_run') : t('editor.blocks.code_playground.run_code')}
                 </button>
-                {canRunLocal && (
+                {canRunLocal && localRuntime.status !== 'checking' && (
                   <button
                     type="button"
-                    onClick={runLocalCode}
-                    disabled={isRunning || !accessToken}
+                    onClick={localRuntime.status === 'ready' ? runLocalCode : () => localRuntime.connect(t('local_judge0.key_prompt'))}
+                    disabled={isRunning || !accessToken || (timedMode && challengeExpired)}
                     className="rounded-lg border border-white/20 px-3 py-2 text-[13px] font-semibold text-neutral-200 hover:bg-white/10 disabled:opacity-50"
                   >
-                    {t('local_judge0.run')}
+                    {t(localRuntime.status === 'ready' ? 'local_judge0.run' : 'local_judge0.connect')}
+                  </button>
+                )}
+                {canRunLocal && (localRuntime.status === 'checking' || localRuntime.status === 'ready') && (
+                  <button
+                    type="button"
+                    onClick={localRuntime.disconnect}
+                    className="text-xs text-neutral-300 hover:text-white"
+                  >
+                    {t('local_judge0.disconnect')}
                   </button>
                 )}
                 <span className="text-[10px] text-neutral-500 hidden sm:inline">
@@ -1910,7 +1916,7 @@ const CodePlaygroundComponent: React.FC = (props: any) => {
                 </span>
                 {isRunning && (
                   <span className="text-[11px] font-mono text-neutral-500">
-                    {(elapsedMs / 1000).toFixed(1)}s / {(timeLimitMs / 1000).toFixed(0)}s
+                    {(elapsedMs / 1000).toFixed(1)}s{!isLocalResult && ` / ${(timeLimitMs / 1000).toFixed(0)}s`}
                   </span>
                 )}
                 {allPassed && !isEditable && !isRunning && (

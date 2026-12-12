@@ -1,18 +1,42 @@
 {
+  "lesson_example": {
+    "label": "Executable example {{id}}",
+    "source": "Source code",
+    "stdin": "Standard input",
+    "recorded_runtime": "Recorded with {{version}}",
+    "offline": "Local runtime is disconnected. The code is read-only.",
+    "replay": "Replay recorded example",
+    "hide_recording": "Hide recorded output",
+    "reset": "Reset to original",
+    "recorded_output": "Recorded output from the original example",
+    "draft_differs": "Your code or standard input differs from the recording.",
+    "view_original": "View the original code and standard input",
+    "empty_stdin": "(no input)",
+    "local_output": "Your run on this computer",
+    "unrecorded": "No output was recorded for this example.",
+    "invalid": "The recorded example could not be verified."
+  },
   "local_judge0": {
     "run_tests": "Run Tests",
     "running": "Running…",
     "stdout": "Standard output",
     "empty_output": "(no output)",
     "use_local": "Run public tests on the learner’s computer",
-    "use_local_hint": "Uses the learner’s local Python environment for practice. Grading is separate.",
+    "use_local_hint": "Uses the learner’s local Python or TypeScript environment for practice. Grading is separate.",
     "run": "Run on this computer",
     "practice": "Local practice results",
     "key_prompt": "Enter the local run key printed by the Judge0 setup script.",
-    "key": "Check the local run key.",
-    "connection": "Could not reach Judge0 on this computer. Check that it is running and Chrome allows local connections.",
-    "response": "Local Judge0 could not return a result.",
-    "timeout": "Local Judge0 did not respond in time."
+    "connect": "Connect to local Judge0",
+    "disconnect": "Disconnect",
+    "checking": "Checking the local language runtime…",
+    "ready": "Local language runtime is ready.",
+    "auth": "Check the local run key.",
+    "unsupported": "This local Judge0 does not support the selected language.",
+    "disconnected": "Could not reach the local Judge0 runtime. Check that it is running and Chrome allows local connections.",
+    "timeout": "Local execution reached its time limit.",
+    "mismatch": "The output did not match the expected result.",
+    "compile_error": "Compilation failed.",
+    "runtime_error": "The program failed at runtime."
   },
   "assignments": {
     "quiz": {

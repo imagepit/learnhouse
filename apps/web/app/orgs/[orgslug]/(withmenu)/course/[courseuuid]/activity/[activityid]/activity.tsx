@@ -4,7 +4,7 @@ import { getUriWithOrg } from '@services/config/config'
 import { CheckCircle, Circle, ChevronLeft, ChevronRight, Edit2, Loader2, Maximize2, Minimize2, Lock } from 'lucide-react'
 import DripGate from '@components/Objects/Courses/DripGate'
 import { markActivityAsComplete, unmarkActivityAsComplete } from '@services/courses/activity'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import AuthenticatedClientElement from '@components/Security/AuthenticatedClientElement'
 import { getCourseThumbnailMediaDirectory, getUserAvatarMediaDirectory } from '@services/media/media'
 import './theater.css'
@@ -256,6 +256,7 @@ function ActivityClient(props: ActivityClientProps) {
   const { data: activity, isLoading: activityLoading } = useActivity(activityid)
   const session = useLHSession() as any;
   const pathname = usePathname()
+  const isEditorPreview = useSearchParams().get('preview') === 'editor'
   const access_token = session?.data?.tokens?.access_token;
   const [bgColor, setBgColor] = React.useState('bg-white nice-shadow')
   const [assignment, setAssignment] = React.useState(null) as any;
@@ -349,6 +350,9 @@ function ActivityClient(props: ActivityClientProps) {
         return (
           <Suspense fallback={<LoadingFallback />}>
             <Canva content={activity.content} activity={activity} courseUuid={course?.course_uuid} orgUuid={org?.org_uuid}
+              allowExecutableExamples={!isEditorPreview && activity.activity_sub_type === 'SUBTYPE_DYNAMIC_PAGE' &&
+                typeof activity.extra_metadata?.outline?.documentId === 'string' &&
+                !!activity.extra_metadata.outline.documentId}
               sectionReader={sectionReader} chapterLabel={chapterLabel ?? undefined} />
           </Suspense>
         );
@@ -397,7 +401,7 @@ function ActivityClient(props: ActivityClientProps) {
       default:
         return null;
     }
-  }, [sectionReader, chapterLabel, activity, course, assignment, orgslug]);
+  }, [sectionReader, chapterLabel, activity, course, assignment, orgslug, isEditorPreview]);
 
   // Past the last activity lies the course-end screen holding the certificate.
   const isLastActivity = currentIndex >= 0 && !nextActivity;
