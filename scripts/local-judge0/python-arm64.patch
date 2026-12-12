@@ -1,6 +1,12 @@
 --- a/app/jobs/isolate_job.rb
 +++ b/app/jobs/isolate_job.rb
-@@ -111,0 +112,9 @@
+@@ -18,0 +19,5 @@
++    unless [71, 74].include?(submission.language_id)
++      submission.update(status: Status.boxerr, finished_at: DateTime.now,
++                        message: "This local worker supports only Python (71) and TypeScript (74).")
++      return
++    end
+@@ -111,0 +117,9 @@
 +  def native_node_loader
 +    root = "/usr/local/core241-native/node"
 +    "#{root}/lib/ld-musl-aarch64.so.1 --library-path #{root}/lib"
@@ -10,28 +16,55 @@
 +    "#{native_node_loader} /usr/local/core241-native/node/bin/node --jitless --disable-wasm-trap-handler --v8-pool-size=1 --max-old-space-size=256"
 +  end
 +
-@@ -112,0 +122 @@
-+    shell = "/bin/bash"
-@@ -125 +135,8 @@
+@@ -113,3 +127 @@
+-    unless submission.is_project
+-      return :success unless submission.language.compile_cmd
+-    end
++    return :success unless submission.language_id == 74
+@@ -117,10 +129,5 @@
+-    compile_script = boxdir + "/" + "compile"
+-    if submission.is_project
+-      unless File.file?(compile_script)
+-        return :success # If compile script does not exist then this project does not need to be compiled.
+-      end
+-    else
+-      # gsub can be skipped if compile script is used, but is kept for additional security.
+-      compiler_options = submission.compiler_options.to_s.strip.encode("UTF-8", invalid: :replace).gsub(/[$&;<>|`]/, "")
 -      File.open(compile_script, "w") { |f| f.write("#{submission.language.compile_cmd % compiler_options}") }
-+      if submission.language_id == 74
-+        modules = "/usr/local/core241-native/node/node_modules"
-+        shell = "#{native_node_loader} /usr/local/core241-native/busybox sh"
-+        compile_command = "UV_THREADPOOL_SIZE=1 exec #{native_node} #{modules}/typescript/lib/tsc.js --strict --noEmitOnError --target ES2020 --module commonjs --skipLibCheck --typeRoots #{modules}/@types script.ts"
-+      else
-+        compile_command = submission.language.compile_cmd % compiler_options
-+      end
-+      File.open(compile_script, "w") { |f| f.write(compile_command) }
-@@ -150 +167 @@
+-    end
++    compile_script = boxdir + "/compile"
++    modules = "/usr/local/core241-native/node/node_modules"
++    shell = "#{native_node_loader} /usr/local/core241-native/busybox sh"
++    compile_command = "UV_THREADPOOL_SIZE=1 exec #{native_node} #{modules}/typescript/lib/tsc.js --strict --noEmitOnError --target ES2020 --module commonjs --skipLibCheck --typeRoots #{modules}/@types script.ts"
++    File.open(compile_script, "w") { |f| f.write(compile_command) }
+@@ -137 +144 @@
+-    -t #{Config::MAX_CPU_TIME_LIMIT} \
++    -t 5 \
+@@ -139 +146 @@
+-    -w #{Config::MAX_WALL_TIME_LIMIT} \
++    -w 8 \
+@@ -141 +148 @@
+-    -p#{Config::MAX_MAX_PROCESSES_AND_OR_THREADS} \
++    -p16 \
+@@ -143 +150 @@
+-    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{Config::MAX_MEMORY_LIMIT} \
++    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}1024000 \
+@@ -150 +157 @@
 -    -- /bin/bash compile > #{compile_output_file} \
 +    -- #{shell} compile > #{compile_output_file} \
-@@ -195,0 +213,5 @@
+@@ -168,3 +175 @@
+-    files_to_remove = [compile_output_file]
+-    files_to_remove << compile_script unless submission.is_project
+-    files_to_remove.each do |f|
++    [compile_output_file, compile_script].each do |f|
+@@ -195,0 +201,6 @@
 +    shell = "/bin/bash"
 +    cpu_time_limit = submission.cpu_time_limit
++    cpu_extra_time = submission.cpu_extra_time
 +    wall_time_limit = submission.wall_time_limit
 +    processes = submission.max_processes_and_or_threads
 +    memory_limit = submission.memory_limit
-@@ -200 +222,17 @@
+@@ -200 +211,23 @@
 -      File.open(run_script, "w") { |f| f.write("#{submission.language.run_cmd} #{command_line_arguments}")}
 +      run_command = "#{submission.language.run_cmd} #{command_line_arguments}"
 +      case submission.language_id
@@ -46,22 +79,29 @@
 +        processes = 1
 +        memory_limit = [memory_limit, 64000].min
 +      when 74
++        # Isolate treats a zero CPU limit (including sub-millisecond values) as unlimited.
++        cpu_time_limit = [[cpu_time_limit, 0.001].max, 2].min
++        cpu_extra_time = 0
++        wall_time_limit = [wall_time_limit, 4].min
++        processes = [processes, 16].min
++        memory_limit = [memory_limit, 1024000].min
 +        shell = "#{native_node_loader} /usr/local/core241-native/busybox sh"
 +        run_command = "UV_THREADPOOL_SIZE=1 exec #{native_node} script.js"
 +      end
 +      File.open(run_script, "w") { |f| f.write(run_command) }
-@@ -209 +247 @@
+@@ -209,3 +242,3 @@
 -    -t #{submission.cpu_time_limit} \
-+    -t #{cpu_time_limit} \
-@@ -211 +249 @@
+-    -x #{submission.cpu_extra_time} \
 -    -w #{submission.wall_time_limit} \
++    -t #{cpu_time_limit} \
++    -x #{cpu_extra_time} \
 +    -w #{wall_time_limit} \
-@@ -213 +251 @@
+@@ -213 +246 @@
 -    -p#{submission.max_processes_and_or_threads} \
 +    -p#{processes} \
-@@ -215 +253 @@
+@@ -215 +248 @@
 -    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{submission.memory_limit} \
 +    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{memory_limit} \
-@@ -222 +260 @@
+@@ -222 +255 @@
 -    -- /bin/bash run \
 +    -- #{shell} run \

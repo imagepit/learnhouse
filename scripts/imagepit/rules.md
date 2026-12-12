@@ -38,3 +38,5 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-028 | ローカル実行は単一ファイルのPythonとTypeScriptに限定する。課題では講師が許可した公開テストだけを使い、練習結果を正式な成績に使わない。 | docs/imagepit/spec.md § 受講者PCのJudge0 | `apps/e2e/features/assignments/tests/local-runtime.spec.ts::許可された単一ファイルだけでPC実行でき、練習では成績が変わらない` |
 | LH-029 | 独自の翻訳オーバーレイを上流辞書へマージして、解説と画像URLの独自キーを保つ。 | PR #29 | `apps/web/tests/imagepit-i18n.test.mjs::IMAGEPIT locale overlays contain expected custom keys and merge cleanly` |
 | LH-030 | サーバー側の認証プロキシとトークン交換はLEARNHOUSE_INTERNAL_API_URLを公開API URLより優先する。 | docs/imagepit/spec.md § 主要環境変数 |  |
+| LH-034 | ローカルJudge0ワーカーは言語ID 74だけに拡大したコンパイル枠を使い、API指定時も実行をCPU 2秒・実時間4秒以下に制限する。言語ID 71は従来の枠を使い、ほかの言語はコンパイル前に拒否する。 | docs/imagepit/spec.md § 受講者PCのJudge0 | `apps/e2e/features/assignments/tests/local-runtime.spec.ts::実機のAPIから上限を指定しても言語ごとの実行制限が適用される` |
+| LH-035 | ローカルJudge0を切断すると保存キーを消去し、同じタブの全ブロックの処理を中断する。実行にはブロックでの再接続を求める。 | docs/imagepit/spec.md § 受講者PCのJudge0 | `apps/e2e/features/assignments/tests/local-runtime.spec.ts::片方を切断すると同じタブの両方の接続と進行中の実行が解除される` |
