@@ -2,11 +2,15 @@ import csv
 import os
 from io import BytesIO, StringIO
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 from fastapi import FastAPI, HTTPException, Request
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from httpx import ASGITransport, AsyncClient
 from pypdf import PdfReader
 import pytest
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.core.events.database import get_db_session
@@ -21,7 +25,40 @@ from src.db.users import PublicUser
 from src.routers.courses.imagepit_gradebook import router
 from src.security.auth import get_current_user
 from src.security.features_utils.dependencies import require_courses_feature
-from src.services.courses.course_report import CourseReportCohort, list_course_report_cohorts, prepare_course_report
+from src.services.courses import course_report
+from src.services.courses.course_gradebook import CourseGradebook, GradebookLearner
+from src.services.courses.course_report import (
+    CourseReport,
+    CourseReportCohort,
+    list_course_report_cohorts,
+    prepare_course_report,
+    render_course_report,
+    render_course_report_csv,
+)
+
+
+@pytest.fixture
+def report_font(tmp_path, monkeypatch):
+    if Path(os.getenv("LEARNHOUSE_REPORT_FONT", "/usr/share/fonts/noto/NotoSansCJK-Regular.ttc")).is_file():
+        return
+    # Without the deployment font, exercise PDF text extraction with a minimal Unicode font.
+    report_characters = "コース成績レポート企業開催回対象名件（）受講進捗教材なしの課題章クイズ・提出状況未設定第社…　"
+    codepoints = set(range(32, 127)) | set(map(ord, report_characters))
+    cmap = {codepoint: f"uni{codepoint:04X}" for codepoint in sorted(codepoints)}
+    glyph_names = [".notdef", *cmap.values()]
+
+    font = FontBuilder(1000)
+    font.setupGlyphOrder(glyph_names)
+    font.setupCharacterMap(cmap)
+    font.setupGlyf({name: TTGlyphPen(None).glyph() for name in glyph_names})
+    font.setupHorizontalMetrics({name: (600, 0) for name in glyph_names})
+    font.setupHorizontalHeader(ascent=800, descent=-200)
+    font.setupNameTable({"familyName": "Report Test", "styleName": "Regular", "psName": "ReportTest-Regular"})
+    font.setupOS2()
+    font.setupPost()
+    font_path = tmp_path / "report-test.ttf"
+    font.save(font_path)
+    monkeypatch.setenv("LEARNHOUSE_REPORT_FONT", str(font_path))
 
 
 @pytest.fixture
@@ -83,14 +120,8 @@ async def test_report_rejects_overlapping_enrolled_learners(db, course, report_c
         assert exc.value.status_code == 409
 
 
-@pytest.mark.parametrize("extension", ["csv", "pdf"])
-async def test_course_report_downloads_keep_same_course_companies_separate(
-    engine, course, report_cohorts, regular_user, admin_user, extension,
-):
-    if extension == "pdf" and not Path(os.getenv(
-        "LEARNHOUSE_REPORT_FONT", "/usr/share/fonts/noto/NotoSansCJK-Regular.ttc",
-    )).is_file():
-        pytest.skip("Noto CJK is required for the PDF integration test")
+@pytest.fixture
+async def report_client(engine, course, report_cohorts, regular_user, admin_user):
     app = FastAPI()
     app.include_router(router, prefix="/courses")
     operator = PublicUser.model_validate(admin_user)
@@ -108,31 +139,55 @@ async def test_course_report_downloads_keep_same_course_companies_separate(
     app.dependency_overrides[require_courses_feature] = lambda: None
     path = f"/courses/{course.course_uuid}/gradebook"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://example.test") as client:
-        unfiltered = await client.get(path)
-        assert {row["username"] for row in unfiltered.json()["learners"]} == {learner.username, operator.username}
+        yield client, path
 
-        a = {"group_id": 11, "company": "A社", "session": "第1回"}
-        b = {"group_id": 12, "company": "B社", "session": "第1回"}
-        for selection, expected, other, done, grade in (
-            (a, learner.username, operator.username, "1", "80/100"),
-            (b, operator.username, learner.username, "0", "0/100"),
-        ):
-            url = f"{path}/report.{extension}"
-            denied = await client.post(url, json=selection, headers={"x-fixture-role": "learner"})
-            assert denied.status_code == 403
-            response = await client.post(url, json=selection)
-            assert response.status_code == 200, response.text
-            assert response.headers["cache-control"] == "private, no-store"
-            if extension == "csv":
-                rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
-                assert rows[1:] == [[selection["company"], "第1回", expected, done, "1", grade]]
-            else:
-                pdf = PdfReader(BytesIO(response.content))
-                content = "\n".join(page.extract_text() for page in pdf.pages).replace("\x00", "")
-                for value in (expected, selection["company"], grade, f"{done}/1"):
-                    assert value in content
-                assert other not in content
-            assert (await client.post(url, json={**selection, "company": "C社"})).status_code == 404
+
+async def test_course_report_cohorts_endpoint_requires_grading_permission(report_client):
+    client, path = report_client
+    url = f"{path}/report-cohorts"
+    denied = await client.get(url, headers={"x-fixture-role": "learner"})
+    assert denied.status_code == 403
+
+    response = await client.get(url)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json() == [
+        {"group_id": 11, "company": "A社", "session": "第1回"},
+        {"group_id": 12, "company": "B社", "session": "第1回"},
+    ]
+
+
+@pytest.mark.parametrize("extension", ["csv", "pdf"])
+async def test_course_report_downloads_keep_same_course_companies_separate(
+    report_client, report_font, chapter, assignment, regular_user, admin_user, extension,
+):
+    client, path = report_client
+    unfiltered = await client.get(path)
+    assert {row["username"] for row in unfiltered.json()["learners"]} == {regular_user.username, admin_user.username}
+
+    a = {"group_id": 11, "company": "A社", "session": "第1回"}
+    b = {"group_id": 12, "company": "B社", "session": "第1回"}
+    for selection, expected, other, done, grade in (
+        (a, regular_user.username, admin_user.username, "1", "80/100"),
+        (b, admin_user.username, regular_user.username, "0", "0/100"),
+    ):
+        url = f"{path}/report.{extension}"
+        denied = await client.post(url, json=selection, headers={"x-fixture-role": "learner"})
+        assert denied.status_code == 403
+        response = await client.post(url, json=selection)
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "private, no-store"
+        if extension == "csv":
+            rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+            assert rows[1:] == [[selection["company"], "第1回", expected, done, "1", grade]]
+        else:
+            assert response.headers["content-type"] == "application/pdf"
+            pdf = PdfReader(BytesIO(response.content))
+            content = "\n".join(page.extract_text() for page in pdf.pages)
+            for value in (expected, selection["company"], chapter.name, assignment.title, grade, f"{done}/1"):
+                assert value in content
+            assert other not in content
+        assert (await client.post(url, json={**selection, "company": "C社"})).status_code == 404
 
 
 async def test_report_rejects_duplicate_unlinked_and_empty_cohorts(db, course, report_cohorts):
@@ -155,3 +210,70 @@ async def test_report_rejects_duplicate_unlinked_and_empty_cohorts(db, course, r
         with pytest.raises(HTTPException) as exc:
             await prepare_course_report(course, selection, db)
         assert exc.value.status_code == status
+
+
+async def test_report_rejects_cohort_when_gradebook_no_longer_has_learners(
+    db, course, report_cohorts, regular_user, monkeypatch,
+):
+    read_gradebook = AsyncMock(return_value=CourseGradebook(chapters=[], assignments=[], learners=[]))
+    monkeypatch.setattr(course_report, "read_course_gradebook", read_gradebook)
+    selection = CourseReportCohort(group_id=11, company="A社", session="第1回")
+
+    with pytest.raises(HTTPException) as error:
+        await prepare_course_report(course, selection, db)
+
+    assert error.value.status_code == 409
+    assert error.value.detail == "No enrolled learners in report cohort"
+    read_gradebook.assert_awaited_once_with(course, db, user_ids={regular_user.id})
+
+
+@pytest.mark.parametrize(("status", "ungraded", "label"), [
+    (AssignmentUserSubmissionStatus.SUBMITTED, True, "提出済み・採点対象外"),
+    (AssignmentUserSubmissionStatus.LATE, True, "提出済み・採点対象外"),
+    (AssignmentUserSubmissionStatus.SUBMITTED, False, "採点待ち"),
+    (AssignmentUserSubmissionStatus.PENDING, False, "作業中"),
+    (None, False, "未提出"),
+])
+async def test_report_csv_labels_assignments_without_a_grade(
+    db, course, report_cohorts, assignment, regular_user, status, ungraded, label,
+):
+    submission = (await db.exec(select(AssignmentUserSubmission).where(
+        AssignmentUserSubmission.assignment_id == assignment.id,
+        AssignmentUserSubmission.user_id == regular_user.id,
+    ))).one()
+    if status is None:
+        await db.delete(submission)
+    else:
+        submission.submission_status = status
+    assignment.ungraded = ungraded
+    await db.commit()
+    selection = CourseReportCohort(group_id=11, company="A社", session="第1回")
+
+    report = await prepare_course_report(course, selection, db)
+    rows = list(csv.reader(StringIO(render_course_report_csv(report).decode("utf-8-sig"))))
+
+    assert rows[0][-1] == assignment.title
+    assert rows[1:] == [["A社", "第1回", regular_user.username, "1", "1", label]]
+
+
+def test_pdf_report_paginates_learners_without_assignments_or_activities(report_font):
+    learners = [
+        GradebookLearner(user_id=index, username=f"  Learner\n {index:02d}  ", results=[])
+        for index in range(1, 21)
+    ]
+    report = CourseReport(
+        course_name="A" * 260,
+        cohort=CourseReportCohort(group_id=11, company="A社", session="第1回"),
+        gradebook=CourseGradebook(chapters=[], assignments=[], learners=learners),
+        completed={},
+        total_activities=0,
+    )
+
+    pages = PdfReader(BytesIO(render_course_report(report))).pages
+    assert len(pages) > 1
+    assert "Learner 01" in pages[0].extract_text()
+    assert "Learner 20" in pages[-1].extract_text()
+    content = "\n".join(page.extract_text() for page in pages)
+    assert "A" * 249 + "…" in "".join(content.split())
+    assert content.count("対象教材なし") == len(learners)
+    assert content.count("成績対象の課題なし") == len(learners)
