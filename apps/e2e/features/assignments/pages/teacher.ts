@@ -2,8 +2,8 @@
  * Page object for the teacher's assignment dashboard: the submissions subpage
  * and the "Evaluate" grading modal. Selectors verified live against the UI:
  *   - Submissions subpage: /dash/assignments/{bareUuid}?subpage=submissions
- *   - Stats: "Total/Late/Submitted/Graded" with counts.
- *   - Status filter buttons: "All N", "Late N", "Submitted N", "Graded N".
+ *   - Stats cards: "Total/To grade/Late/Graded".
+ *   - Status tabs: "All N", "Late N", "Submitted N", "Graded N".
  *   - Search: placeholder "Search by name or email...".
  *   - Each row has an "Evaluate" control opening the grading modal.
  *   - Modal: per-task "Full"/"Half"/"Zero" + a "Grade" apply control, a
@@ -28,7 +28,11 @@ export class TeacherSubmissionsPage {
 
   /** Read a stat count by its label (Total/Late/Submitted/Graded). */
   async statCount(label: 'Total' | 'Late' | 'Submitted' | 'Graded'): Promise<number> {
-    // Each stat is a label paragraph followed by a count paragraph.
+    if (label === 'Submitted') {
+      const tab = this.page.getByRole('tab', { name: /^Submitted\s+\d+$/ })
+      const text = await tab.textContent()
+      return Number(text?.match(/\d+\s*$/)?.[0] ?? 0)
+    }
     const value = this.page
       .locator('p', { hasText: new RegExp(`^${label}$`) })
       .first()
@@ -39,7 +43,7 @@ export class TeacherSubmissionsPage {
 
   /** Click a status filter button (e.g. "Submitted"). */
   async filter(status: 'All' | 'Late' | 'Submitted' | 'Graded'): Promise<void> {
-    await this.page.getByRole('button', { name: new RegExp(`^${status}\\s*\\d*$`) }).first().click()
+    await this.page.getByRole('tab', { name: new RegExp(`^${status}\\s*\\d*$`) }).click()
     await this.page.waitForTimeout(600)
   }
 
@@ -188,7 +192,7 @@ export class GradingModal {
   }
 
   async setOverallFeedback(text: string): Promise<void> {
-    await this.dialog.getByRole('textbox', { name: /Write a comment/ }).fill(text)
+    await this.dialog.getByRole('textbox', { name: /Overall feedback/ }).fill(text)
   }
 
   async setFinalGrade(): Promise<void> {

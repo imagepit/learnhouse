@@ -36,6 +36,12 @@
       "reason": "講師の課題一覧と提出一覧で実際に表示されるボタンを操作する"
     },
     {
+      "path": "apps/e2e/features/assignments/tests/08-submissions-dashboard.spec.ts",
+      "feature": "課題の回帰検証",
+      "category": "挙動の変更",
+      "reason": "メールアドレスで検索し、受講者名で表示される提出行を確認する"
+    },
+    {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/Modals/EvaluateAssignment.tsx",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",

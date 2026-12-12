@@ -37,7 +37,7 @@ test('submissions dashboard shows stats, filters, and search', async ({ page }) 
   const subs = new TeacherSubmissionsPage(page)
   await subs.open(s.bareAssignmentUuid)
   const email = s.student.email
-  const studentRow = page.getByText(email, { exact: false })
+  const studentRow = page.getByText(`@${s.student.username}`, { exact: true })
 
   // Stats reflect one submitted, none graded yet (poll, since the stat cards render
   // asynchronously after the submissions load).
