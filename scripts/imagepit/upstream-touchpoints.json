@@ -6,6 +6,12 @@
   },
   "modified": [
     {
+      "path": ".gitignore",
+      "feature": "上流差分の台帳",
+      "category": "挙動の変更",
+      "reason": "Claude Code Stopフックのsettings.jsonだけを追跡し、他の.claude内ファイルは無視する"
+    },
+    {
       "path": "Dockerfile",
       "feature": "成績表・PDF出力",
       "category": "挙動の変更",
@@ -337,6 +343,10 @@
     }
   ],
   "added": [
+    {
+      "path": ".claude/settings.json",
+      "feature": "上流差分の台帳"
+    },
     {
       "path": ".github/workflows/imagepit-deploy.yml",
       "feature": "CI・配備"
