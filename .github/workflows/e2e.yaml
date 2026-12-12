@@ -93,14 +93,32 @@ jobs:
           bun install --frozen-lockfile
           bun test tests/local-judge0.test.mjs tests/rich-markdown.test.mjs
 
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14.7"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.7"
+
+      - name: Verify assignment grading with mocked Judge0 responses
+        working-directory: apps/api
+        env:
+          TESTING: 'true'
+        run: >-
+          uv run --frozen pytest -q src/tests/services/test_code_blanks.py
+          src/tests/services/test_code_grading_edge.py src/tests/services/test_audit_answers.py
+
       - name: Install Playwright
         working-directory: apps/e2e
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
 
-      - name: Verify local practice in the fork image
-        run: bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify local-runtime.spec.ts lesson-exec-pair.spec.ts
+      - name: Verify practice and versioned assignments in the fork image
+        run: bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify local-runtime.spec.ts lesson-exec-pair.spec.ts code-blanks.spec.ts
 
       - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
@@ -110,4 +128,5 @@ jobs:
             apps/e2e/test-results/**/before-connection.png
             apps/e2e/test-results/**/after-practice.png
             apps/e2e/test-results/**/lesson-*.png
+            apps/e2e/test-results/**/code-blanks-*.png
           retention-days: 7

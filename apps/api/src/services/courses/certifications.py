@@ -707,7 +707,7 @@ async def are_course_assignments_passed(
     )
     from src.services.courses.activities.assignments import (
         _HANDED_IN_STATUSES,
-        compute_assignment_grade,
+        saved_assignment_grade,
     )
 
     # Assignments that belong to activities actually in this course. Use an
@@ -762,19 +762,16 @@ async def are_course_assignments_passed(
         # An assignment with no gradable points (no tasks / all-zero max) can't
         # be passed or failed. Treat it as vacuously passed so it doesn't
         # permanently block the certificate.
-        if max_by_assignment.get(assignment.id, 0) <= 0:
-            continue
         sub = sub_by_assignment.get(assignment.id)
+        live_max = max_by_assignment.get(assignment.id, 0)
+        maximum = sub.grade_snapshot["grade"]["max_grade"] if sub is not None and sub.grade_snapshot else live_max
+        if maximum <= 0:
+            continue
         if sub is None:
             return False
         if sub.submission_status != AssignmentUserSubmissionStatus.GRADED:
             return False
-        computed = compute_assignment_grade(
-            int(sub.grade or 0),
-            max_by_assignment.get(assignment.id, 0),
-            assignment.grading_type,
-            pass_threshold_percentage=assignment.pass_threshold_percentage,
-        )
+        computed = saved_assignment_grade(sub, assignment, live_max)
         if not computed["passed"]:
             return False
 

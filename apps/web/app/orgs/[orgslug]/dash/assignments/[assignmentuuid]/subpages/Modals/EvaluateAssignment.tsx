@@ -232,7 +232,8 @@ function EvaluateAssignment({
 
     // Banner numbers derived from the live per-task rows in the same response
     // (see buildLiveGrade) so the header can't contradict the chips below it.
-    const liveGrade = gradePreview ? buildLiveGrade(gradePreview) : null;
+    const gradePending = gradePreview?.finalized === false;
+    const liveGrade = gradePreview && !gradePending ? buildLiveGrade(gradePreview) : null;
 
     // Build a uuid → per-task breakdown map from the backend's `tasks` array
     // so we can render "85%" badges next to each task header. Memoizing with
@@ -412,6 +413,8 @@ function EvaluateAssignment({
                                         </Chip>
                                     </div>
                                 </>
+                            ) : gradePending ? (
+                                <p role='status' className='mt-1.5 text-sm text-amber-800'>{t('code_blanks.waiting_for_grade')}</p>
                             ) : (
                                 <div className='mt-1.5 h-12 w-32 rounded-xl bg-neutral-100 animate-pulse' />
                             )}

@@ -65,6 +65,7 @@ from src.security.rbac import (
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.access import verify_activity_reader_access
 from src.services.courses.activities.activities import outline_quiz_binding
+from src.services.courses.activities import code_blanks
 from src.services.courses.activities.uploads.sub_file import upload_submission_file
 from src.services.courses.activities.uploads.tasks_ref_files import (
     upload_reference_file,
@@ -250,6 +251,8 @@ def _strip_answer_key(contents, keep_answer_keys: bool = False):
     """
     if not isinstance(contents, dict):
         return contents
+    if code_blanks.is_code_blanks(contents):
+        return code_blanks.public_definition(contents)
     c = copy.deepcopy(contents)
 
     # Stamp the resolved quiz response mode onto this COPY before anything is
@@ -773,21 +776,37 @@ async def _grade_code_task_async(task, task_submission):
     Judge0 outage never zeroes a student out on correct work.
     """
     # Deferred import to avoid a circular dependency at module load time
-    from src.routers.code_execution import _get_judge0_config, _submit_single
+    from src.routers.code_execution import (
+        _get_judge0_config, _submit_queued, _submit_single, _verify_typescript_language,
+    )
 
     if task_submission is None:
         return 0
 
     contents = task.contents or {}
     submission_data = task_submission.task_submission or {}
-    source_code = submission_data.get("source_code", "") or ""
+    is_blanks = code_blanks.is_code_blanks(contents)
+    if is_blanks:
+        try:
+            verified = code_blanks.validate_submission(
+                contents, submission_data, task.max_grade_value, final=True
+            )
+        except HTTPException:
+            return None
+        answers = {answer["id"]: answer["value"] for answer in verified["answers"]}
+        for blank in contents["blanks"]:
+            value = answers[blank["id"]]
+            if not value.strip() or (blank["mode"] == "exact" and value != blank["answer"]):
+                return 0
+        source_code = code_blanks.restore_source(contents["template"], verified["answers"])
+        language_id = contents["language_id"]
+    else:
+        source_code = submission_data.get("source_code", "") or ""
+        language_id = submission_data.get("language_id") or contents.get("language_id")
     if not source_code.strip():
         # Student hasn't written any code yet → zero, consistent with other types
         return 0
 
-    # Prefer the language_id the student actually submitted with; falls back
-    # to the task's configured language if missing.
-    language_id = submission_data.get("language_id") or contents.get("language_id")
     if language_id is None:
         return 0
 
@@ -801,6 +820,8 @@ async def _grade_code_task_async(task, task_submission):
 
     try:
         judge0_cfg = _get_judge0_config()
+        if is_blanks:
+            await _verify_typescript_language(judge0_cfg, language_id)
     except HTTPException:
         # Judge0 not configured, so we can't verify; leave the stored grade alone
         logger.warning(
@@ -808,12 +829,16 @@ async def _grade_code_task_async(task, task_submission):
             getattr(task, "assignment_task_uuid", "?"),
         )
         return None
+    except Exception as exc:
+        logger.warning("Could not verify TypeScript on Judge0 (%s)", type(exc).__name__)
+        return None
 
     # Judge0 status ids that mean "this test never actually produced a verdict"
     # (infrastructure failure or not-yet-finished), as opposed to a genuine
     # wrong-answer/compile/runtime failure that is the student's fault:
     #   1 = In Queue, 2 = Processing, 13 = Internal Error, 14 = Exec Format Error
     JUDGE0_UNEXECUTED_STATUS_IDS = {1, 2, 13, 14}
+    submit = _submit_queued if is_blanks else _submit_single
 
     async def run_one(tc):
         stdin = tc.get("stdin") or ""
@@ -821,19 +846,21 @@ async def _grade_code_task_async(task, task_submission):
         # frontend contents schema. Tolerate both spellings.
         expected = tc.get("expectedStdout") or tc.get("expected_stdout") or ""
         try:
-            r = await _submit_single(
+            r = await submit(
                 judge0_cfg, int(language_id), source_code, stdin
             )
-        except Exception:
-            logger.exception(
-                "Judge0 call failed during CODE grading for task %s",
+        except Exception as exc:
+            logger.warning(
+                "Judge0 call failed during CODE grading for task %s (%s)",
                 getattr(task, "assignment_task_uuid", "?"),
+                type(exc).__name__,
             )
             # Could-not-execute, signalled as None (distinct from a real fail)
             return (tc, None)
-        status = r.get("status") or {}
-        status_id = status.get("id")
-        if status_id in JUDGE0_UNEXECUTED_STATUS_IDS:
+        status = r.get("status") if isinstance(r, dict) else None
+        status_id = status.get("id") if isinstance(status, dict) else None
+        if (type(status_id) is not int or status_id in JUDGE0_UNEXECUTED_STATUS_IDS
+                or (is_blanks and not 3 <= status_id <= 12)):
             logger.warning(
                 "Judge0 returned non-terminal/internal status %s during CODE "
                 "grading for task %s; treating as unexecuted",
@@ -984,7 +1011,7 @@ def _build_tasks_breakdown(
         sorted(assignment_tasks, key=lambda t: t.id or 0)
     ):
         ts = task_submissions_by_task_id.get(task.id)
-        task_max = int(task.max_grade_value or 0)
+        task_max = _submitted_task_max(task, ts)
         task_raw = int(ts.grade or 0) if ts else 0
         task_percentage = (
             round((task_raw / task_max) * 100.0, 2) if task_max > 0 else 0.0
@@ -1009,6 +1036,23 @@ def _build_tasks_breakdown(
             }
         )
     return rows
+
+
+def _submitted_task_max(task, submission):
+    payload = getattr(submission, "task_submission", None)
+    if code_blanks.is_code_blanks(payload):
+        return (payload.get("snapshot") or {}).get("max_grade", int(task.max_grade_value or 0))
+    return int(task.max_grade_value or 0)
+
+
+def saved_assignment_grade(submission, assignment, live_max, *, overall_feedback=None):
+    if submission.grade_snapshot:
+        return {**submission.grade_snapshot["grade"], "overall_feedback": submission.overall_feedback}
+    return compute_assignment_grade(
+        int(submission.grade or 0), live_max, assignment.grading_type,
+        overall_feedback=overall_feedback,
+        pass_threshold_percentage=assignment.pass_threshold_percentage,
+    )
 
 
 def compute_assignment_grade(
@@ -1640,6 +1684,13 @@ async def create_assignment_task(
     # Create Assignment Task
     _validate_assignment_markdown(assignment_task_object.description, assignment_task_object.description_format)
     _validate_question_markdown(assignment_task_object.contents)
+    if code_blanks.is_code_blanks(assignment_task_object.contents):
+        if assignment_task_object.assignment_type != AssignmentTaskTypeEnum.CODE:
+            raise HTTPException(422, "Code blanks require a CODE task.")
+        await _lock_assignment(assignment.id, db_session)
+        assignment_task_object.contents = code_blanks.validate_definition(
+            assignment_task_object.contents, assignment_task_object.max_grade_value
+        )
     assignment_task = AssignmentTask(**assignment_task_object.model_dump())
 
     assignment_task.assignment_task_uuid = str(f"assignmenttask_{uuid4()}")
@@ -1995,6 +2046,26 @@ async def update_assignment_task(
     # RBAC check
     await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.UPDATE)
 
+    if (code_blanks.is_code_blanks(assignment_task.contents)
+            or code_blanks.is_code_blanks(assignment_task_object.contents)):
+        await _lock_assignment(assignment.id, db_session)
+        await db_session.refresh(assignment_task)
+        new_contents = (
+            assignment_task.contents if assignment_task_object.contents is None
+            else assignment_task_object.contents
+        )
+        if code_blanks.is_code_blanks(new_contents):
+            new_type = assignment_task_object.assignment_type or assignment_task.assignment_type
+            if new_type != AssignmentTaskTypeEnum.CODE:
+                raise HTTPException(422, "Code blanks require a CODE task.")
+            new_max = (
+                assignment_task.max_grade_value if assignment_task_object.max_grade_value is None
+                else assignment_task_object.max_grade_value
+            )
+            assignment_task_object.contents = code_blanks.validate_definition(
+                new_contents, new_max, assignment_task.contents
+            )
+
     # A change to how a task is scored (its type, its answer key/definition, or
     # its max points) invalidates the grades already stored for it. The delete
     # path re-grades for exactly this reason; an in-place edit is the same
@@ -2135,6 +2206,8 @@ async def delete_assignment_task(
     await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
 
     # Delete Assignment Task
+    if code_blanks.is_code_blanks(assignment_task.contents):
+        await _lock_assignment(assignment.id, db_session)
     activity_id = assignment_task.activity_id
     await db_session.delete(assignment_task)
     await db_session.commit()
@@ -2222,7 +2295,7 @@ async def _regrade_graded_submissions(
         if submission.user_id is None:
             continue
         try:
-            await _apply_grade_and_finalize(
+            result = await _apply_grade_and_finalize(
                 assignment=assignment,
                 course=course,
                 user_id=submission.user_id,
@@ -2239,9 +2312,10 @@ async def _regrade_graded_submissions(
                 assignment.assignment_uuid,
             )
             continue
-        await _reconcile_certificate_after_grade_change(
-            request, submission.user_id, course, db_session
-        )
+        if result.get("finalized", True):
+            await _reconcile_certificate_after_grade_change(
+                request, submission.user_id, course, db_session
+            )
 
 
 ## > Assignments Tasks Submissions CRUD
@@ -2297,6 +2371,13 @@ _ASSIGNMENT_TASK_SUBMISSION_MUTABLE_FIELDS = {
     "task_submission_grade_feedback",
     "manually_graded",
 }
+
+
+async def _lock_assignment(assignment_id, db_session):
+    # Serialize versioned task edits, draft writes and hand-in validation.
+    await db_session.execute(
+        select(Assignment.id).where(Assignment.id == assignment_id).with_for_update()
+    )
 
 
 async def handle_assignment_task_submission(
@@ -2448,6 +2529,11 @@ async def handle_assignment_task_submission(
         # SECURITY: Instructors/admins need update permission to grade
         await check_resource_access(request, db_session, current_user, course.course_uuid, AccessAction.UPDATE)
 
+    if (code_blanks.is_code_blanks(assignment_task.contents)
+            or code_blanks.is_code_blanks(assignment_task_submission_object.task_submission)):
+        await _lock_assignment(assignment.id, db_session)
+        await db_session.refresh(assignment_task)
+
     if assignment_task_submission_uuid:
         statement = select(AssignmentTaskSubmission).where(
             AssignmentTaskSubmission.assignment_task_submission_uuid == assignment_task_submission_uuid,
@@ -2495,6 +2581,49 @@ async def handle_assignment_task_submission(
             AssignmentTaskSubmission.user_id == submitter.id,
         )
         assignment_task_submission = (await db_session.execute(statement)).scalars().first()
+
+    previous_payload = (
+        assignment_task_submission.task_submission if assignment_task_submission else None
+    )
+    if code_blanks.is_code_blanks(assignment_task.contents) or code_blanks.is_code_blanks(previous_payload):
+        if not is_instructor and assignment_task_submission and assignment_task_submission.user_id != submitter.id:
+            raise HTTPException(403, "You can only update your own submissions.")
+        grading = is_instructor and assignment_task_submission is not None and (
+            assignment_task_submission.user_id != submitter.id
+            or assignment_task_submission_object.manually_graded
+        )
+        owner_id = assignment_task_submission.user_id if grading else submitter.id
+        attempt = (await db_session.execute(
+            select(AssignmentUserSubmission).where(
+                AssignmentUserSubmission.user_id == owner_id,
+                AssignmentUserSubmission.assignment_id == assignment.id,
+            ).with_for_update()
+        )).scalars().first()
+        handed_in = attempt is not None and attempt.submission_status in _HANDED_IN_STATUSES
+        if grading:
+            if not handed_in or not assignment_task_submission_object.manually_graded:
+                raise HTTPException(409, "Manually score a handed-in attempt.")
+            grade = assignment_task_submission_object.grade
+            snapshot = (previous_payload or {}).get("snapshot") or {}
+            if grade is None or not 0 <= grade <= snapshot.get("max_grade", assignment_task.max_grade_value):
+                raise HTTPException(422, "The grade must be within the submitted task's points.")
+            assignment_task_submission_object.task_submission = {
+                key: value for key, value in (previous_payload or {}).items()
+                if key != "grading_pending_reason"
+            }
+        else:
+            if handed_in:
+                raise HTTPException(409, "This attempt has already been handed in.")
+            if code_blanks.is_code_blanks(assignment_task.contents):
+                assignment_task_submission_object.task_submission = code_blanks.validate_submission(
+                    assignment_task.contents, assignment_task_submission_object.task_submission,
+                    assignment_task.max_grade_value,
+                )
+            elif code_blanks.is_code_blanks(assignment_task_submission_object.task_submission):
+                raise HTTPException(409, "Reload the task and review the current format.")
+            assignment_task_submission_object.manually_graded = False
+    elif code_blanks.is_code_blanks(assignment_task_submission_object.task_submission):
+        raise HTTPException(409, "Reload the task and review the current format.")
 
     # If submission exists, update it
     if assignment_task_submission:
@@ -2874,6 +3003,13 @@ async def update_assignment_task_submission(
         assignment_task_submission_object.assignment_task_id = None
         assignment_task_submission_object.assignment_type = None
 
+    if (
+        code_blanks.is_code_blanks(assignment_task.contents)
+        or code_blanks.is_code_blanks(assignment_task_submission.task_submission)
+        or code_blanks.is_code_blanks(assignment_task_submission_object.task_submission)
+    ):
+        raise HTTPException(409, "Use the assignment task submission endpoint for code blanks.")
+
     # Update only the fields that were passed in
     for var, value in vars(assignment_task_submission_object).items():
         if value is not None:
@@ -2946,6 +3082,16 @@ async def delete_assignment_task_submission(
 
     # Delete Assignment Task Submission
     deleted_user_id = assignment_task_submission.user_id
+    if code_blanks.is_code_blanks(assignment_task_submission.task_submission):
+        await _lock_assignment(assignment.id, db_session)
+        attempt = (await db_session.execute(
+            select(AssignmentUserSubmission).where(
+                AssignmentUserSubmission.user_id == deleted_user_id,
+                AssignmentUserSubmission.assignment_id == assignment.id,
+            )
+        )).scalars().first()
+        if attempt is not None and attempt.submission_status in _HANDED_IN_STATUSES:
+            raise HTTPException(409, "Reject the whole attempt to remove its submitted answers.")
     await db_session.delete(assignment_task_submission)
     await db_session.commit()
 
@@ -2964,7 +3110,7 @@ async def delete_assignment_task_submission(
         )).scalars().first()
         if graded_submission is not None:
             try:
-                await _apply_grade_and_finalize(
+                result = await _apply_grade_and_finalize(
                     assignment=assignment,
                     course=course,
                     user_id=deleted_user_id,
@@ -2974,9 +3120,10 @@ async def delete_assignment_task_submission(
                     auto_graded=True,
                     dispatch_webhook=False,
                 )
-                await _reconcile_certificate_after_grade_change(
-                    request, deleted_user_id, course, db_session
-                )
+                if result.get("finalized", True):
+                    await _reconcile_certificate_after_grade_change(
+                        request, deleted_user_id, course, db_session
+                    )
             except Exception:
                 logger.exception(
                     "Failed to recompute aggregate for user %s after deleting a task submission",
@@ -3048,6 +3195,30 @@ async def create_assignment_submission(
             status_code=403,
             detail="Assignment deadline has passed",
         )
+
+    await _lock_assignment(assignment.id, db_session)
+    tasks_statement = select(AssignmentTask).where(AssignmentTask.assignment_id == assignment.id)
+    assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
+    code_tasks = [task for task in assignment_tasks if task.assignment_type == AssignmentTaskTypeEnum.CODE]
+    handed_in_blanks = {}
+    if code_tasks:
+        task_submissions = (await db_session.execute(
+            select(AssignmentTaskSubmission).where(
+                AssignmentTaskSubmission.user_id == submitter.id,
+                AssignmentTaskSubmission.assignment_task_id.in_([task.id for task in code_tasks]),
+            )
+        )).scalars().all()
+        saved = {row.assignment_task_id: row.task_submission for row in task_submissions}
+        for task in code_tasks:
+            payload = saved.get(task.id)
+            if code_blanks.is_code_blanks(task.contents):
+                if payload is None:
+                    raise HTTPException(422, "Save an answer for each code blank before submitting.")
+                handed_in_blanks[task.assignment_task_uuid] = code_blanks.validate_submission(
+                    task.contents, payload, task.max_grade_value, final=True
+                )
+            elif code_blanks.is_code_blanks(payload):
+                raise HTTPException(409, "Reload and save answers for the current task format.")
 
     # Check if the submission has already been made. A row in PENDING /
     # NOT_SUBMITTED state means the learner previously hit "Try again":
@@ -3165,6 +3336,7 @@ async def create_assignment_submission(
                 "course_uuid": course.course_uuid,
                 "course_name": course.name,
                 "attempt_number": submitted_attempt_number,
+                **({"code_blanks": handed_in_blanks} if handed_in_blanks else {}),
             },
         )
         await dispatch_webhooks(
@@ -3283,9 +3455,6 @@ async def create_assignment_submission(
     # already force auto_grading off alongside `ungraded`; this second check
     # covers rows written by anything that bypassed them.
     if assignment.auto_grading and not assignment.ungraded:
-        tasks_statement = select(AssignmentTask).where(
-            AssignmentTask.assignment_id == assignment.id
-        )
         assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
 
         all_auto_gradable = bool(assignment_tasks) and all(
@@ -3462,19 +3631,15 @@ async def read_assignment_submissions(
     for sub in submissions:
         row = AssignmentUserSubmissionRead.model_validate(sub).model_dump()
         if sub.submission_status == AssignmentUserSubmissionStatus.GRADED:
-            grade_display = compute_assignment_grade(
-                int(sub.grade or 0),
-                max_grade,
-                assignment.grading_type,
-                pass_threshold_percentage=assignment.pass_threshold_percentage,
-            )
+            grade_display = saved_assignment_grade(sub, assignment, max_grade)
             # Reuse the threshold compute_assignment_grade already resolved so
             # the per-task `passed` flags agree with the overall verdict.
-            grade_display["tasks"] = _build_tasks_breakdown(
-                assignment_tasks,
-                submissions_by_user_task.get(sub.user_id, {}),
-                grade_display["passing_threshold"],
-            )
+            if "tasks" not in grade_display:
+                grade_display["tasks"] = _build_tasks_breakdown(
+                    assignment_tasks,
+                    submissions_by_user_task.get(sub.user_id, {}),
+                    grade_display["passing_threshold"],
+                )
             row["grade_display"] = grade_display
         else:
             row["grade_display"] = None
@@ -3873,6 +4038,7 @@ async def retry_assignment_submission(
     assignment_user_submission.submission_status = AssignmentUserSubmissionStatus.PENDING
     assignment_user_submission.grade = 0
     assignment_user_submission.overall_feedback = None
+    assignment_user_submission.grade_snapshot = None
     assignment_user_submission.attempt_number = current_attempt + 1
     assignment_user_submission.update_date = str(datetime.now())
     db_session.add(assignment_user_submission)
@@ -3955,10 +4121,12 @@ async def _apply_grade_and_finalize(
             AssignmentTask.assignment_id == assignment.id
         )
         assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
-    max_grade = 0
-    for task in assignment_tasks:
-        max_grade += int(task.max_grade_value or 0)
-
+    if assignment_user_submission.grade_snapshot or any(
+        code_blanks.is_code_blanks(task.contents) for task in assignment_tasks
+    ):
+        await db_session.refresh(assignment_user_submission, with_for_update=True)
+        if assignment_user_submission.submission_status not in _HANDED_IN_STATUSES:
+            return {"finalized": False, "reason": "attempt_not_handed_in"}
     # Load this user's per-task submissions (keyed by task_id so we can build
     # both the sum and the per-task breakdown).
     task_ids = [task.id for task in assignment_tasks if task.id is not None]
@@ -3970,6 +4138,27 @@ async def _apply_grade_and_finalize(
         )
         for ts in (await db_session.execute(ts_statement)).scalars().all():
             task_submissions_by_task_id[ts.assignment_task_id] = ts
+
+    current_versions = {
+        task.assignment_task_uuid: task.contents["version"]
+        for task in assignment_tasks if code_blanks.is_code_blanks(task.contents)
+    }
+    snapshots = {
+        task.assignment_task_uuid: ts.task_submission["version"]
+        for task in assignment_tasks
+        if (ts := task_submissions_by_task_id.get(task.id)) is not None
+        and code_blanks.is_code_blanks(ts.task_submission)
+    }
+    regrading = auto_graded and assignment_user_submission.submission_status == AssignmentUserSubmissionStatus.GRADED
+    if regrading:
+        saved = assignment_user_submission.grade_snapshot
+        if current_versions != (saved["versions"] if saved else {}):
+            return {"finalized": False, "reason": "code_blanks_version_changed"}
+
+    max_grade = sum(
+        _submitted_task_max(task, task_submissions_by_task_id.get(task.id))
+        for task in assignment_tasks
+    )
 
     # Server-side re-verification for task types where we don't trust the
     # client's computed grade (SHORT_ANSWER, NUMBER_ANSWER, QUIZ, FORM, CODE).
@@ -3989,15 +4178,32 @@ async def _apply_grade_and_finalize(
     # a later re-grade instead. Manual grading (auto_graded=False) is unaffected:
     # the teacher is deliberately grading, so we keep existing per-task grades.
     code_unverifiable = False
+    manual_required = False
     for task in assignment_tasks:
         ts = task_submissions_by_task_id.get(task.id)
         if ts is not None and ts.manually_graded:
             continue
-        verified = await _server_verified_task_grade(task, ts)
+        task_uuid = task.assignment_task_uuid
+        versioned = task_uuid in current_versions or task_uuid in snapshots
+        if regrading and versioned:
+            continue
+        different_version = versioned and current_versions.get(task_uuid) != snapshots.get(task_uuid)
+        verified = None if different_version else await _server_verified_task_grade(task, ts)
+        if versioned and ts is not None:
+            payload = dict(ts.task_submission or {})
+            if verified is None:
+                payload["grading_pending_reason"] = (
+                    "version_changed" if different_version else "judge0_unavailable"
+                )
+                manual_required = True
+            else:
+                payload.pop("grading_pending_reason", None)
+            if payload != ts.task_submission:
+                ts.task_submission = payload
+                db_session.add(ts)
         if (
             verified is None
-            and ts is not None
-            and task.assignment_type == AssignmentTaskTypeEnum.CODE
+            and (versioned or (ts is not None and task.assignment_type == AssignmentTaskTypeEnum.CODE))
         ):
             code_unverifiable = True
         if verified is None or ts is None:
@@ -4028,6 +4234,9 @@ async def _apply_grade_and_finalize(
         )
         return {"finalized": False, "reason": "code_unverifiable"}
 
+    if manual_required:
+        raise HTTPException(409, "Manually score the pending code blank tasks before finalizing.")
+
     raw_grade = 0
     for ts in task_submissions_by_task_id.values():
         raw_grade += int(ts.grade or 0)
@@ -4053,6 +4262,8 @@ async def _apply_grade_and_finalize(
 
     # Persist the clamped raw grade + flip status to GRADED in a single commit
     assignment_user_submission.grade = computed["grade"]
+    if snapshots:
+        assignment_user_submission.grade_snapshot = {"grade": computed, "versions": snapshots}
     assignment_user_submission.submission_status = AssignmentUserSubmissionStatus.GRADED
     db_session.add(assignment_user_submission)
     await db_session.commit()
@@ -4293,6 +4504,9 @@ async def get_grade_assignment_submission(
             detail="Assignment User Submission not found",
         )
 
+    if assignment_user_submission.grade_snapshot:
+        return saved_assignment_grade(assignment_user_submission, assignment, 0)
+
     # Recompute max_grade from current task configuration. Doing this on read
     # (rather than storing a stale value) means instructor edits to task
     # max_grade_value are reflected immediately.
@@ -4316,6 +4530,20 @@ async def get_grade_assignment_submission(
         )
         for ts in (await db_session.execute(ts_statement)).scalars().all():
             task_submissions_by_task_id[ts.assignment_task_id] = ts
+
+    if assignment_user_submission.submission_status != AssignmentUserSubmissionStatus.GRADED:
+        for task in assignment_tasks:
+            ts = task_submissions_by_task_id.get(task.id)
+            payload = ts.task_submission if ts else None
+            if code_blanks.is_code_blanks(payload) or code_blanks.is_code_blanks(task.contents):
+                if not code_blanks.is_code_blanks(payload):
+                    return {"finalized": False, "reason": "instructor_review"}
+                current = (task.contents or {}).get("version")
+                reason = "version_changed" if current != payload["version"] else payload.get("grading_pending_reason")
+                if reason and not ts.manually_graded:
+                    return {"finalized": False, "reason": reason}
+        if any(code_blanks.is_code_blanks(ts.task_submission) for ts in task_submissions_by_task_id.values()):
+            return {"finalized": False, "reason": "instructor_review"}
 
     grade_obj = compute_assignment_grade(
         int(assignment_user_submission.grade or 0),

@@ -51,8 +51,13 @@ docker run -d --name "$app" --network "$network" -p "127.0.0.1:$port:80" \
   -e NEXT_PUBLIC_LEARNHOUSE_DEFAULT_ORG=default -e LEARNHOUSE_INITIAL_ORG_SLUG=default \
   -e "NEXTAUTH_URL=$origin" -e "NEXTAUTH_SECRET=$(openssl rand -hex 32)" \
   -e "LEARNHOUSE_AUTH_JWT_SECRET_KEY=$(openssl rand -hex 32)" -e "COLLAB_INTERNAL_KEY=$(openssl rand -hex 32)" \
+  -e "LEARNHOUSE_JUDGE0_API_URL=${E2E_CODE_BLANKS_JUDGE0_URL:-}" \
   -e "LEARNHOUSE_INITIAL_ADMIN_EMAIL=$E2E_ADMIN_EMAIL" \
   -e "LEARNHOUSE_INITIAL_ADMIN_PASSWORD=$E2E_ADMIN_PASSWORD" "$image_ref" >/dev/null
+
+if [[ -n ${E2E_CODE_BLANKS_JUDGE0_NETWORK:-} ]]; then
+  docker network connect "$E2E_CODE_BLANKS_JUDGE0_NETWORK" "$app"
+fi
 
 if (( $# == 0 )); then
   set -- local-runtime.spec.ts

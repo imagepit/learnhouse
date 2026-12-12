@@ -31,6 +31,7 @@ import logging
 from typing import Any
 
 from src.db.courses.assignments import AssignmentTaskTypeEnum
+from src.services.courses.activities import code_blanks
 from src.services.courses.activities.assignments import (
     _check_number_answer,
     _check_short_answer,
@@ -523,6 +524,36 @@ def _code(assignment_type: Any, contents: dict, submission: dict) -> dict:
     )
 
 
+def _code_blanks(assignment_type: Any, submission: dict) -> dict:
+    snapshot = submission.get("snapshot")
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    template = snapshot.get("template")
+    template = template if isinstance(template, str) else ""
+    answers = {
+        entry["id"]: entry["value"]
+        for entry in _dicts(submission.get("answers"))
+        if isinstance(entry.get("id"), str) and isinstance(entry.get("value"), str)
+    }
+    language_id = snapshot.get("language_id")
+    return _envelope(
+        "code",
+        assignment_type,
+        items=[
+            _item(index, blank_id, _text(answers.get(blank_id)))
+            for index, blank_id in enumerate(code_blanks.MARKER.findall(template), start=1)
+        ],
+        code={
+            "version": _text(submission.get("version"), 64),
+            "language": "TypeScript",
+            "language_id": language_id if type(language_id) is int else None,
+            "source_code": _text(
+                code_blanks.MARKER.sub(lambda marker: answers.get(marker[1], ""), template),
+                MAX_SOURCE,
+            ),
+        },
+    )
+
+
 def _raw(assignment_type: Any, submission: Any, fallback_prompt: str = "") -> dict:
     """Last resort: flatten arbitrary JSON into labelled key/value rows.
 
@@ -584,6 +615,8 @@ def humanize_task_answer(
     contents = contents if isinstance(contents, dict) else {}
     submission = submission if isinstance(submission, dict) else {}
     type_value = _type_value(assignment_type)
+    if code_blanks.is_code_blanks(submission):
+        return _code_blanks(assignment_type, submission)
 
     try:
         if type_value == "QUIZ":
@@ -597,6 +630,8 @@ def humanize_task_answer(
         if type_value == "FILE_SUBMISSION":
             return _file(assignment_type, contents, submission, fallback_prompt)
         if type_value == "CODE":
+            if code_blanks.is_code_blanks(contents):
+                return _code_blanks(assignment_type, submission)
             return _code(assignment_type, contents, submission)
     except Exception:
         # Stored JSON is schemaless and years old in places. One malformed task must

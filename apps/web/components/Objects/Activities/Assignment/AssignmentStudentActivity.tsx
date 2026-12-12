@@ -74,6 +74,7 @@ function AssignmentStudentActivity() {
   // server-verified value (auto-grade or teacher override). Before that,
   // task.grade is the placeholder 0 from save-progress.
   const isGraded = Array.isArray(submission) && submission.length > 0 && submission[0].submission_status === 'GRADED';
+  const awardedGrade = isGraded ? submission[0].awarded_grade : null
 
   // Attempt indicator. Only worth showing when the teacher actually enabled
   // retries and the student has burned at least one attempt; otherwise it's
@@ -112,11 +113,11 @@ function AssignmentStudentActivity() {
   // grading-type default when unset so existing assignments are unchanged.
   const configuredThreshold = assignments?.assignment_object?.pass_threshold_percentage;
   const passingThreshold =
-    typeof configuredThreshold === 'number'
+    awardedGrade?.passing_threshold ?? (typeof configuredThreshold === 'number'
       ? configuredThreshold
       : gradingType === 'ALPHABET' || gradingType === 'GPA_SCALE'
         ? 60
-        : 50;
+        : 50);
 
   // Deadline state. Past the due date the server rejects EVERY write with a 403
   // (see `_is_assignment_past_due`), so the learner needs to be told before
@@ -162,16 +163,16 @@ function AssignmentStudentActivity() {
       answer.answer === true && answer.questionUUID === question.questionUUID && answer.optionUUID === option.optionUUID
     ))
   ).length : 0
-  const totalPoints = tasks.reduce((sum, task) => sum + (Number(task.max_grade_value) || 0), 0)
+  const totalPoints = awardedGrade?.max_grade ?? tasks.reduce((sum, task) => sum + (Number(task.max_grade_value) || 0), 0)
   const answeredCount = tasks.filter((task) =>
     taskSubmissionHasAnswer(taskSubmissionsMap?.[task.assignment_task_uuid])
   ).length
-  const earnedPoints = tasks.reduce(
+  const earnedPoints = awardedGrade?.grade ?? tasks.reduce(
     (sum, task) => sum + (Number(taskSubmissionsMap?.[task.assignment_task_uuid]?.grade) || 0),
     0
   )
-  const scorePercentage = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0
-  const scorePassed = scorePercentage >= passingThreshold
+  const scorePercentage = Math.round(awardedGrade?.percentage ?? (totalPoints > 0 ? (earnedPoints / totalPoints) * 100 : 0))
+  const scorePassed = awardedGrade?.passed ?? (scorePercentage >= passingThreshold)
 
   const submissionStatus = Array.isArray(submission) && submission.length > 0 ? submission[0]?.submission_status : null
   const isSubmitted = submissionStatus === 'SUBMITTED'
@@ -372,7 +373,9 @@ function AssignmentStudentActivity() {
       {tasks.map((task: any, index: number) => {
         const taskSubmission = taskSubmissionsMap ? taskSubmissionsMap[task.assignment_task_uuid] : null;
         const taskGrade = taskSubmission?.grade ?? 0;
-        const taskMax = task.max_grade_value || 0;
+        const taskMax = taskSubmission?.task_submission?.format === 'code_blanks'
+          ? taskSubmission.task_submission.snapshot?.max_grade ?? task.max_grade_value ?? 0
+          : task.max_grade_value || 0;
         const taskFeedback = (taskSubmission?.task_submission_grade_feedback || '').trim();
         const taskPercentage = taskMax > 0 ? Math.round((taskGrade / taskMax) * 100) : 0;
         const taskPassed = taskPercentage >= passingThreshold;

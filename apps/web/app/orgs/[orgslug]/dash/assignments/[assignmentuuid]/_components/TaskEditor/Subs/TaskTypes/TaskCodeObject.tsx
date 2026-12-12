@@ -50,6 +50,9 @@ import dynamic from 'next/dynamic'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { applyManualGrade } from './applyManualGrade'
+import { blankIds, CodeBlanks, CodeBlanksEditor, fillTemplate, type BlankRule, type BlankSubmission } from './CodeBlanks'
+
+const typescriptPracticeLanguageId = 74
 
 const CodeMirror = dynamic(() => import('@uiw/react-codemirror'), {
   ssr: false,
@@ -94,6 +97,11 @@ type CodeTestCase = {
 }
 
 type CodeTaskContents = {
+  format?: 'code_blanks'
+  template?: string
+  blanks?: BlankRule[]
+  version?: string
+  gradingLanguageId?: number
   language_id: number
   starter_code: string
   solution_code: string
@@ -172,7 +180,12 @@ const DEFAULT_CONTENTS: CodeTaskContents = {
 // defaults so missing fields fall back to the pre-upgrade behavior.
 function normalizeCodeContents(raw: any): CodeTaskContents {
   return {
-    language_id: raw?.language_id ?? 71,
+    format: raw?.format === 'code_blanks' ? 'code_blanks' : undefined,
+    template: raw?.template,
+    blanks: raw?.blanks,
+    version: raw?.version,
+    gradingLanguageId: raw?.format === 'code_blanks' ? raw.language_id : undefined,
+    language_id: raw?.format === 'code_blanks' ? 71 : raw?.language_id ?? 71,
     starter_code: raw?.starter_code ?? '',
     solution_code: raw?.solution_code ?? '',
     grading_mode: raw?.grading_mode ?? 'equal_weight',
@@ -208,11 +221,15 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       : null
   const submissionIsGraded = latestSubmissionStatus === 'GRADED'
   const canStudentSave =
-    !submissionIsGraded && latestSubmissionStatus !== 'SUBMITTED'
+    !submissionIsGraded && !['SUBMITTED', 'LATE'].includes(latestSubmissionStatus)
 
   // Editor state
   const [contents, setContents] = useState<CodeTaskContents>(DEFAULT_CONTENTS)
   const [code, setCode] = useState('')
+  const [blankValues, setBlankValues] = useState<Record<string, string>>({})
+  const [savedBlanks, setSavedBlanks] = useState('')
+  const [reviewedVersion, setReviewedVersion] = useState<string>()
+  const [saveConflict, setSaveConflict] = useState(false)
 
   // CodeMirror extensions
   const [cmExtensions, setCmExtensions] = useState<any[]>([])
@@ -228,6 +245,20 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
   const [userSubmissions, setUserSubmissions] = useState<any>(null)
   const [initialCode, setInitialCode] = useState('')
   const [userSubmissionObject, setUserSubmissionObject] = useState<any>(null)
+  const savedPayload = view === 'student' && !canStudentSave && assignmentTaskUUID
+    ? (taskSubmissionsMap?.[assignmentTaskUUID] ?? userSubmissions)?.task_submission
+    : userSubmissions?.task_submission
+  const blankSubmission: BlankSubmission | undefined =
+    savedPayload?.format === 'code_blanks' ? savedPayload : undefined
+  const isBlanks = contents.format === 'code_blanks'
+  const template = contents.template ?? ''
+  const currentAnswers = blankIds(template).map((id) => ({
+    id, value: Object.hasOwn(blankValues, id) ? blankValues[id] : '',
+  }))
+  const blankDraft = JSON.stringify([contents.version, currentAnswers])
+  const needsVersionReview = view === 'student' && canStudentSave && isBlanks &&
+    (saveConflict || (savedPayload && savedPayload.version !== contents.version)) &&
+    reviewedVersion !== contents.version
   // Hydrate the task definition (starter code) and the saved submission each at
   // most once, so later query refetches never reset the editor to starter/saved
   // code over the learner's in-progress edits (which would stop auto-save).
@@ -347,10 +378,13 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
     if (view !== 'student' || !assignmentTaskUUID) return
     // Definition (starter code): hydrate once. Re-running would reset the
     // editor to starter code over the learner's edits.
-    if (defHydratedForRef.current !== assignmentTaskUUID) {
-      const task = assignment?.assignment_tasks?.find(
-        (t: any) => t.assignment_task_uuid === assignmentTaskUUID
-      )
+    const task = assignment?.assignment_tasks?.find(
+      (t: any) => t.assignment_task_uuid === assignmentTaskUUID
+    )
+    if (task?.contents?.format === 'code_blanks') {
+      setContents(normalizeCodeContents(task.contents))
+      defHydratedForRef.current = assignmentTaskUUID
+    } else if (defHydratedForRef.current !== assignmentTaskUUID || isBlanks) {
       if (task) {
         setAssignmentTaskOutsideProvider(task)
         const c = task.contents
@@ -375,6 +409,13 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       const sub = taskSubmissionsMap?.[assignmentTaskUUID] ?? null
       if (sub) {
         setUserSubmissions(sub)
+        if (sub.task_submission?.format === 'code_blanks') {
+          const { answers, version } = sub.task_submission as BlankSubmission
+          setSavedBlanks(JSON.stringify([version, answers]))
+          if (!interactedRef.current) {
+            setBlankValues(Object.fromEntries(answers.map(({ id, value }) => [id, value])))
+          }
+        }
         if (sub.task_submission?.source_code) {
           setInitialCode(sub.task_submission.source_code)
           if (!interactedRef.current) {
@@ -387,7 +428,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       }
       subHydratedForRef.current = assignmentTaskUUID
     }
-  }, [view, assignmentTaskUUID, assignment?.assignment_tasks, taskSubmissionsMap])
+  }, [view, assignmentTaskUUID, assignment?.assignment_tasks, taskSubmissionsMap, isBlanks])
 
   // Grading view still uses per-task fetches; there's only ever one task
   // open at a time in the grading modal so the N+1 cost doesn't apply.
@@ -401,10 +442,10 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
   // --- SAVE (teacher) ---
   async function saveFC() {
     if (!assignmentTaskState?.assignmentTask?.assignment_task_uuid) return
-    const updatedContents: CodeTaskContents = {
-      ...contents,
-      starter_code: code,
-    }
+    const { format, template, blanks, gradingLanguageId, version: _version, ...standard } = contents
+    const updatedContents = isBlanks
+      ? { ...standard, format, template, blanks, language_id: gradingLanguageId }
+      : { ...standard, starter_code: code }
     const values = { contents: updatedContents }
     const res = await updateAssignmentTask(
       values,
@@ -416,7 +457,8 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       assignmentTaskStateHook({ type: 'reload' })
       toast.success(t('dashboard.assignments.editor.toasts.task_updated'))
     } else {
-      toast.error(t('dashboard.assignments.editor.toasts.task_update_error'))
+      toast.error(isBlanks && res.status === 422 && typeof res.data?.detail === 'string'
+        ? res.data.detail : t('dashboard.assignments.editor.toasts.task_update_error'))
     }
   }
 
@@ -437,7 +479,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
   // is at least one visible test to pass. A task made of hidden tests only
   // could otherwise never satisfy the gate, locking the learner out forever.
   const submissionGatedByPassing =
-    contents.require_passing_to_submit === true && visibleTestCases.length > 0
+    !isBlanks && contents.require_passing_to_submit === true && visibleTestCases.length > 0
   const submissionBlocked = submissionGatedByPassing && !allVisiblePassing
 
   // --- SUBMIT (student) ---
@@ -456,8 +498,8 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       return 'blocked' as const
     }
     const values = {
-      assignment_task_submission_uuid: userSubmissions?.assignment_task_submission_uuid || null,
-      task_submission: {
+      assignment_task_submission_uuid: isBlanks ? null : userSubmissions?.assignment_task_submission_uuid || null,
+      task_submission: isBlanks ? { format: 'code_blanks', version: contents.version, answers: currentAnswers } : {
         source_code: code,
         language_id: contents.language_id,
         results: results,
@@ -474,6 +516,10 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
     if (res.success) {
       setUserSubmissions(res.data)
       setInitialCode(code)
+      if (isBlanks) {
+        setSavedBlanks(blankDraft)
+        setSaveConflict(false)
+      }
       // Keep the shared 60s batch cache in sync with what we just saved, even on
       // a silent auto-save. Patching the cached entry in place (no refetch)
       // avoids the stale-hydration bug: a remount that reads the batch would
@@ -487,6 +533,11 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       }
       return true
     } else {
+      if (isBlanks && res.status === 409) {
+        setSaveConflict(true)
+        queryClient.invalidateQueries({ queryKey: queryKeys.assignments.tasks(assignment.assignment_object.assignment_uuid) })
+        setReviewedVersion(undefined)
+      }
       if (!opts?.silent) toast.error(t('dashboard.assignments.editor.toasts.task_save_error'))
       return false
     }
@@ -572,10 +623,11 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
     }
   }
 
-  const localEligible = isLocalLanguage(contents.language_id) && contents.allow_student_run !== false &&
-    contents.require_passing_to_submit !== true && visibleTestCases.length > 0
+  const practiceLanguage = isBlanks ? typescriptPracticeLanguageId : contents.language_id
+  const localEligible = isLocalLanguage(practiceLanguage) && contents.allow_student_run !== false &&
+    (isBlanks || contents.require_passing_to_submit !== true) && visibleTestCases.length > 0
   const canRunLocal = view === 'student' && localEligible && contents.run_on_student_pc === true
-  const localRuntime = useLocalRuntime(canRunLocal ? contents.language_id : null)
+  const localRuntime = useLocalRuntime(canRunLocal ? practiceLanguage : null)
 
   async function runLocalCode() {
     if (localRuntime.status !== 'ready' || !access_token || isRunning) return
@@ -585,7 +637,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
       setShowResults(false)
       setLocalResults(null)
       const output = await localRuntime.run({
-        code,
+        code: isBlanks ? fillTemplate(template, blankValues) : code,
         tests: visibleTestCases,
         outputLabel: t('local_judge0.practice'),
       })
@@ -603,7 +655,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
     await applyManualGrade({
       grade,
       feedback,
-      maxPoints: assignmentTaskOutsideProvider?.max_grade_value || 100,
+      maxPoints: blankSubmission?.snapshot.max_grade ?? assignmentTaskOutsideProvider?.max_grade_value ?? 100,
       assignmentTaskUUID,
       assignmentUUID: assignment.assignment_object.assignment_uuid,
       accessToken: access_token,
@@ -730,30 +782,72 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
 
   const selectedLang = getLanguageById(contents.language_id)
   const hiddenTestCount = contents.test_cases.filter((tc) => tc.hidden).length
+  const submittedBlanks = (view === 'grading' || !canStudentSave) ? blankSubmission : undefined
+  const showBlanks = isBlanks || !!submittedBlanks
+  const versionChanged = !!submittedBlanks && submittedBlanks.version !== contents.version
+  const awaitingGrade = view === 'grading' || latestSubmissionStatus === 'SUBMITTED'
+  const blankSaveReady = taskSubmissionsMap !== null && !!contents.version && !needsVersionReview
+  const fieldClass = 'rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm'
 
   return (
     <AssignmentBoxUI
       type="code"
       view={view}
       saveFC={saveFC}
-      submitFC={submitFC}
+      submitFC={showBlanks && view === 'student' && (!blankSaveReady || !canStudentSave) ? undefined : submitFC}
       taskUUID={assignmentTaskUUID}
-      gradeFC={gradeFC}
+      canSubmit={isBlanks && view === 'student' ? () => blankSaveReady : undefined}
+      gradeFC={showBlanks ? undefined : gradeFC}
       gradeCustomFC={gradeCustomFC}
       currentPoints={userSubmissionObject?.grade}
       currentFeedback={userSubmissionObject?.task_submission_grade_feedback}
-      maxPoints={assignmentTaskOutsideProvider?.max_grade_value || assignmentTaskState?.assignmentTask?.max_grade_value}
-      dirtyValue={code}
-      savedValue={initialCode}
+      maxPoints={submittedBlanks?.snapshot.max_grade ?? assignmentTaskOutsideProvider?.max_grade_value ?? assignmentTaskState?.assignmentTask?.max_grade_value}
+      dirtyValue={isBlanks ? blankDraft : code}
+      savedValue={isBlanks ? savedBlanks : initialCode}
       autoGradable={true}
     >
       <div className="flex flex-col space-y-4">
         {/* === TEACHER VIEW === */}
         {view === 'teacher' && (
           <>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+              {t('code_blanks.format')}
+              <select
+                className={fieldClass}
+                value={isBlanks ? 'code_blanks' : 'code'}
+                onChange={(event) => {
+                  const enable = event.target.value === 'code_blanks'
+                  setContents((previous) => ({
+                    ...previous,
+                    format: enable ? 'code_blanks' : undefined,
+                    template: previous.template ?? 'const value: {{type}} = 42\nconsole.log(value)\n',
+                    blanks: previous.blanks ?? [{ id: 'type', mode: 'behavior' }],
+                    run_on_student_pc: enable ? true : previous.run_on_student_pc,
+                  }))
+                  setShowResults(false)
+                }}
+              >
+                <option value="code">{t('code_blanks.regular_code')}</option>
+                <option value="code_blanks">{t('code_blanks.title')}</option>
+              </select>
+            </label>
             {/* Language & Grading Mode */}
             <div className="flex flex-col sm:flex-row gap-3">
-              <div className="flex flex-col space-y-1 flex-1">
+              {isBlanks ? (
+                <label className="flex flex-1 flex-col gap-1 text-xs font-semibold text-slate-600">
+                  {t('code_blanks.grading_language')}
+                  <input
+                    type="number"
+                    min={1}
+                    className={fieldClass}
+                    value={contents.gradingLanguageId || ''}
+                    onChange={(event) => setContents((previous) => ({
+                      ...previous, gradingLanguageId: event.target.valueAsNumber || undefined,
+                    }))}
+                  />
+                  <span className="font-normal">{t('code_blanks.grading_language_help')}</span>
+                </label>
+              ) : <div className="flex flex-col space-y-1 flex-1">
                 <label className="text-xs font-semibold text-slate-500">{t('dashboard.assignments.editor.task_editor.code_object.language')}</label>
                 <select
                   value={contents.language_id}
@@ -775,7 +869,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
                     </option>
                   ))}
                 </select>
-              </div>
+              </div>}
               <div className="flex flex-col space-y-1 flex-1">
                 <label className="text-xs font-semibold text-slate-500">{t('dashboard.assignments.editor.task_editor.code_object.grading_mode')}</label>
                 <select
@@ -792,6 +886,15 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
               </div>
             </div>
 
+            {isBlanks ? (
+              <CodeBlanksEditor
+                template={template}
+                blanks={contents.blanks ?? []}
+                onChange={(nextTemplate, blanks) => setContents((previous) => ({
+                  ...previous, template: nextTemplate, blanks,
+                }))}
+              />
+            ) : <>
             {/* Starter Code */}
             <div className="flex flex-col space-y-1">
               <label className="text-xs font-semibold text-slate-500">{t('dashboard.assignments.editor.task_editor.code_object.starter_code')}</label>
@@ -836,6 +939,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
               )}
             </div>
 
+            </>}
             {/* Test Cases */}
             <div className="flex flex-col space-y-2">
               <div className="flex items-center justify-between">
@@ -871,7 +975,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
                         title={tc.hidden ? t('dashboard.assignments.editor.task_editor.code_object.hidden_from_students') : t('dashboard.assignments.editor.task_editor.code_object.visible_to_students')}
                       >
                         {tc.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
-                        <span>{tc.hidden ? 'Hidden' : 'Visible'}</span>
+                        <span>{isBlanks ? t(tc.hidden ? 'code_blanks.hidden_test' : 'code_blanks.public_test') : tc.hidden ? 'Hidden' : 'Visible'}</span>
                       </button>
                       {contents.grading_mode === 'custom_weights' && (
                         <input
@@ -940,7 +1044,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
                     onChange={(enabled) => setContents((prev) => ({ ...prev, run_on_student_pc: enabled }))}
                   />
                 )}
-                <CodeOptionToggle
+                {!isBlanks && <><CodeOptionToggle
                   icon={<Eye size={13} />}
                   label={t('dashboard.assignments.editor.task_editor.code.show_test_details_label')}
                   description={t('dashboard.assignments.editor.task_editor.code.show_test_details_description')}
@@ -961,6 +1065,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
                   checked={contents.require_passing_to_submit === true}
                   onChange={(v) => setContents((prev) => ({ ...prev, require_passing_to_submit: v }))}
                 />
+                </>}
                 {/* The "Reveal solution after submit" toggle used to live here.
                     It was removed because it could never do anything: the API
                     strips `solution_code` from the task contents for EVERY
@@ -973,7 +1078,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
             </div>
 
             {/* Run Tests (teacher) */}
-            <div className="flex items-center space-x-2">
+            {!isBlanks && <div className="flex items-center space-x-2">
               <button
                 onClick={runCode}
                 disabled={isRunning}
@@ -982,7 +1087,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
                 {isRunning ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
                 <span>{isRunning ? 'Running...' : 'Run Tests'}</span>
               </button>
-            </div>
+            </div>}
 
             {/* Results (teacher) */}
             {showResults && results.length > 0 && <TestResultsPanel results={results} testCases={contents.test_cases} view="grading" />}
@@ -990,7 +1095,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
         )}
 
         {/* === STUDENT VIEW === */}
-        {view === 'student' && (
+        {view === 'student' && !showBlanks && (
           <>
             {/* Language badge */}
             <div className="flex items-center space-x-2">
@@ -1113,7 +1218,7 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
         )}
 
         {/* === GRADING VIEW === */}
-        {view === 'grading' && (
+        {view === 'grading' && !showBlanks && (
           <>
             {/* Language badge */}
             <div className="flex items-center space-x-2">
@@ -1183,6 +1288,76 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
 
             {/* Results */}
             {results.length > 0 && <TestResultsPanel results={results} testCases={contents.test_cases} view="grading" />}
+          </>
+        )}
+        {view !== 'teacher' && showBlanks && (
+          <>
+            <p className="text-xs font-semibold text-slate-600">{t('code_blanks.title')}</p>
+            {needsVersionReview && (
+              <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <p>{t('code_blanks.review_changed')}</p>
+                <button type="button" className="mt-1 font-semibold underline" onClick={() => {
+                  setReviewedVersion(contents.version)
+                  setSaveConflict(false)
+                }}>{t('code_blanks.review_complete')}</button>
+              </div>
+            )}
+            <CodeBlanks
+              template={submittedBlanks?.snapshot.template ?? template}
+              answers={submittedBlanks
+                ? Object.fromEntries(submittedBlanks.answers.map(({ id, value }) => [id, value]))
+                : blankValues}
+              locked={view !== 'student' || !canStudentSave || !blankSaveReady || isRunning}
+              antiPaste={antiPasteEnabled}
+              onChange={(id, value) => {
+                interactedRef.current = true
+                setBlankValues((previous) => ({ ...previous, [id]: value }))
+                setLocalResults(null)
+              }}
+            />
+            {antiPasteEnabled && view === 'student' && canStudentSave && (
+              <p className="text-xs text-slate-600">{t('dashboard.assignments.editor.task_editor.general.paste_blocked_hint')}</p>
+            )}
+            {awaitingGrade && !userSubmissionObject?.manually_graded && (versionChanged || submittedBlanks?.grading_pending_reason) && (
+              <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                {t(versionChanged ? 'code_blanks.pending_version' : 'code_blanks.pending_judge0')}
+                {' '}{t(view === 'student' ? 'code_blanks.contact_instructor' : 'code_blanks.manual_review')}
+              </p>
+            )}
+            {view === 'grading' && !versionChanged && !!contents.blanks?.some((blank) => blank.answer) && (
+              <details>
+                <summary className="cursor-pointer text-sm font-medium">{t('code_blanks.reference_title')}</summary>
+                <pre dir="ltr" className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-100 p-3 text-sm">
+                  {fillTemplate(template, Object.fromEntries((contents.blanks ?? []).map(({ id, answer }) => [id, answer ?? ''])))}
+                </pre>
+              </details>
+            )}
+            {canRunLocal && canStudentSave && (
+              <div className="space-y-2">
+                <p className="text-xs text-slate-600">{t('code_blanks.practice_hint')}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                    disabled={isRunning || !blankSaveReady || localRuntime.status === 'checking'}
+                    onClick={() => localRuntime.status === 'ready'
+                      ? runLocalCode() : localRuntime.connect(t('local_judge0.key_prompt'))}
+                  >
+                    {t(isRunning ? 'local_judge0.running' : localRuntime.status === 'ready'
+                      ? 'local_judge0.run_tests' : 'local_judge0.connect')}
+                  </button>
+                  {['ready', 'checking'].includes(localRuntime.status) && (
+                    <button type="button" onClick={localRuntime.disconnect} className="text-xs text-slate-600 underline">
+                      {t('local_judge0.disconnect')}
+                    </button>
+                  )}
+                  {localRuntime.status !== 'idle' && (
+                    <span role="status" className="text-xs text-slate-600">{t(`local_judge0.${localRuntime.status}`)}</span>
+                  )}
+                </div>
+                {localResults && <TestResultsPanel results={localResults} testCases={visibleTestCases} view="student" local />}
+              </div>
+            )}
           </>
         )}
       </div>
