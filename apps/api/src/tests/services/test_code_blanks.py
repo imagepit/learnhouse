@@ -1,12 +1,15 @@
+import base64
 import json
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
 from src.db.courses.assignments import (
+    AssignmentTaskCreate,
     AssignmentTaskSubmissionUpdate,
     AssignmentTaskTypeEnum,
     AssignmentTaskUpdate,
@@ -306,3 +309,123 @@ async def test_zero_point_code_blanks_do_not_block_certification(attempt, judge,
     assert (await attempt.submit()).submission_status == AssignmentUserSubmissionStatus.GRADED
     assert await are_course_assignments_passed(regular_user.id, course.id, db)
     judge.submit.assert_not_awaited()
+
+
+@pytest.fixture
+def grading_server(monkeypatch):
+    client = httpx.AsyncClient
+    config = SimpleNamespace(api_url="https://judge.invalid/", client_id=None, client_secret=None)
+
+    def configure(handler):
+        transport = httpx.MockTransport(handler)
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(transport=transport, **kwargs))
+        return config
+
+    return configure
+
+
+@pytest.mark.parametrize("metadata", [
+    {"id": 174, "name": "JavaScript"},
+    {"id": 74, "name": "TypeScript"},
+    {"id": 174, "name": "TypeScript", "is_archived": True},
+])
+async def test_grading_rejects_unavailable_typescript_language(grading_server, metadata):
+    config = grading_server(lambda request: httpx.Response(200, json=metadata))
+    with pytest.raises(ValueError, match="TypeScript"):
+        await code_execution._verify_typescript_language(config, 174)
+
+
+async def test_grading_queue_uses_configured_language_and_decodes_result(grading_server):
+    token = "00000000-0000-4000-8000-000000000045"
+    statuses = iter([1, 2, 3])
+    source = "console.log('確認')"
+    stdin = "入力"
+    output = "確認\n"
+
+    def handle(request):
+        if request.url.path == "/languages/174":
+            return httpx.Response(200, json={"id": 174, "name": "TypeScript (5.9.3)"})
+        assert request.url.params["base64_encoded"] == "true"
+        if request.method == "POST":
+            assert request.url.path == "/submissions"
+            assert request.url.params["wait"] == "false"
+            assert json.loads(request.content) == {
+                "language_id": 174,
+                "source_code": base64.b64encode(source.encode()).decode(),
+                "stdin": base64.b64encode(stdin.encode()).decode(),
+            }
+            return httpx.Response(201, json={"token": token})
+        assert request.url.path == f"/submissions/{token}"
+        assert request.url.params["fields"] == "status,stdout"
+        status = next(statuses)
+        stdout = base64.b64encode(output.encode()).decode() if status == 3 else None
+        return httpx.Response(200, json={"status": {"id": status}, "stdout": stdout})
+
+    config = grading_server(handle)
+    await code_execution._verify_typescript_language(config, 174)
+    result = await code_execution._submit_queued(config, 174, source, stdin)
+    assert result == {"status": {"id": 3}, "stdout": output}
+
+
+async def test_grading_queue_stops_before_polling_an_invalid_token(grading_server):
+    def handle(request):
+        assert request.method == "POST"
+        return httpx.Response(201, json={"token": "invalid"})
+
+    with pytest.raises(ValueError, match="invalid submission token"):
+        await code_execution._submit_queued(grading_server(handle), 174, "console.log(42)", "")
+
+
+async def test_only_code_tasks_accept_blank_definitions(attempt, assignment, mock_request, db):
+    async def create(kind):
+        task = AssignmentTaskCreate(
+            title="TypeScript", description="", hint="", assignment_type=kind, contents=definition(),
+        )
+        return await assignments.create_assignment_task(
+            mock_request, assignment.assignment_uuid, task, attempt.instructor, db,
+        )
+
+    with pytest.raises(HTTPException) as invalid:
+        await create(AssignmentTaskTypeEnum.FORM)
+    assert invalid.value.status_code == 422
+    with pytest.raises(HTTPException) as invalid_edit:
+        await attempt.edit(assignment_type=AssignmentTaskTypeEnum.FORM)
+    assert invalid_edit.value.status_code == 422
+    created = await create(AssignmentTaskTypeEnum.CODE)
+    assert created.contents["version"]
+    await assignments.delete_assignment_task(mock_request, created.assignment_task_uuid, attempt.instructor, db)
+
+
+async def test_no_grading_stale_answers(judge):
+    contents = code_blanks.validate_definition(definition(), 100)
+    task = SimpleNamespace(contents=contents, max_grade_value=100)
+    submission = SimpleNamespace(task_submission={**answer_payload(contents), "version": "old"})
+    assert await assignments._grade_code_task_async(task, submission) is None
+    judge.verify.assert_not_awaited()
+    judge.submit.assert_not_awaited()
+
+
+async def test_manual_grading_requires_submission_and_respects_original_points(attempt, judge):
+    payload = answer_payload(attempt.task.contents)
+    draft = await attempt.save(payload)
+
+    async def score(points):
+        return await attempt.save(
+            {}, attempt.instructor, grade=points, manually_graded=True,
+            assignment_task_submission_uuid=draft.assignment_task_submission_uuid,
+        )
+
+    with pytest.raises(HTTPException) as early:
+        await score(90)
+    assert early.value.status_code == 409
+    judge.verify.side_effect = ValueError("No TypeScript")
+    await attempt.submit()
+    with pytest.raises(HTTPException) as late:
+        await attempt.save(payload)
+    assert late.value.status_code == 403
+    await attempt.edit(max_grade_value=200)
+    with pytest.raises(HTTPException) as excessive:
+        await score(101)
+    assert excessive.value.status_code == 422
+    await score(100)
+    assert await attempt.grade() == {"finalized": False, "reason": "instructor_review"}
