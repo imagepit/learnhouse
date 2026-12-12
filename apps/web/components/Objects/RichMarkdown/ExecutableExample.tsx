@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   LOCAL_PYTHON_LANGUAGE_ID, LOCAL_TYPESCRIPT_LANGUAGE_ID, localResultStatus, type runLocalCode,
@@ -64,14 +64,18 @@ export function InvalidExecutableExample() {
 }
 
 type RunResult = Awaited<ReturnType<typeof runLocalCode>>[number]
+export type ExampleDraft = { code: string; stdin: string }
+export const LessonExampleDrafts = createContext<Map<string, ExampleDraft> | null>(null)
 
 export default function ExecutableExample({ example }: { example: Example }) {
   const { t } = useTranslation()
   const languageId = example.language === 'typescript' ? LOCAL_TYPESCRIPT_LANGUAGE_ID :
     example.language === 'python' ? LOCAL_PYTHON_LANGUAGE_ID : null
   const runtime = useLocalRuntime(languageId)
-  const [code, setCode] = useState(example.source)
-  const [stdin, setStdin] = useState(example.stdin)
+  const drafts = useContext(LessonExampleDrafts)
+  const draftKey = useMemo(() => JSON.stringify(fields.map(field => example[field])), [example])
+  const [{ code, stdin }, setDraft] = useState<ExampleDraft>(() =>
+    drafts?.get(draftKey) ?? { code: example.source, stdin: example.stdin })
   const [verified, setVerified] = useState<boolean | null>(null)
   const [replaying, setReplaying] = useState(false)
   const [running, setRunning] = useState(false)
@@ -103,12 +107,19 @@ export default function ExecutableExample({ example }: { example: Example }) {
     }
   }
 
-  function reset() {
-    setCode(example.source)
-    setStdin(example.stdin)
+  function updateDraft(code: string, stdin: string) {
+    const draft = { code, stdin }
+    if (code === example.source && stdin === example.stdin) drafts?.delete(draftKey)
+    else drafts?.set(draftKey, draft)
+    setDraft(draft)
     setResult(null)
   }
 
+  function reset() {
+    updateDraft(example.source, example.stdin)
+  }
+
+  const edited = code !== example.source || stdin !== example.stdin
   const canReplay = verified === true && example.output !== null
   const runFailure = result && result.status.id !== 3 ? localResultStatus(result) : null
   return <section className="lh-exec-example" aria-label={t('lesson_example.label', { id: example.id })}>
@@ -119,12 +130,12 @@ export default function ExecutableExample({ example }: { example: Example }) {
     <label>
       {t('lesson_example.source')}
       <textarea rows={4} value={code} readOnly={!ready || running} spellCheck={false}
-        autoCapitalize="off" onChange={event => { setCode(event.target.value); setResult(null) }} />
+        autoCapitalize="off" onChange={event => updateDraft(event.target.value, stdin)} />
     </label>
     {(ready || stdin !== '' || example.stdin !== '') && <label>
       {t('lesson_example.stdin')}
       <textarea rows={2} value={stdin} readOnly={!ready || running} spellCheck={false}
-        autoCapitalize="off" onChange={event => { setStdin(event.target.value); setResult(null) }} />
+        autoCapitalize="off" onChange={event => updateDraft(code, event.target.value)} />
     </label>}
     <div className="lh-exec-actions">
       <button type="button" disabled={!canReplay} aria-expanded={canReplay && replaying}
@@ -148,7 +159,14 @@ export default function ExecutableExample({ example }: { example: Example }) {
     {verified !== false && example.output === null && <p>{t('lesson_example.unrecorded')}</p>}
     {canReplay && replaying && <div className="lh-exec-recorded">
       <strong>{t('lesson_example.recorded_output')}</strong>
+      {edited && <p>{t('lesson_example.draft_differs')}</p>}
       <ExampleOutput text={example.output || t('local_judge0.empty_output')} />
+      {edited && <details>
+        <summary>{t('lesson_example.view_original')}</summary>
+        <ExampleOutput text={example.source} />
+        <strong>{t('lesson_example.stdin')}</strong>
+        <ExampleOutput text={example.stdin || t('lesson_example.empty_stdin')} />
+      </details>}
     </div>}
     {result && <div className="lh-exec-local" role="status">
       <strong>{t('lesson_example.local_output')}</strong>

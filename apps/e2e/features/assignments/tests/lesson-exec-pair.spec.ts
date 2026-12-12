@@ -119,8 +119,8 @@ test('replays only verified recorded text at 390px without requesting Judge0', {
   await screenshot(card, info.outputPath('lesson-offline-390.png'))
   await replay.focus()
   await page.keyboard.press('Enter')
-  await expect(card.locator('.lh-exec-recorded pre')).toHaveText('<b>42</b>')
-  await expect(card.locator('.lh-exec-recorded pre b')).toHaveCount(0)
+  await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('<b>42</b>')
+  await expect(card.locator('.lh-exec-recorded > pre b')).toHaveCount(0)
   const bounds = await card.boundingBox()
   expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(390)
   await screenshot(card, info.outputPath('lesson-replay-390.png'))
@@ -181,21 +181,39 @@ test('keeps edits through permission refusal, unsupported runtime, disconnect an
   await connect(page, card)
   await expect(ready).toBeVisible()
   expect(judge.sent.map(item => atob(item.source_code))).toEqual([probe])
+  const replay = card.getByRole('button', { name: 'Replay recorded example' })
+  const recording = card.locator('.lh-exec-recorded')
+  const mismatch = recording.getByText('Your code or standard input differs from the recording.')
+  await replay.click()
+  await expect(recording.getByText('Recorded output from the original example')).toBeVisible()
+  await expect(mismatch).toHaveCount(0)
+  await card.getByRole('textbox', { name: 'Standard input' }).fill('14')
+  await expect(mismatch).toBeVisible()
+  await card.getByRole('textbox', { name: 'Standard input' }).fill('21')
+  await expect(mismatch).toHaveCount(0)
   const edited = original.replace('* 2', '* 3')
   await code.fill(edited)
+  await expect(mismatch).toBeVisible()
   await card.getByRole('textbox', { name: 'Standard input' }).fill('14')
   await disconnect.click()
   await expect(code).toHaveAttribute('readonly')
   await expect(code).toHaveValue(edited)
+  await card.getByRole('button', { name: 'Hide recorded output' }).click()
+  await replay.click()
+  await expect(mismatch).toBeVisible()
+  await recording.getByText('View the original code and standard input').click()
+  await expect(recording.locator('details pre')).toHaveText([original, '21'])
+  await expect(card.locator('.lh-exec-local')).toHaveCount(0)
+  expect(judge.sent).toHaveLength(1)
   await connect(page, card)
   await expect(ready).toBeVisible()
   await expect(code).toBeEditable()
   await expect(card.getByRole('textbox', { name: 'Standard input' })).toHaveValue('14')
   await card.getByRole('textbox', { name: 'Standard input' }).fill('7')
-  await card.getByRole('button', { name: 'Replay recorded example' }).click()
   await run.click()
+  await expect(card.locator('.lh-exec-local strong')).toHaveText('Your run on this computer')
   await expect(card.locator('.lh-exec-local pre')).toHaveText('21')
-  await expect(card.locator('.lh-exec-recorded pre')).toHaveText('<b>42</b>')
+  await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('<b>42</b>')
   expect(judge.sent.at(-1)).toEqual({ language_id: 74, source_code: btoa(edited), stdin: btoa('7') })
   await screenshot(card, info.outputPath('lesson-local-desktop.png'))
 
@@ -208,7 +226,7 @@ test('keeps edits through permission refusal, unsupported runtime, disconnect an
     await run.click()
     await expect(card.getByText(message, { exact: true })).toBeVisible()
     await expect(code).toHaveValue(edited)
-    await expect(card.locator('.lh-exec-recorded pre')).toHaveText('<b>42</b>')
+    await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('<b>42</b>')
   }
   await expect(code).toHaveAttribute('readonly')
   judge.setMode('ready')
@@ -216,7 +234,95 @@ test('keeps edits through permission refusal, unsupported runtime, disconnect an
   await expect(ready).toBeVisible()
   await card.getByRole('button', { name: 'Reset to original' }).click()
   await expect(code).toHaveValue(original)
+  await expect(mismatch).toHaveCount(0)
+  await expect(recording.locator('details')).toHaveCount(0)
+  await expect(card.locator('.lh-exec-local')).toHaveCount(0)
   await expect(card.getByRole('textbox', { name: 'Standard input' })).toHaveValue('21')
+})
+
+test('keeps code and standard input in lesson memory across sections', { tag: '@imagepit' }, async ({ page }) => {
+  await mockJudge0(page)
+  const s = await setupScenario('lesson-exec-pair-drafts', {
+    courseName: 'Draft isolation', assignmentTitle: 'Example course fixture', tasks: [],
+  })
+  const sections = [
+    ['First example', fence('first', recorded)],
+    ['Second example', fence('second', recorded)],
+  ].flatMap(([title, source]) => [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: title }] },
+    { type: 'blockRichMarkdown', attrs: { source } },
+  ])
+  const createLesson = (name: string, content: typeof sections) => req<{ activity_uuid: string }>(
+    'POST', `/activities/?coursechapter_id=${s.seeded.chapterId}&org_id=${s.org.id}`, s.adminToken, {
+      name, chapter_id: s.seeded.chapterId, activity_type: 'TYPE_DYNAMIC', activity_sub_type: 'SUBTYPE_DYNAMIC_PAGE',
+      extra_metadata: { reader_layout: 'sections', outline: { documentId: randomUUID() } },
+      published: true, content: { type: 'doc', content },
+    },
+  )
+  const lesson = await createLesson('Draft sections', sections)
+  const other = await createLesson('Other lesson', sections.slice(0, 2))
+  await page.goto(`${BASE_URL}/course/${s.bareCourseUuid}/activity/${lesson.activity_uuid.replace('activity_', '')}`)
+
+  const first = example(page, 'first')
+  const code = first.getByRole('textbox', { name: 'Source code' })
+  const stdin = first.getByRole('textbox', { name: 'Standard input' })
+  const edited = original.replace('* 2', '* 3')
+  const next = page.locator('.lesson-section-nav').getByRole('link', { name: /Second example/ })
+  await connect(page, first)
+  await expect(code).toBeEditable()
+  await code.fill(edited)
+  await stdin.fill('7')
+
+  const pollUrl = `${endpoint}/submissions/${token}*`
+  let finishPoll = () => {}
+  const pendingPoll = new Promise<void>(resolve => { finishPoll = resolve })
+  await page.route(pollUrl, async route => {
+    await pendingPoll
+    await route.fulfill({ json: { status: { id: 3, description: 'Accepted' }, stdout: btoa('21\n') } })
+  }, { times: 1 })
+  try {
+    const poll = page.waitForRequest(pollUrl)
+    await first.getByRole('button', { name: 'Run on this computer' }).click()
+    const request = await poll
+    const [failed] = await Promise.all([
+      page.waitForEvent('requestfailed', { predicate: failed => failed === request, timeout: 5000 }),
+      next.click(),
+    ])
+    expect(failed.failure()?.errorText).toBe('net::ERR_ABORTED')
+  } finally {
+    finishPoll()
+  }
+  await expect(first).toHaveCount(0)
+  const second = example(page, 'second')
+  await expect(second.getByRole('textbox', { name: 'Source code' })).toHaveValue(original)
+  await expect(second.getByRole('textbox', { name: 'Standard input' })).toHaveValue('21')
+  await page.goBack()
+  await expect(code).toHaveValue(edited)
+  await expect(stdin).toHaveValue('7')
+  await expect(code).toHaveAttribute('readonly')
+  await expect(stdin).toHaveAttribute('readonly')
+  await expect(first.locator('.lh-exec-local')).toHaveCount(0)
+
+  await connect(page, first)
+  await first.getByRole('button', { name: 'Reset to original' }).click()
+  await next.click()
+  await page.goBack()
+  await expect(code).toHaveValue(original)
+  await expect(stdin).toHaveValue('21')
+
+  await connect(page, first)
+  await expect(code).toBeEditable()
+  await code.fill(edited)
+  await stdin.fill('7')
+  await page.getByRole('button', { name: /Next.*Other lesson/i }).first().click()
+  await expect(page).toHaveURL(new RegExp(`/activity/${other.activity_uuid.replace('activity_', '')}`))
+  await expect(code).toHaveValue(original)
+  await expect(stdin).toHaveValue('21')
+  await expect(code).toHaveAttribute('readonly')
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/activity/${lesson.activity_uuid.replace('activity_', '')}`))
+  await expect(code).toHaveValue(original)
+  await expect(stdin).toHaveValue('21')
 })
 
 test('runs edited TypeScript and preserves the draft after real Judge0 errors in Chrome', { tag: '@imagepit' }, async ({ page }, info) => {
@@ -235,7 +341,7 @@ test('runs edited TypeScript and preserves the draft after real Judge0 errors in
   await code.fill(edited)
   await run.click()
   await expect(card.locator('.lh-exec-local pre')).toHaveText('63')
-  await expect(card.locator('.lh-exec-recorded pre')).toHaveText('42')
+  await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('42')
   await screenshot(card, info.outputPath('lesson-chrome-real.png'))
   for (const [source, message] of [
     ['const invalid: number = "text";', 'Compilation failed.'],
