@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { test, expect } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -62,7 +63,7 @@ const example = {
   stdin: '入力\n', runtimeVersion: 'TypeScript 5.9.3', output: '<b>確認</b>\n',
   sha256: '',
 }
-example.sha256 = new Bun.CryptoHasher('sha256').update(JSON.stringify(Object.values(example).slice(0, -1))).digest('hex')
+example.sha256 = createHash('sha256').update(JSON.stringify(Object.values(example).slice(0, -1))).digest('hex')
 const fence = '```lh-exec\n' + JSON.stringify(example) + '\n```'
 
 test('only enables standalone executable fences when the lesson opts in', () => {
