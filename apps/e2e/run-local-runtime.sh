@@ -13,7 +13,11 @@ origin="http://localhost:$port"
 db_password=$(openssl rand -hex 24)
 export E2E_BASE_URL="$origin"
 export E2E_ADMIN_EMAIL=admin@school.dev
-export E2E_ADMIN_PASSWORD="E2E!$(openssl rand -hex 24)"
+E2E_ADMIN_PASSWORD=$(openssl rand -hex 24)
+export E2E_ADMIN_PASSWORD
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  echo "::add-mask::$E2E_ADMIN_PASSWORD"
+fi
 
 cleanup() {
   docker rm -fv "$app" "$db" "$redis" >/dev/null 2>&1 || true
