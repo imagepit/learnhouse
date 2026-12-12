@@ -40,7 +40,7 @@ type Submission = { language_id: number; source_code: string; stdin: string }
 
 async function mockJudge0(page: Page) {
   const sent: Submission[] = []
-  let mode: 'auth' | 'unsupported' | 'compile' | 'ready' | 'offline' = 'ready'
+  let mode: 'auth' | 'unsupported' | 'compile' | 'ready' | 'offline' | 'pending' = 'ready'
   let output = '42\n'
 
   await page.route(`${endpoint}/**`, async route => {
@@ -58,6 +58,7 @@ async function mockJudge0(page: Page) {
       return route.fulfill({ status: 201, json: { token } })
     }
     if (path === `/submissions/${token}`) {
+      if (mode === 'pending') return
       const json = mode === 'compile'
         ? { status: { id: 6, description: 'Compilation Error' }, compile_output: btoa('TS2322: Type mismatch') }
         : { status: { id: 3, description: 'Accepted' }, stdout: btoa(output) }
@@ -138,6 +139,54 @@ test('接続拒否、Pythonのみの環境、コンパイル不能を区別し�
   expect((await getMySubmission(scenario.seeded.assignmentUuid, studentToken)).submission_status).toBe('SUBMITTED')
 })
 
+test('片方を切断すると同じタブの両方の接続と進行中の実行が解除される', { tag: '@imagepit' }, async ({ page }) => {
+  const loopback = await mockJudge0(page)
+  const { assignment } = await openAssignment(page, [
+    codeTask('Python', 71, { publicTest }),
+    codeTask('TypeScript', 74, { publicTest }),
+  ])
+
+  page.once('dialog', dialog => dialog.accept(fakeKey))
+  await assignment.localConnect().first().click()
+  const ready = page.getByText('Local language runtime is ready.', { exact: true })
+  await expect(ready).toHaveCount(1)
+  await assignment.localConnect().click()
+  await expect(ready).toHaveCount(2)
+
+  const disconnect = page.getByRole('button', { name: 'Disconnect', exact: true })
+  const run = page.getByRole('button', { name: 'Run Tests', exact: true })
+  loopback.setMode('pending')
+  const [poll] = await Promise.all([
+    page.waitForRequest(request => request.url().startsWith(`${endpoint}/submissions/${token}?`)),
+    run.last().click(),
+  ])
+  await Promise.all([
+    page.waitForEvent('requestfailed', { predicate: request => request === poll, timeout: 5_000 }),
+    disconnect.first().click(),
+  ])
+
+  await expect(ready).toHaveCount(0)
+  await expect(disconnect).toHaveCount(0)
+  await expect(run).toHaveCount(0)
+  await expect(assignment.localConnect()).toHaveCount(2)
+  await expect(assignment.localConnect().last()).toBeEnabled()
+  expect(await page.evaluate(() => sessionStorage.getItem('learnhouse.localJudge0.key') === null)).toBe(true)
+  expect(loopback.sent.map(submission => submission.language_id)).toEqual([71, 74, 74])
+
+  loopback.setMode('ready')
+  let prompted = false
+  page.once('dialog', dialog => {
+    prompted = true
+    return dialog.accept(fakeKey)
+  })
+  await assignment.localConnect().last().click()
+  await expect(ready).toHaveCount(1)
+  await expect(assignment.localConnect()).toHaveCount(1)
+  expect(prompted).toBe(true)
+  await assignment.runCodeTests()
+  await assignment.expectLocalOutput('42')
+})
+
 test('実機のPythonとTypeScriptで公開テストとエラーを確認する', { tag: '@imagepit' }, async ({ page }) => {
   test.skip(process.env.E2E_LOCAL_JUDGE0 !== '1' || !process.env.E2E_LOCAL_JUDGE0_KEY,
     'Apple Silicon と OrbStack の専用 Judge0 を構成し、E2E_LOCAL_JUDGE0 と実行キーを設定した場合に実行する')
@@ -167,4 +216,62 @@ test('実機のPythonとTypeScriptで公開テストとエラーを確認する'
     }
     await page.getByRole('button', { name: 'Disconnect' }).click()
   }
+})
+
+test('実機のAPIから上限を指定しても言語ごとの実行制限が適用される', { tag: '@imagepit' }, async () => {
+  test.skip(process.env.E2E_LOCAL_JUDGE0 !== '1' || !process.env.E2E_LOCAL_JUDGE0_KEY,
+    '実機のJudge0を起動し、E2E_LOCAL_JUDGE0 と実行キーを設定した場合に実行する')
+  const headers = { 'X-Auth-Token': process.env.E2E_LOCAL_JUDGE0_KEY!, 'Content-Type': 'application/json' }
+
+  function submit(language_id: number, source_code: string, limits: Record<string, number>) {
+    return fetch(`${endpoint}/submissions?wait=false`, {
+      method: 'POST', headers, body: JSON.stringify({ language_id, source_code, ...limits }),
+    })
+  }
+
+  type Result = { status: { id: number }; time: string | null; wall_time: string | null; message: string | null }
+  async function result(languageId: number, source: string, limits: Record<string, number> = {}) {
+    const response = await submit(languageId, source, limits)
+    expect(response.status).toBe(201)
+    const { token } = await response.json() as { token: string }
+    let finished: Result | undefined
+    await expect.poll(async () => {
+      const poll = await fetch(`${endpoint}/submissions/${token}?fields=status,time,wall_time,message`, { headers })
+      expect(poll.status).toBe(200)
+      const data = await poll.json() as Result
+      if (data.status.id > 2) finished = data
+      return data.status.id
+    }, { timeout: 20_000 }).toBeGreaterThan(2)
+    return finished!
+  }
+
+  const aboveLimit = await submit(74, 'console.log(42);', { cpu_time_limit: 5, wall_time_limit: 8 })
+  expect(aboveLimit.status).toBe(422)
+  expect(await aboveLimit.json()).toMatchObject({ cpu_time_limit: expect.any(Array), wall_time_limit: expect.any(Array) })
+
+  const cpu = await result(74, 'while (true) {}', { cpu_time_limit: 2, cpu_extra_time: 5 })
+  expect(cpu.status.id).toBe(5)
+  expect(Number(cpu.time)).toBeGreaterThanOrEqual(2)
+  expect(Number(cpu.time)).toBeLessThan(2.4)
+
+  const zeroCpu = await result(74, 'while (true) {}', { cpu_time_limit: 0, cpu_extra_time: 5 })
+  expect(zeroCpu.status.id).toBe(5)
+  expect(Number(zeroCpu.time)).toBeGreaterThan(0)
+  expect(Number(zeroCpu.time)).toBeLessThan(0.5)
+
+  const wall = await result(74, 'setTimeout(() => console.log(42), 8000);', { wall_time_limit: 4 })
+  expect(wall.status.id).toBe(5)
+  expect(Number(wall.wall_time)).toBeGreaterThanOrEqual(4)
+  expect(Number(wall.wall_time)).toBeLessThan(4.5)
+
+  const python = await result(71, 'while True: pass', { cpu_time_limit: 2, cpu_extra_time: 0 })
+  expect(python.status.id).toBe(5)
+  expect(Number(python.time)).toBeGreaterThanOrEqual(1)
+  expect(Number(python.time)).toBeLessThan(1.4)
+
+  const unsupported = await result(50, 'int main(void) { return 0; }')
+  expect(unsupported).toMatchObject({
+    status: { id: 13 }, time: null, wall_time: null,
+    message: 'This local worker supports only Python (71) and TypeScript (74).',
+  })
 })

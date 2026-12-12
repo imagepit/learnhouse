@@ -50,9 +50,12 @@ jobs:
         working-directory: apps/e2e
         env:
           E2E_CLI: node ${{ github.workspace }}/apps/cli/dist/bin/learnhouse.js
-          E2E_ADMIN_PASSWORD: E2eTestAdmin!234
           E2E_PORT: '8080'
-        run: bun run test --grep-invert @imagepit
+        run: |
+          E2E_ADMIN_PASSWORD=$(openssl rand -hex 24)
+          export E2E_ADMIN_PASSWORD
+          echo "::add-mask::$E2E_ADMIN_PASSWORD"
+          bun run test --grep-invert @imagepit
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}

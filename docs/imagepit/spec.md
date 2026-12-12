@@ -116,9 +116,9 @@ APIは`GET /api/v1/courses/{course_uuid}/gradebook`、候補一覧は同パス�
 
 ブラウザーは`http://127.0.0.1:2358`へ接続し、利用者が入力したローカル実行キーを`sessionStorage`に保持します。教材から送るデータはソースコードと公開入力に限ります。期待出力との照合はブラウザーで行います。正式な提出・採点ではサーバーの処理を使います。練習の結果や接続状態は提出・成績に反映しません。
 
-利用者が接続を選ぶと、`checkLocalRuntime` は言語ID・名前を照合し、その言語の固定サンプルを一度実行します。期待値と一致した場合は `ready` を返します。失敗は `auth`（認証）、`unsupported`（非対応）、`disconnected`（通信・ワーカーの障害）、`timeout`（時間切れ）、`mismatch`（出力不一致）、`compile_error`（コンパイル失敗）、`runtime_error`（実行時エラー）を返します。画面は未接続を `idle`、確認中を `checking` とし、切断すると確認状態を破棄します。接続確認全体の期限はPython 8秒、TypeScript 15秒です。接続後の1件ごとの実行期限はPython 30秒、TypeScript 20秒です。
+利用者が接続を選ぶと、`checkLocalRuntime` は言語ID・名前を照合し、その言語の固定サンプルを一度実行します。期待値と一致した場合は `ready` を返します。失敗は `auth`（認証）、`unsupported`（非対応）、`disconnected`（通信・ワーカーの障害）、`timeout`（時間切れ）、`mismatch`（出力不一致）、`compile_error`（コンパイル失敗）、`runtime_error`（実行時エラー）を返します。画面は未接続を `idle`、確認中を `checking` とします。切断時は保存キーを消去し、同じタブの全ブロックで接続確認と結果取得を中断します。利用者がブロックで再接続するまでローカル実行はできません。接続確認全体の期限はPython 8秒、TypeScript 15秒です。接続後の1件ごとの実行期限はPython 30秒、TypeScript 20秒です。
 
-実行ワーカーはネットワーク接続を無効にし、PythonをCPU 1秒、実時間4秒、アドレス空間64,000 KiB、1プロセスに制限します。TypeScriptのコンパイルはCPU 5秒・実時間8秒、生成したJavaScriptの実行はCPU 2秒・実時間4秒です。どちらもアドレス空間1,024,000 KiB、16プロセス・スレッドに制限します。Docker Desktop（ARM64）で短いサンプルのAPI送信から結果取得までPython約2.3秒、TypeScript約4.2秒を確認しました。OrbStackでの検証は別途必要です。[導入と検証手順](../local-judge0.md) · [Webの実行処理](../../apps/web/services/code/localJudge0.ts) · [Compose設定](../../scripts/local-judge0/compose.yaml)
+実行ワーカーはネットワーク接続を無効にし、PythonをCPU 1秒、実時間4秒、アドレス空間64,000 KiB、1プロセスに制限します。TypeScriptのコンパイルはCPU 5秒・実時間8秒、生成したJavaScriptの実行はCPU 2秒・実時間4秒が上限です。TypeScriptの両処理はアドレス空間1,024,000 KiB、16プロセス・スレッドを上限とします。APIで時間を指定してもワーカーがTypeScriptの実行上限を適用し、CPU時間の猶予を無効にします。ワーカーは言語ID `71`・`74` 以外をコンパイル前に拒否します。Docker Desktop（ARM64）で短いサンプルのAPI送信から結果取得までPython約2.3秒、TypeScript約4.2秒を確認しました。OrbStackでの検証は別途必要です。[導入と検証手順](../local-judge0.md) · [Webの実行処理](../../apps/web/services/code/localJudge0.ts) · [Compose設定](../../scripts/local-judge0/compose.yaml)
 
 ## 計測・配備・バックアップ
 

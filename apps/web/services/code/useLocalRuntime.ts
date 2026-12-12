@@ -9,17 +9,29 @@ import {
   type LocalRuntimeStatus,
 } from './localJudge0'
 
+const disconnectEvent = 'learnhouse:local-judge0-disconnect'
+
 export function useLocalRuntime(languageId: number | null) {
   const operation = useRef<AbortController | null>(null)
   const key = useRef<string | null>(null)
   const [connection, setConnection] = useState<{ languageId: number; status: LocalRuntimeStatus } | null>(null)
   const status = connection && connection.languageId === languageId ? connection.status : 'idle'
 
-  useEffect(() => () => {
-    operation.current?.abort()
-    operation.current = null
-    key.current = null
-    setConnection(null)
+  useEffect(() => {
+    if (languageId === null) return
+
+    function resetConnection() {
+      operation.current?.abort()
+      operation.current = null
+      key.current = null
+      setConnection(null)
+    }
+
+    window.addEventListener(disconnectEvent, resetConnection)
+    return () => {
+      window.removeEventListener(disconnectEvent, resetConnection)
+      resetConnection()
+    }
   }, [languageId])
 
   async function connect(prompt: string) {
@@ -43,11 +55,8 @@ export function useLocalRuntime(languageId: number | null) {
   }
 
   function disconnect() {
-    operation.current?.abort()
-    operation.current = null
-    key.current = null
     forgetLocalJudge0Key()
-    setConnection(null)
+    window.dispatchEvent(new Event(disconnectEvent))
   }
 
   async function run(execution: Omit<LocalExecution, 'key'>) {
