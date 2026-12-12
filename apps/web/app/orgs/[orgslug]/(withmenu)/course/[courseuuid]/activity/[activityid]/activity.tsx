@@ -349,6 +349,9 @@ function ActivityClient(props: ActivityClientProps) {
         return (
           <Suspense fallback={<LoadingFallback />}>
             <Canva content={activity.content} activity={activity} courseUuid={course?.course_uuid} orgUuid={org?.org_uuid}
+              allowExecutableExamples={activity.activity_sub_type === 'SUBTYPE_DYNAMIC_PAGE' &&
+                typeof activity.extra_metadata?.outline?.documentId === 'string' &&
+                !!activity.extra_metadata.outline.documentId}
               sectionReader={sectionReader} chapterLabel={chapterLabel ?? undefined} />
           </Suspense>
         );

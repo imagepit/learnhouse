@@ -1,4 +1,18 @@
 {
+  "lesson_example": {
+    "label": "Executable example {{id}}",
+    "source": "Source code",
+    "stdin": "Standard input",
+    "recorded_runtime": "Recorded with {{version}}",
+    "offline": "Local runtime is disconnected. The code is read-only.",
+    "replay": "Replay recorded example",
+    "hide_recording": "Hide recorded output",
+    "reset": "Reset to original",
+    "recorded_output": "Recorded output",
+    "local_output": "Output from this computer",
+    "unrecorded": "No output was recorded for this example.",
+    "invalid": "The recorded example could not be verified."
+  },
   "local_judge0": {
     "run_tests": "Run Tests",
     "running": "Running…",

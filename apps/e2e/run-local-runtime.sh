@@ -2,6 +2,7 @@
 set -euo pipefail
 
 image_ref=${1:?Usage: bash run-local-runtime.sh LOCAL_LEARNHOUSE_IMAGE}
+shift
 cd "$(dirname "$0")"
 
 network="lh-local-runtime-$(openssl rand -hex 6)"
@@ -49,4 +50,7 @@ docker run -d --name "$app" --network "$network" -p "127.0.0.1:$port:80" \
   -e "LEARNHOUSE_INITIAL_ADMIN_EMAIL=$E2E_ADMIN_EMAIL" \
   -e "LEARNHOUSE_INITIAL_ADMIN_PASSWORD=$E2E_ADMIN_PASSWORD" "$image_ref" >/dev/null
 
-bun run test local-runtime.spec.ts
+if (( $# == 0 )); then
+  set -- local-runtime.spec.ts
+fi
+bun run test "$@"

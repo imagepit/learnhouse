@@ -5,6 +5,7 @@ import { splitLessonSections } from './lessonSections'
 import { useEditor, EditorContent } from '@tiptap/react'
 
 import EditorOptionsProvider from '@components/Contexts/Editor/EditorContext'
+import { LessonExecutableExamples } from '@components/Objects/Editor/Extensions/RichMarkdown/RichMarkdownBlockView'
 import TableOfContents from './TableOfContents'
 import { getActivityExtensions, normalizeActivityContent } from './activityExtensions'
 import AICanvaToolkit from './AI/AICanvaToolkit'
@@ -12,6 +13,7 @@ import AICanvaToolkit from './AI/AICanvaToolkit'
 interface Editor {
   content: string | JSONContent
   sectionReader?: boolean
+  allowExecutableExamples?: boolean
   chapterLabel?: string
   activity: any
   hideTableOfContents?: boolean
@@ -66,7 +68,9 @@ function CanvaBody(props: Editor) {
         <AICanvaToolkit activity={props.activity} editor={editor} />
         <div className="canva-content-wrapper">
           {!props.hideTableOfContents && <TableOfContents editor={editor} />}
-          <EditorContent editor={editor} />
+          <LessonExecutableExamples.Provider value={props.allowExecutableExamples === true}>
+            <EditorContent editor={editor} />
+          </LessonExecutableExamples.Provider>
         </div>
       </div>
     </EditorOptionsProvider>

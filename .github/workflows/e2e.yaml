@@ -9,13 +9,13 @@ permissions:
 # apps/e2e/features/.
 #
 # The published-image suite runs on demand and nightly. The IMAGEPIT PR
-# check builds the proposed fork image and runs the local runtime spec.
+# check builds the proposed fork image and runs the local runtime specs.
 on:
   workflow_dispatch:
   schedule:
     - cron: '0 3 * * *' # nightly at 03:00 UTC
   pull_request:
-    branches: [imagepit-main]
+    branches: [imagepit-main, imagepit/lh43-typescript]
 
 jobs:
   e2e:
@@ -88,7 +88,7 @@ jobs:
         working-directory: apps/web
         run: |
           bun install --frozen-lockfile
-          bun test tests/local-judge0.test.mjs
+          bun test tests/local-judge0.test.mjs tests/rich-markdown.test.mjs
 
       - name: Install Playwright
         working-directory: apps/e2e
@@ -97,7 +97,7 @@ jobs:
           bunx playwright install --with-deps chromium
 
       - name: Verify local practice in the fork image
-        run: bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify
+        run: bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify local-runtime.spec.ts lesson-exec-pair.spec.ts
 
       - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
@@ -106,4 +106,5 @@ jobs:
           path: |
             apps/e2e/test-results/**/before-connection.png
             apps/e2e/test-results/**/after-practice.png
+            apps/e2e/test-results/**/lesson-*.png
           retention-days: 7
