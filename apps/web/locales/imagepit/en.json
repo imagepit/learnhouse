@@ -8,7 +8,7 @@
     "duplicate_id": "Give each blank a unique ID.",
     "scoring": "Scoring method",
     "behavior": "Compilation and test output",
-    "exact": "Exact match (case-sensitive)",
+    "exact": "Exact match (ignore surrounding whitespace, case-sensitive)",
     "reference_answer": "Reference answer for {{id}}",
     "grading_language": "Official grading language ID",
     "grading_language_help": "Enter the TypeScript ID verified on the assignment grading server.",

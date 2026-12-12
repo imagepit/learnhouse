@@ -6,6 +6,12 @@
   },
   "modified": [
     {
+      "path": "apps/api/src/tests/lms_import/test_import_pipeline.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "取り込んだ課題の版の再生成と不正な定義のロールバックを検証する"
+    },
+    {
       "path": "apps/api/src/routers/code_execution.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
@@ -159,7 +165,7 @@
       "path": "apps/api/src/services/courses/transfer/import_service.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "コースインポート時にOutline画像参照を保持し、ZIPの画像登録情報を除外"
+      "reason": "コースインポート時にOutline画像参照を保持し、ZIPの画像登録情報を除外する。コード穴埋めの定義を再検証し、版を再生成する"
     },
     {
       "path": "apps/api/src/tests/courses/test_activity_metadata.py",

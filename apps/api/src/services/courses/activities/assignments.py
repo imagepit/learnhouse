@@ -796,7 +796,7 @@ async def _grade_code_task_async(task, task_submission):
         answers = {answer["id"]: answer["value"] for answer in verified["answers"]}
         for blank in contents["blanks"]:
             value = answers[blank["id"]]
-            if not value.strip() or (blank["mode"] == "exact" and value != blank["answer"]):
+            if not value.strip() or (blank["mode"] == "exact" and value.strip() != blank["answer"].strip()):
                 return 0
         source_code = code_blanks.restore_source(contents["template"], verified["answers"])
         language_id = contents["language_id"]

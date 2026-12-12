@@ -235,7 +235,7 @@ run();`,
     const activity = new AssignmentPage(page)
     await activity.open(scenario.bareCourseUuid, scenario.bareActivityUuid)
     for (const [id, value] of Object.entries({
-      type: 'unknown', operator: 'typeof', first: 'try', promise: 'await', failure: 'catch',
+      type: ' unknown ', operator: 'typeof', first: 'try', promise: 'await', failure: 'catch',
     })) {
       await blank(page, id).fill(value)
     }

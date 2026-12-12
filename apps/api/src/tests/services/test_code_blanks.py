@@ -7,15 +7,21 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import HTTPException
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.courses.assignments import (
+    ASSIGNMENT_MARKDOWN_LIMIT,
     AssignmentTaskCreate,
+    AssignmentTaskSubmission,
+    AssignmentTaskSubmissionCreate,
     AssignmentTaskSubmissionUpdate,
     AssignmentTaskTypeEnum,
     AssignmentTaskUpdate,
+    AssignmentUserSubmission,
     AssignmentUserSubmissionStatus,
 )
 from src.db.trails import Trail
+from src.db.users import APITokenUser
 from src.routers import code_execution
 from src.services.courses.activities import assignments, code_blanks
 from src.services.courses.certifications import are_course_assignments_passed
@@ -129,7 +135,25 @@ async def test_grading_ignores_client_code_language_snapshot_and_practice(judge)
     assert all(item[1] == 174 and "const value: unknown" in item[2] and "fake source" not in item[2] for item in sent)
 
 
-@pytest.mark.parametrize("value", ["", "UNKNOWN"])
+async def test_exact_blank_ignores_outer_whitespace_without_changing_source_or_answers(judge):
+    contents = code_blanks.validate_definition(definition(blanks=[
+        {"id": "type", "mode": "exact", "answer": "\tunknown "},
+        {"id": "expression", "mode": "behavior"},
+    ]), 100)
+    task = SimpleNamespace(contents=contents, max_grade_value=100)
+    value = "  unknown\t "
+    payload = answer_payload(contents, type_=value)
+    saved_payload = code_blanks.validate_submission(contents, payload, 100, final=True)
+    submission = SimpleNamespace(task_submission=saved_payload)
+
+    assert await assignments._grade_code_task_async(task, submission) == 100
+    assert contents["blanks"][0]["answer"] == "\tunknown "
+    assert payload["answers"][0]["value"] == saved_payload["answers"][0]["value"] == value
+    expected_source = f"const value: {value} = JSON.parse(read());\nconsole.log(String(value))"
+    assert [call.args[2] for call in judge.submit.await_args_list] == [expected_source, expected_source]
+
+
+@pytest.mark.parametrize("value", ["", " \t ", " UNKNOWN\t"])
 async def test_unanswered_or_case_mismatched_exact_blanks_score_zero(judge, value):
     contents = code_blanks.validate_definition(definition(), 100)
     task = SimpleNamespace(contents=contents, max_grade_value=100)
@@ -429,3 +453,191 @@ async def test_manual_grading_requires_submission_and_respects_original_points(a
     assert excessive.value.status_code == 422
     await score(100)
     assert await attempt.grade() == {"finalized": False, "reason": "instructor_review"}
+
+
+async def test_learner_cannot_overwrite_another_users_code_blank_draft(attempt, db):
+    original = await attempt.save(answer_payload(attempt.task.contents), attempt.instructor)
+
+    with pytest.raises(HTTPException) as error:
+        await attempt.save(
+            answer_payload(attempt.task.contents, expression="0"),
+            assignment_task_submission_uuid=original.assignment_task_submission_uuid,
+        )
+
+    assert error.value.status_code == 403
+    assert error.value.detail == "You can only update your own submissions."
+    stored = await db.get(AssignmentTaskSubmission, original.id)
+    assert stored.user_id == attempt.instructor.id
+    assert stored.task_submission == original.task_submission
+
+
+async def test_handed_in_code_blanks_cannot_be_saved_by_token_or_deleted_by_instructor(
+    attempt, judge, db, course, regular_user, mock_request,
+):
+    draft = await attempt.save(answer_payload(attempt.task.contents))
+    handed_in = await attempt.submit()
+    assert handed_in.submission_status == AssignmentUserSubmissionStatus.GRADED
+
+    token = APITokenUser(org_id=course.org_id, rights={"assignments": {"action_create": True}})
+    with pytest.raises(HTTPException) as save_error:
+        await assignments.handle_assignment_task_submission(
+            mock_request, attempt.task.assignment_task_uuid,
+            AssignmentTaskSubmissionUpdate(
+                task_submission=answer_payload(attempt.task.contents, expression="0"),
+            ),
+            token, db, on_behalf_of_user_id=regular_user.id,
+        )
+    assert save_error.value.status_code == 409
+    assert save_error.value.detail == "This attempt has already been handed in."
+
+    with pytest.raises(HTTPException) as delete_error:
+        await assignments.delete_assignment_task_submission(
+            mock_request, draft.assignment_task_submission_uuid, attempt.instructor, db,
+        )
+    assert delete_error.value.status_code == 409
+    assert delete_error.value.detail == "Reject the whole attempt to remove its submitted answers."
+    stored = await db.get(AssignmentTaskSubmission, draft.id)
+    assert stored.task_submission == draft.task_submission
+    assert stored.grade == 100
+    assert (await attempt.grade())["grade"] == 100
+
+
+async def test_legacy_update_endpoint_rejects_code_blank_submissions(attempt, db, mock_request):
+    draft = await attempt.save(answer_payload(attempt.task.contents))
+    update = AssignmentTaskSubmissionCreate.model_validate(draft, update={
+        "task_submission": {"source_code": "console.log(0)"}, "grade": 100,
+    })
+
+    with pytest.raises(HTTPException) as error:
+        await assignments.update_assignment_task_submission(
+            mock_request, draft.assignment_task_submission_uuid, update, attempt.instructor, db,
+        )
+
+    assert error.value.status_code == 409
+    assert error.value.detail == "Use the assignment task submission endpoint for code blanks."
+    stored = await db.get(AssignmentTaskSubmission, draft.id)
+    assert stored.task_submission == draft.task_submission
+    assert stored.grade == 0
+
+
+@pytest.mark.parametrize("has_draft", [False, True])
+async def test_code_blank_answers_are_rejected_after_switch_to_full_code(attempt, db, has_draft):
+    payload = answer_payload(attempt.task.contents)
+    draft = await attempt.save(payload) if has_draft else None
+    await attempt.edit(contents={"language_id": 174, "test_cases": []})
+
+    with pytest.raises(HTTPException) as save_error:
+        await attempt.save(payload)
+    assert save_error.value.status_code == 409
+    assert save_error.value.detail == "Reload the task and review the current format."
+
+    if draft is not None:
+        with pytest.raises(HTTPException) as submit_error:
+            await attempt.submit()
+        assert submit_error.value.status_code == 409
+        assert submit_error.value.detail == "Reload and save answers for the current task format."
+        stored = await db.get(AssignmentTaskSubmission, draft.id)
+        assert stored.task_submission == draft.task_submission
+    attempt.audit.assert_not_awaited()
+
+
+async def test_same_version_regrade_recalculates_normal_task_and_keeps_code_blank_points(
+    attempt, judge, db, assignment, course, regular_user, mock_request,
+):
+    code_draft = await attempt.save(answer_payload(attempt.task.contents))
+    short_task = await assignments.create_assignment_task(
+        mock_request, assignment.assignment_uuid,
+        AssignmentTaskCreate(
+            title="Sum", description="", hint="", assignment_type=AssignmentTaskTypeEnum.SHORT_ANSWER,
+            max_grade_value=25, contents={"correct_answers": ["5"], "match_mode": "exact"},
+        ),
+        attempt.instructor, db,
+    )
+    short_draft = await assignments.handle_assignment_task_submission(
+        mock_request, short_task.assignment_task_uuid,
+        AssignmentTaskSubmissionUpdate(task_submission={"answer": "4"}), regular_user, db,
+    )
+    handed_in = await attempt.submit()
+    assert handed_in.submission_status == AssignmentUserSubmissionStatus.GRADED
+    assert (await attempt.grade())["grade"] == 100
+    judge.verify.reset_mock()
+    judge.submit.reset_mock()
+
+    await assignments.update_assignment_task(
+        mock_request, short_task.assignment_task_uuid,
+        AssignmentTaskUpdate(contents={"correct_answers": ["4"], "match_mode": "exact"}),
+        attempt.instructor, db,
+    )
+
+    result = await attempt.grade()
+    assert result["grade"] == result["max_grade"] == 125
+    code_row = await db.get(AssignmentTaskSubmission, code_draft.id)
+    short_row = await db.get(AssignmentTaskSubmission, short_draft.id)
+    assert code_row.grade == 100
+    assert code_row.task_submission == code_draft.task_submission
+    assert not code_row.manually_graded
+    assert short_row.grade == 25
+    judge.verify.assert_not_awaited()
+    judge.submit.assert_not_awaited()
+    attempt.reconciled.assert_awaited_once_with(mock_request, regular_user.id, course, db)
+
+
+async def test_grading_stops_if_another_session_reopens_the_attempt(
+    attempt, judge, db, engine, assignment, course, regular_user, mock_request, monkeypatch,
+):
+    await attempt.save(answer_payload(attempt.task.contents))
+    handed_in = await attempt.submit()
+    graded = await db.get(AssignmentUserSubmission, handed_in.id)
+    assert graded.submission_status == AssignmentUserSubmissionStatus.GRADED
+    await db.commit()
+    monkeypatch.setattr(assignments, "revoke_user_certificate", AsyncMock())
+    monkeypatch.setattr(assignments, "sync_trailrun_status", AsyncMock())
+
+    async with AsyncSession(engine, expire_on_commit=False) as retry_session:
+        await assignments.retry_assignment_submission(
+            mock_request, assignment.assignment_uuid, regular_user, retry_session,
+        )
+    assert graded.submission_status == AssignmentUserSubmissionStatus.GRADED
+    judge.submit.reset_mock()
+    attempt.audit.reset_mock()
+
+    assert await assignments._apply_grade_and_finalize(
+        assignment, course, regular_user.id, graded, db, auto_graded=True,
+    ) == {"finalized": False, "reason": "attempt_not_handed_in"}
+    assert graded.submission_status == AssignmentUserSubmissionStatus.PENDING
+    assert graded.grade == 0
+    assert graded.grade_snapshot is None
+    judge.submit.assert_not_awaited()
+    attempt.audit.assert_not_awaited()
+
+
+async def test_legacy_full_code_attempt_awaits_review_after_switch_to_code_blanks(
+    attempt, db, assignment,
+):
+    assignment.auto_grading = False
+    await db.commit()
+    await attempt.edit(contents={"language_id": 174, "test_cases": []})
+    await attempt.save({"source_code": "console.log(42)", "language_id": 174})
+    handed_in = await attempt.submit()
+    assert handed_in.submission_status == AssignmentUserSubmissionStatus.SUBMITTED
+
+    await attempt.edit(contents=definition())
+
+    assert await attempt.grade() == {"finalized": False, "reason": "instructor_review"}
+
+
+@pytest.mark.parametrize(("text_format", "text", "detail"), [
+    ("html", "<p>Question</p>", "Unknown assignment text format"),
+    ("markdown", 42, "Invalid Markdown question text"),
+    ("markdown", "x" * (ASSIGNMENT_MARKDOWN_LIMIT + 1), "Invalid assignment Markdown content"),
+], ids=["unknown-format", "non-text-markdown", "oversize-markdown"])
+async def test_task_update_rejects_invalid_question_markdown(attempt, text_format, text, detail):
+    with pytest.raises(HTTPException) as error:
+        await attempt.edit(
+            assignment_type=AssignmentTaskTypeEnum.QUIZ,
+            contents={"questions": [{"questionTextFormat": text_format, "questionText": text}]},
+        )
+
+    assert error.value.status_code == 422
+    assert error.value.detail == detail
+    assert await attempt.read(attempt.instructor) == attempt.task.contents

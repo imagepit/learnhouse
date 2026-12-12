@@ -443,3 +443,76 @@ async def test_library_files_go_to_object_storage_when_enabled(db, org, admin_us
     else:
         assert result.successful == 0 and "library file" in result.courses[0].error
         assert media == []
+
+
+def _add_blank_task(extract, **overrides):
+    path = next(extract.rglob("assignment.json"))
+    data = json.loads(path.read_text())
+    task = {
+        "assignment_type": "CODE",
+        "contents": {
+            "format": "code_blanks",
+            "template": "const x: {{type}} = 1;",
+            "language_id": 74,
+            "blanks": [{"id": "type", "mode": "exact", "answer": "unknown"}],
+            "test_cases": [{"id": "first", "expectedStdout": ""}],
+            "version": "exported",
+            "version_salt": "exported",
+        },
+        **overrides,
+    }
+    data["tasks"].append(task)
+    path.write_text(json.dumps(data))
+
+
+async def test_import_code_blanks_regenerates_version_and_preserves_form(db, org, admin_user, mock_request,
+                                                                       tmp_path, import_env):
+    temp_id, key = _write_package(tmp_path, import_env["imports"])
+    extract = import_env["imports"] / temp_id / "extracted"
+    for _ in range(2):
+        _add_blank_task(extract)
+    _add_blank_task(extract, assignment_type="FORM", contents={
+        "questions": [{"questionTextFormat": "markdown", "questionText": "**TypeScript**"}],
+    })
+    result = await import_courses(mock_request, temp_id, org.id, ImportOptions(course_uuids=[key]), admin_user, db)
+    assert result.successful == 1, result.courses[0].error
+    tasks = (await db.execute(select(AssignmentTask))).scalars().all()
+    blanks = [t.contents for t in tasks if t.contents.get("format") == "code_blanks"]
+    assert len(blanks) == 2
+    for field in ("version", "version_salt"):
+        assert len({"exported", blanks[0][field], blanks[1][field]}) == 3
+    assert all(t["blanks"][0]["answer"] == "unknown" for t in blanks)
+    assert any(t.contents.get("questions") == [
+        {"questionTextFormat": "markdown", "questionText": "**TypeScript**"},
+    ] for t in tasks)
+
+
+@pytest.mark.parametrize("overrides", [{"contents": {"format": "code_blanks"}}, {"assignment_type": "FORM"}])
+async def test_invalid_code_blanks_roll_back_course(db, org, admin_user, mock_request, tmp_path, import_env, overrides):
+    temp_id, key = _write_package(tmp_path, import_env["imports"])
+    _add_blank_task(import_env["imports"] / temp_id / "extracted", **overrides)
+    with pytest.raises(HTTPException) as error:
+        await import_courses(mock_request, temp_id, org.id, ImportOptions(course_uuids=[key]), admin_user, db)
+    assert error.value.status_code == 422
+    assert not (await db.execute(select(Course))).scalars().all()
+    assert not (await db.execute(select(AssignmentTask))).scalars().all()
+    assert not (import_env["imports"] / f"{temp_id}-importing").exists()
+
+
+async def test_bad_blanks_do_not_prevent_next_course_import(db, org, admin_user, mock_request, tmp_path, import_env):
+    import shutil
+
+    temp_id, key = _write_package(tmp_path, import_env["imports"])
+    extract = import_env["imports"] / temp_id / "extracted"
+    manifest = json.loads((extract / "manifest.json").read_text())
+    first = manifest["courses"][0]
+    shutil.copytree(extract / first["path"], extract / "valid")
+    manifest["courses"].append({**first, "course_uuid": "valid", "path": "valid"})
+    (extract / "manifest.json").write_text(json.dumps(manifest))
+    _add_blank_task(extract / first["path"], contents={"format": "code_blanks"})
+    result = await import_courses(mock_request, temp_id, org.id, ImportOptions(course_uuids=[key, "valid"]),
+                                  admin_user, db)
+    assert result.failed == result.successful == 1, result.courses
+    assert "422" in result.courses[0].error
+    assert result.courses[1].success
+    assert len((await db.execute(select(Course))).scalars().all()) == 1

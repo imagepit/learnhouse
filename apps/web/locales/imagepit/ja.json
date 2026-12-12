@@ -8,7 +8,7 @@
     "duplicate_id": "空欄ごとに異なるIDを指定してください。",
     "scoring": "採点方法",
     "behavior": "コンパイルとテスト出力",
-    "exact": "完全一致（大文字・小文字を区別）",
+    "exact": "前後の空白を除いて一致（大文字・小文字を区別）",
     "reference_answer": "{{id}} の正答例",
     "grading_language": "正式採点用の言語ID",
     "grading_language_help": "課題の採点サーバーで確認したTypeScriptのIDを入力してください。",
