@@ -12,12 +12,6 @@
       "reason": "Claude Code Stopフックのsettings.jsonだけを追跡し、他の.claude内ファイルは無視する"
     },
     {
-      "path": "Dockerfile",
-      "feature": "成績表・PDF出力",
-      "category": "挙動の変更",
-      "reason": "日本語PDF生成用にfont-noto-cjkを追加"
-    },
-    {
       "path": "apps/api/Dockerfile",
       "feature": "成績表・PDF出力",
       "category": "挙動の変更",
