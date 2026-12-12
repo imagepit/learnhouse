@@ -143,8 +143,14 @@ test('replays only verified recorded text at 390px without requesting Judge0', {
   expect(requests).toEqual([])
 })
 
-test('ordinary lessons keep executable fences as code listings', { tag: '@imagepit' }, async ({ page }) => {
+test('ordinary lessons and editor previews keep executable fences as code listings', { tag: '@imagepit' }, async ({ page }) => {
   await openLesson(page, fence('ordinary', recorded), false)
+  await expect(page.locator('.lh-rich-markdown .ui-code-block')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Replay recorded example' })).toHaveCount(0)
+
+  const { url } = await openLesson(page, fence('preview', recorded))
+  await expect(example(page, 'preview').getByRole('button', { name: 'Replay recorded example' })).toBeEnabled()
+  await page.goto(`${url}?preview=editor`)
   await expect(page.locator('.lh-rich-markdown .ui-code-block')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Replay recorded example' })).toHaveCount(0)
 })

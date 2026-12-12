@@ -618,7 +618,7 @@ function Editor(props: EditorProps) {
                   <ToolTip content={t('editor.preview')}>
                     <Link
                       target="_blank"
-                      href={`/course/${course_uuid}/activity/${activity_uuid}`}
+                      href={`/course/${course_uuid}/activity/${activity_uuid}?preview=editor`}
                     >
                       <div className="flex bg-neutral-600 hover:bg-neutral-700 transition-all ease-linear h-9 px-3 py-2 font-black justify-center items-center text-sm text-neutral-100 rounded-s-lg hover:cursor-pointer">
                         <Eye className="mx-auto items-center" size={15} />

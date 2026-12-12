@@ -273,7 +273,7 @@
       "path": "apps/web/components/Objects/Editor/Editor.tsx",
       "feature": "デザインシステム部品",
       "category": "挙動の変更",
-      "reason": "RichMarkdownBlock拡張をエディターへ登録"
+      "reason": "RichMarkdownBlock拡張をエディターへ登録し、ツールバーのプレビューで教材の実行例を無効化"
     },
     {
       "path": "apps/web/components/Objects/Editor/EditorPreview.tsx",
@@ -552,6 +552,10 @@
     {
       "path": "docs/imagepit/",
       "feature": "説明"
+    },
+    {
+      "path": "docs/imagepit/lh44-verification/",
+      "feature": "教材の実行例の画面検証"
     },
     {
       "path": "docs/local-judge0.md",
