@@ -7,11 +7,13 @@ import { Box, CircleAlert, Info, Lightbulb, NotebookPen, TriangleAlert } from 'l
 import type { Blockquote, BlockContent, PhrasingContent, Root } from 'mdast'
 import PeleDiagram from './PeleDiagram'
 import OutlineMarkdownImage from './OutlineMarkdownImage'
+import ExecutableExample, { InvalidExecutableExample, parseExecutableExample } from './ExecutableExample'
 import { isOutlineActivityImagePath } from '@services/media/activityImages'
 import { AnnotatedCode, FileTree } from './vendor/blocks'
 import { parseMarkdownDirectives, type MarkdownRootContent } from './vendor/directives'
 import { parseFileTreeFenceMeta, parseFileTreeFenceWithHighlights } from './vendor/file-tree'
 import { collectMarkdownSteps, splitMarkdownStepBody } from './vendor/steps'
+import { parseMarkdownBase } from './vendor/parser-base'
 
 export type TextFormat = 'plain' | 'markdown'
 export const textFormat = (value: unknown): TextFormat => value === 'markdown' ? 'markdown' : 'plain'
@@ -99,14 +101,42 @@ export function richMarkdownTree(source: string) {
   return { tree: { type: 'root', children } satisfies Root, fileTrees }
 }
 
-const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = true }: {
+function executableFences(source: string) {
+  const examples = new Map<string, ReturnType<typeof parseExecutableExample>>()
+  const keysById = new Map<string, string>()
+  const lines = source.split(/\r\n?|\n/)
+  for (const node of parseMarkdownBase(source).children) {
+    if (node.type !== 'code' || node.lang !== 'lh-exec' || !node.position) continue
+    const { start, end } = node.position
+    const opener = /^ {0,3}(`{3,}|~{3,})[ \t]*lh-exec[ \t]*$/.exec(lines[start.line - 1])
+    if (!opener) continue
+    const marker = opener[1]
+    const closer = new RegExp(`^ {0,3}${marker[0]}{${marker.length},}[ \t]*$`)
+    const example = closer.test(lines[end.line - 1]) ? parseExecutableExample(node.value) : null
+    if (example) {
+      const previous = keysById.get(example.id)
+      if (previous !== undefined) {
+        examples.set(previous, null)
+        examples.set(node.value, null)
+        continue
+      }
+      keysById.set(example.id, node.value)
+    }
+    examples.set(node.value, example)
+  }
+  return examples
+}
+
+const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = true, allowExecutableExamples = false }: {
   source: string
   format?: TextFormat | null
   copyCode?: boolean
+  allowExecutableExamples?: boolean
 }) {
   const renderer = useMemo(() => {
     if (format !== 'markdown' || source.length > MAX_MARKDOWN_LENGTH) return null
     const { tree, fileTrees } = richMarkdownTree(source)
+    const examples = allowExecutableExamples && source.includes('lh-exec') ? executableFences(source) : null
     const components: Components = {
       img({ node: _node, src, alt, ...props }) {
         if (typeof src === 'string' && isOutlineActivityImagePath(src)) {
@@ -128,6 +158,10 @@ const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = tru
         const classes = code.properties.className
         const language = Array.isArray(classes) ? String(classes[0] ?? '').replace(/^language-/, '').toLowerCase() : ''
         const raw = code.children.map(child => child.type === 'text' ? child.value : '').join('').replace(/\n$/, '')
+        if (language === 'lh-exec' && examples?.has(raw)) {
+          const example = examples.get(raw)
+          return example ? <ExecutableExample key={raw} example={example} /> : <InvalidExecutableExample />
+        }
         if (language === 'mermaid') return <PeleDiagram source={raw} />
         if (language === 'file-tree' || language === 'tree') {
           const meta = code.properties['data-fence-meta']
@@ -144,7 +178,7 @@ const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = tru
       },
     }
     return { tree, components }
-  }, [format, source, copyCode])
+  }, [format, source, copyCode, allowExecutableExamples])
 
   if (!renderer) return <div className="whitespace-pre-wrap break-words">{source}</div>
   return <div className="lh-rich-markdown">

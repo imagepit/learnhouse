@@ -5,6 +5,7 @@ import { splitLessonSections } from './lessonSections'
 import { useEditor, EditorContent } from '@tiptap/react'
 
 import EditorOptionsProvider from '@components/Contexts/Editor/EditorContext'
+import { LessonExampleDrafts, type ExampleDraft } from '@components/Objects/RichMarkdown/ExecutableExample'
 import TableOfContents from './TableOfContents'
 import { getActivityExtensions, normalizeActivityContent } from './activityExtensions'
 import AICanvaToolkit from './AI/AICanvaToolkit'
@@ -12,6 +13,7 @@ import AICanvaToolkit from './AI/AICanvaToolkit'
 interface Editor {
   content: string | JSONContent
   sectionReader?: boolean
+  allowExecutableExamples?: boolean
   chapterLabel?: string
   activity: any
   hideTableOfContents?: boolean
@@ -24,13 +26,18 @@ interface Editor {
 export default function Canva(props: Editor) {
   const document = useMemo(() => normalizeActivityContent(props.content), [props.content])
   const sections = useMemo(() => props.sectionReader ? splitLessonSections(document) : [], [document, props.sectionReader])
+  const activityUuid = props.activity?.activity_uuid
+  const lessonKey = useMemo(() => props.allowExecutableExamples ? JSON.stringify([activityUuid, document]) : undefined,
+    [props.allowExecutableExamples, activityUuid, document])
+  const drafts = useMemo(() => lessonKey === undefined ? null : new Map<string, ExampleDraft>(), [lessonKey])
 
-  if (sections.length) {
-    return <LessonSectionReader sections={sections} chapterLabel={props.chapterLabel} renderSection={section => (
-      <CanvaBody key={section.id} {...props} content={section.content} hideTableOfContents />
-    )} />
-  }
-  return <CanvaBody {...props} content={document} />
+  return <LessonExampleDrafts.Provider key={lessonKey} value={drafts}>
+    {sections.length ? (
+      <LessonSectionReader sections={sections} chapterLabel={props.chapterLabel} renderSection={section => (
+        <CanvaBody key={section.id} {...props} content={section.content} hideTableOfContents />
+      )} />
+    ) : <CanvaBody {...props} content={document} />}
+  </LessonExampleDrafts.Provider>
 }
 
 function CanvaBody(props: Editor) {

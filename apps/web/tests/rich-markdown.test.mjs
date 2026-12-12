@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto'
 import { test, expect } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { render } from 'pele'
 import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdown/RichMarkdown'
 import { highlightAnnotated } from '../components/Objects/RichMarkdown/vendor/highlight'
+import { ExampleOutput, parseExecutableExample, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
 
 test('renders callouts, steps with divider and both file tree forms', () => {
   const markdown = [
@@ -54,4 +56,44 @@ test('keeps an authenticated Outline image inside its step with the original siz
   expect(html).toContain('aria-label="フォルダーの作成"')
   expect(html).toContain('max-width:min(100%, 600px)')
   expect(html).toContain('type="button"')
+})
+
+const example = {
+  id: 'example', language: 'typescript', source: '// ## 例\nconsole.log("確認")',
+  stdin: '入力\n', runtimeVersion: 'TypeScript 5.9.3', output: '<b>確認</b>\n',
+  sha256: '',
+}
+example.sha256 = createHash('sha256').update(JSON.stringify(Object.values(example).slice(0, -1))).digest('hex')
+const fence = '```lh-exec\n' + JSON.stringify(example) + '\n```'
+
+test('only enables standalone executable fences when the lesson opts in', () => {
+  const renderMarkdown = (source, allowExecutableExamples) => renderToStaticMarkup(createElement(RichMarkdown, {
+    source, format: 'markdown', allowExecutableExamples,
+  }))
+  expect(renderMarkdown(fence)).not.toContain('lh-exec-example')
+  expect(renderMarkdown(fence, true)).toContain('lh-exec-example')
+  expect(renderMarkdown(fence, true)).toContain('readOnly')
+  expect(renderMarkdown(fence, true)).not.toContain('lh-exec-recorded')
+  expect(renderMarkdown(fence.slice(0, -3), true)).not.toContain('lh-exec-example')
+  expect(renderMarkdown(fence.replace('lh-exec', 'lh-exec other'), true)).not.toContain('lh-exec-example')
+  expect(renderMarkdown(fence.split('\n').map(line => '> ' + line).join('\n'), true)).not.toContain('lh-exec-example')
+  expect(renderMarkdown(fence + '\n\n' + fence, true)).not.toContain('lh-exec-example')
+  expect(renderMarkdown('```typescript\nconsole.log(1)\n```', true)).toContain('ui-code-block')
+})
+
+test('verifies canonical executable examples and invalidates changed recordings', async () => {
+  const parse = value => parseExecutableExample(JSON.stringify(value))
+  const normalized = parse({ ...example, source: example.source.replace('\n', '\r\n') })
+  expect(await verifyExecutableExample(normalized)).toBe(true)
+  expect(await verifyExecutableExample(parse({ ...example, source: 'console.log(0)' }))).toBe(false)
+  expect(await verifyExecutableExample(parse({ ...example, output: '' }))).toBe(false)
+  expect(parse({ ...example, output: '' }).output).toBe('')
+  expect(parse({ ...example, output: null }).output).toBeNull()
+  expect(parse({ ...example, output: undefined })).toBeNull()
+})
+
+test('renders executable example output as literal text', () => {
+  const html = renderToStaticMarkup(createElement(ExampleOutput, { text: '<img src=x onerror=alert(1)>\n<b>確認</b>' }))
+  expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;\n&lt;b&gt;確認&lt;/b&gt;')
+  expect(html).not.toContain('<img')
 })

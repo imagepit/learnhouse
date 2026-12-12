@@ -1,4 +1,21 @@
 {
+  "lesson_example": {
+    "label": "実行例 {{id}}",
+    "source": "ソースコード",
+    "stdin": "標準入力",
+    "recorded_runtime": "収録時の実行環境 {{version}}",
+    "offline": "実行環境に未接続です。コードは読み取り専用です。",
+    "replay": "実行例を再生",
+    "hide_recording": "収録済み出力を閉じる",
+    "reset": "原本に戻す",
+    "recorded_output": "教材原本の収録出力",
+    "draft_differs": "編集中のコードまたは標準入力は、収録時と異なります。",
+    "view_original": "収録時のコードと標準入力を見る",
+    "empty_stdin": "（入力なし）",
+    "local_output": "このPCでの実行結果",
+    "unrecorded": "この例の出力は未収録です。",
+    "invalid": "収録済みの実行例を照合できませんでした。"
+  },
   "local_judge0": {
     "run_tests": "テストを実行",
     "running": "実行中…",
