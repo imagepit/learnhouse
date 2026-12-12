@@ -64,7 +64,8 @@ apps/api/ee
 apps/web/ee
 
 # Claude Code
-.claude/
+.claude/*
+!.claude/settings.json
 
 # Git worktrees
 .worktrees/

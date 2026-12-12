@@ -20,8 +20,8 @@ concurrency:
 
 jobs:
   upstream-touchpoints:
-    if: github.repository == 'imagepit/learnhouse'
-    runs-on: ubuntu-latest
+    if: github.repository == 'imagepit/learnhouse' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, macOS, ARM64, mac-studio, learnhouse]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -29,12 +29,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Test upstream-touchpoints script
-        run: node --test scripts/imagepit/upstream-touchpoints.test.mjs
-
-      - name: Check upstream-touchpoints ledger
-        run: node scripts/imagepit/upstream-touchpoints.mjs check
+      - name: Check upstream touchpoints and fork rules
+        env:
+          CI: "true"
+        run: scripts/imagepit/harness.sh

@@ -87,12 +87,28 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 画像Workerの既存テスト | `apps/outline-image-worker` | `node --test worker.test.mjs` |
 | Playwrightの既存テスト | `apps/e2e` | `bun run test` |
 | 文書差分の空白検査 | リポジトリ直下 | `git diff --check` |
-| 上流差分台帳の検査 | リポジトリ直下 | `node scripts/imagepit/upstream-touchpoints.mjs check` |
-| 上流差分台帳の集計 | リポジトリ直下 | `node scripts/imagepit/upstream-touchpoints.mjs report` |
-| 上流の試しマージ | リポジトリ直下 | `node scripts/imagepit/upstream-touchpoints.mjs trial-merge <ref>` |
-| 台帳スクリプトのテスト | リポジトリ直下 | `node --test scripts/imagepit/upstream-touchpoints.test.mjs` |
+| 台帳と独自ルールの検査 | リポジトリ直下 | `CI=true scripts/imagepit/harness.sh` |
+| 未コミットの変更も含む検査 | リポジトリ直下 | `scripts/imagepit/harness.sh --hook` |
+| 上流差分台帳の検査 | リポジトリ直下 | `/Users/imagepit/github-runners/_tools/spec-harness/v0.4.0/bin/spec-harness eval fork-touchpoints check` |
+| 上流差分台帳の集計 | リポジトリ直下 | `/Users/imagepit/github-runners/_tools/spec-harness/v0.4.0/bin/spec-harness eval fork-touchpoints report` |
+| 上流の試しマージ | リポジトリ直下 | `/Users/imagepit/github-runners/_tools/spec-harness/v0.4.0/bin/spec-harness eval fork-touchpoints trial-merge <ref>` |
+| ルールとテスト名の対応・件数 | リポジトリ直下 | `/Users/imagepit/github-runners/_tools/spec-harness/v0.4.0/bin/spec-harness eval rule-trace --rules scripts/imagepit/rules.md --allow-untested-file scripts/imagepit/allow-untested.txt` |
 
 個別起動は接続先などの設定済み環境を前提とします。`npx learnhouse dev`は公開CLIを取得し、現在のチェックアウトで開発環境を用意します。E2Eの既定実行は公開イメージを起動するため、フォークの検証では[E2Eの接続先設定](apps/e2e/README.md)で対象のインスタンスを指定してください。負荷計測には専用のDB・Redis・画像バケットが必要です。
+
+## 台帳・ルールとAI作業中の検査
+
+上の台帳・ルール検査は、共有ツールを配置したMac Studioでのみ動きます。ハーネスにはPython 3も必要です。CLIはv0.4.0に固定し、検査中にダウンロード・更新しません。`fork-touchpoints`は上流基点との差分、`rule-trace`はルールが指定するテスト名の存在を検査します。テストの実行は既存のAPI・Web・E2Eの手順で別に行います。
+
+上流ファイルの変更は[scripts/imagepit/upstream-touchpoints.json](scripts/imagepit/upstream-touchpoints.json)の`modified`に機能・分類・理由を記録し、新規ファイルは`added`に記録します。独自機能の挙動を変えたら[rules.md](scripts/imagepit/rules.md)のID・ルール・根拠・テストも更新してください。pytestは`パス::関数名`または`パス::クラス名::メソッド名`（parametrizeの添字なし）、JavaScript・TypeScriptは`パス::it/testの第1引数`（describe名なし）で指定します。`skipIf`・`runIf`付きは指定しません。テストがない場合は空欄にして、[allow-untested.txt](scripts/imagepit/allow-untested.txt)にIDと`# 追加日 理由`を1行で記録します。テスト追加時は除外行を消し、`matched`・`untested`・`excluded`・`violations`と除外件数の一致を確認します。
+
+[Claude CodeのStopフック](.claude/settings.json)は実行可能な`harness.sh`を`--hook`付きで呼び、ステージ済み・未ステージ・未追跡の変更を含めて検査します。正常は終了コード0、違反は2です。共有CLIやPython 3がない他のマシンでは「未実施」と表示して停止を許可します。通常実行と`CI`が設定された実行では未実施を終了コード1にします。
+
+差し戻しは`$(git rev-parse --git-common-dir)/imagepit-harness/rejections.log`へ、時刻・ブランチ・検査名・対象ID/パス・セッションのハッシュとともにJSONLで記録します。同一セッションで3回続けて差し戻した場合、4回目を記録して停止を許可しますが、違反の解消を意味しません。正常化・未実施・4回目の解除で連続回数をリセットします。セッションIDがない場合とCIでは解除しません。
+
+`IMAGEPIT upstream touchpoints`の`upstream-touchpoints`ジョブは、Mac Studioの`/Users/imagepit/github-runners/learnhouse`にある専用runner（`self-hosted, macOS, ARM64, mac-studio, learnhouse`）で動きます。状態はGitHubのSettings → Actions → Runnersと`gh api repos/imagepit/learnhouse/actions/runners --jq '.runners[] | {name, status, busy}'`で確認できます。ホストでは`cd /Users/imagepit/github-runners/learnhouse && ./svc.sh status`、runnerの実行ユーザーでは`command -v python3`を確認します。実行結果はActionsの同名workflowで確認してください。
+
+ジョブは`imagepit/learnhouse`自身のpush・手動実行と同一リポジトリからのPRだけを対象にします。self-hosted runnerを守る境界はforkからのPRのworkflow実行承認設定です。条件式だけを防御とせず、workflowを変更するforkのPRは実行承認しません。上流のAPI・Webなどのテストは従来のGitHub側runnerで動かします。
 
 ## 上流との関係・変更方針・ブランチ運用
 
@@ -100,6 +116,6 @@ LearnHouse 1.4.5を基点に、IMAGEPITの教材表示、Outline画像参照、�
 
 アプリと運用資材の変更は作業ブランチから`imagepit-main`向けのPRで確認します（`main`は上流の写しのまま維持）。`learnhouse-release`は配備結果を記録するブランチで、[配備workflow](.github/workflows/imagepit-deploy.yml)が更新します。マージ後の配備は同workflowの手動実行で行い、PRのマージだけでは配備されません。
 
-上流の新しい版へ追従するときは、`git fetch upstream --tags` の後に `node scripts/imagepit/upstream-touchpoints.mjs trial-merge <新しいタグ>` で衝突を確認し、`imagepit-main` から切った作業ブランチで `git merge <新しいタグ>` します。競合を解消したら、`scripts/imagepit/upstream-touchpoints.json` の `base.tag`・`base.commit` を新しい基点へ更新してコミットし、`node scripts/imagepit/upstream-touchpoints.mjs check`（および CI の `IMAGEPIT upstream touchpoints`）で整合性を確認します。上流タグを取り込む PR は、上流コミットを `imagepit-main` の祖先として残すため必ず **Create a merge commit** でマージします（squash・rebase は不可）。
+上流の新しい版へ追従するときは、Mac Studioで`git fetch upstream --tags`の後に`/Users/imagepit/github-runners/_tools/spec-harness/v0.4.0/bin/spec-harness eval fork-touchpoints trial-merge <新しいタグ>`で衝突を確認し、`imagepit-main`から切った作業ブランチで`git merge <新しいタグ>`します。競合を解消したら、`scripts/imagepit/upstream-touchpoints.json`の`base.tag`・`base.commit`を新しい基点へ更新してコミットし、`CI=true scripts/imagepit/harness.sh`（およびCIの`IMAGEPIT upstream touchpoints`）で台帳とルールの整合性を確認します。上流タグを取り込むPRは、上流コミットを`imagepit-main`の祖先として残すため必ず **Create a merge commit** でマージします（squash・rebaseは不可）。
 
 IMAGEPITのUIは[フォークの改変方針](IMAGEPIT-FORK-POLICY.md)に従い、必要な部品と依存をコピーして管理します。取り込み元の変更は必要なものを選び、LearnHouseの画面で確認します。公開・配布時の権利確認と対応ソースの扱いは同方針、[取り込み元の記録](apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md)、[LICENSE](LICENSE)を参照してください。

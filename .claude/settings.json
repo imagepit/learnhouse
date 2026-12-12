@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"$CLAUDE_PROJECT_DIR/scripts/imagepit/harness.sh\" ]; then \"$CLAUDE_PROJECT_DIR/scripts/imagepit/harness.sh\" --hook; fi",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
