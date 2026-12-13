@@ -364,6 +364,48 @@
       "feature": "ローカルJudge0",
       "category": "差し込み口",
       "reason": "受講者の接続操作、公開テストの実行と出力確認を追加する"
+    },
+    {
+      "path": "packages/bun.lock",
+      "feature": "Reactパッケージ",
+      "category": "挙動の変更",
+      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
+    },
+    {
+      "path": "packages/react/package.json",
+      "feature": "Reactパッケージ",
+      "category": "挙動の変更",
+      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
+    },
+    {
+      "path": "packages/react/src/version.ts",
+      "feature": "Reactパッケージ",
+      "category": "挙動の変更",
+      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
+    },
+    {
+      "path": "packages/sdk/package.json",
+      "feature": "Reactパッケージ",
+      "category": "挙動の変更",
+      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
+    },
+    {
+      "path": "packages/sdk/src/version.ts",
+      "feature": "Reactパッケージ",
+      "category": "挙動の変更",
+      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
+    },
+    {
+      "path": "packages/vue/package.json",
+      "feature": "Reactパッケージ",
+      "category": "挙動の変更",
+      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
+    },
+    {
+      "path": "packages/vue/src/version.ts",
+      "feature": "Reactパッケージ",
+      "category": "挙動の変更",
+      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
     }
   ],
   "added": [
