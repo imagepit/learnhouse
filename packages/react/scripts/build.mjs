@@ -283,7 +283,9 @@ async function buildCss() {
   // The package stylesheet is the web app's own globals.css, compiled by the
   // same Tailwind setup, with class scanning narrowed to what the renderer
   // ships and every rule scoped under SCOPE so it can't touch the host page.
-  const globals = await readFile(path.join(webDir, 'styles/globals.css'), 'utf8')
+  // Resolve relative CSS imports from the original stylesheet, including fork styles.
+  const from = path.join(webDir, 'styles/globals.css')
+  const globals = await readFile(from, 'utf8')
   const sources = [
     'components/Objects/Activities',
     'components/Objects/Editor/Extensions',
@@ -297,10 +299,6 @@ async function buildCss() {
   const input = globals
     .replace(/@import ['"]tailwindcss['"];/, `@import 'tailwindcss' source(none);\n${sources.join('\n')}\n@source '${path.join(pkgDir, 'src')}';`)
     .replace(/@source ['"]\.\.\/ee['"];/, '')
-    .replace(/@import ["']\.\/(mobile[^"']*\.css)["'];/g, (_m, file) => `@import '${path.join(webDir, 'styles', file)}';`)
-  await mkdir(cacheDir, { recursive: true })
-  const from = path.join(cacheDir, 'globals.css')
-  await writeFile(from, input)
 
   const scope = (prefix, selector, prefixed) => {
     if (selector === ':root' || selector === ':host' || selector === 'html' || selector === 'body' || selector === 'html, body' || selector === ':root, :host') return prefix
