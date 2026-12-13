@@ -66,6 +66,12 @@
       "reason": "Webのglobals.cssを基準に相対参照を解決し、教材と章リーダーのCSSもビルドする"
     },
     {
+      "path": ".github/workflows/api-tests.yaml",
+      "feature": "APIのカバレッジ送信",
+      "category": "挙動の変更",
+      "reason": "APIテストから権限を分離したジョブでGitHub OIDCを使い、Codecovへ結果を送信する"
+    },
+    {
       "path": ".github/workflows/e2e.yaml",
       "feature": "ローカルJudge0",
       "category": "挙動の変更",
