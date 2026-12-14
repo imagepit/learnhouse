@@ -4,11 +4,11 @@
  * Drives the assignment exactly like a learner: answer each task, save
  * progress, submit for grading, and read the resulting grade. All selectors
  * come from the running (published-image) UI and were verified live:
- *   - Quiz option rows render the option letter as text ("A", "B", …).
+ *   - Quiz option rows expose a radio or checkbox named with the option letter and text.
  *   - Short answer  -> input placeholder "Type your answer..."
  *   - Number answer -> input placeholder "Enter a number..."
  *   - Form blank    -> the assignment's only <input> without a placeholder.
- *   - "Save your progress" / "Submit for grading" are clickable text.
+ *   - "Save your progress" is clickable text and "Submit for grading" is a button.
  *   - Confirm dialog has a "Submit Assignment" button.
  *   - Result modal shows "<n>/100" and a "Graded <n>/100" status chip.
  */
@@ -56,9 +56,12 @@ export class AssignmentPage {
 
   /** Select a quiz option by its visible letter (e.g. "A"). */
   async answerQuiz(optionLetter: string): Promise<void> {
-    await this.body().getByText(optionLetter, { exact: true }).first().click()
-    // Let the component commit the toggled selection before a save reads state.
-    await this.page.waitForTimeout(300)
+    const name = new RegExp(`^${optionLetter}(?:\\s|$)`)
+    const option = this.body().getByRole('radio', { name }).or(
+      this.body().getByRole('checkbox', { name }),
+    )
+    await option.click()
+    await expect(option).toBeChecked()
   }
 
   /** Type into a short-answer task. */
@@ -124,21 +127,13 @@ export class AssignmentPage {
 
   /** Submit the whole assignment and confirm the dialog. */
   async submitForGrading(): Promise<void> {
-    const submit = this.body().getByText('Submit for grading')
-    const count = await submit.count()
-    for (let i = 0; i < count; i++) {
-      const btn = submit.nth(i)
-      if (await btn.isVisible().catch(() => false)) {
-        await btn.click()
-        break
-      }
-    }
-    const confirm = this.page.getByRole('button', { name: 'Submit Assignment' })
+    await this.body().getByRole('button', { name: /^Submit for grading\b/ }).first().click()
+    const confirm = this.page.getByRole('button', { name: 'Submit Assignment', exact: true })
     await expect(confirm).toBeVisible({ timeout: 10_000 })
     await confirm.click()
-    // Wait for the submit to round-trip and the confirm dialog to close.
+    // The confirmation can disappear while the assignment bar is still saving or grading.
     await expect(confirm).toBeHidden({ timeout: 15_000 })
-    await this.page.waitForLoadState('networkidle').catch(() => {})
+    await expect(this.page.getByRole('status').filter({ hasText: /^Submitting…$/ })).toHaveCount(0)
   }
 
   /**

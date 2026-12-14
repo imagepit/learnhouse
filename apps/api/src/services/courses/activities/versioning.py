@@ -14,6 +14,7 @@ from src.security.rbac import check_resource_access, AccessAction
 from src.services.ai.rag.queue import index_activity
 from src.security.features_utils.usage import check_feature_access
 from src.services.webhooks.dispatch import dispatch_webhooks
+from src.services.courses.activities.collab_notify import notify_collab_content_changed
 
 # Maximum number of versions to keep per activity
 # Change this constant to adjust how many saves are stored
@@ -24,44 +25,54 @@ async def create_activity_version(
     activity: Activity,
     user_id: Optional[int],
     db_session: AsyncSession,
+    *,
+    commit: bool = True,
 ) -> ActivityVersion:
+    """Snapshot the content and apply version retention.
+
+    With commit=False, the caller commits the snapshot alongside its update
+    and sends the version-created notification after that commit.
     """
-    Creates a new version snapshot of the activity content.
-    Called before updating an activity to preserve the current state.
-    """
-    # Create new version
     version = ActivityVersion(
         activity_id=activity.id,
         org_id=activity.org_id,
-        version_number=activity.current_version,
+        version_number=activity.current_version or 1,
         content=activity.content,
         created_by_id=user_id,
         created_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
 
     db_session.add(version)
-    await db_session.commit()
-    await db_session.refresh(version)
+    await db_session.flush()
+    await cleanup_old_versions(activity.id, db_session, commit=False)
+    if commit:
+        await db_session.commit()
+        await db_session.refresh(version)
+        await notify_activity_version_created(
+            version.activity_id, version.org_id, version.version_number, user_id,
+        )
+    return version
 
-    # Cleanup old versions
-    await cleanup_old_versions(activity.id, db_session)
 
+async def notify_activity_version_created(
+    activity_id: int, org_id: int, version_number: int, user_id: Optional[int],
+) -> None:
     await dispatch_webhooks(
         event_name="activity_version_created",
-        org_id=activity.org_id,
+        org_id=org_id,
         data={
-            "activity_id": activity.id,
-            "version_number": version.version_number,
+            "activity_id": activity_id,
+            "version_number": version_number,
             "created_by_id": user_id,
         },
     )
-
-    return version
 
 
 async def cleanup_old_versions(
     activity_id: int,
     db_session: AsyncSession,
+    *,
+    commit: bool = True,
 ) -> None:
     """
     Removes old versions keeping only the last MAX_ACTIVITY_VERSIONS.
@@ -79,7 +90,8 @@ async def cleanup_old_versions(
         versions_to_delete = versions[MAX_ACTIVITY_VERSIONS:]
         for version in versions_to_delete:
             await db_session.delete(version)
-        await db_session.commit()
+        if commit:
+            await db_session.commit()
 
 
 async def get_activity_versions(
@@ -144,6 +156,7 @@ async def get_activity_versions(
             created_at=version.created_at,
             created_by_username=user.username if user else None,
             created_by_avatar=user.avatar_image if user else None,
+            label=version.label,
         )
         versions.append(version_read)
 
@@ -213,6 +226,7 @@ async def get_activity_version(
         created_at=version.created_at,
         created_by_username=user.username if user else None,
         created_by_avatar=user.avatar_image if user else None,
+        label=version.label,
     )
 
 
@@ -340,6 +354,7 @@ async def restore_activity_version(
     await db_session.commit()
     await db_session.refresh(activity)
     index_activity(activity.id)
+    notify_collab_content_changed(activity, current_user)
 
     await dispatch_webhooks(
         event_name="activity_version_restored",

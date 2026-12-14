@@ -12,6 +12,7 @@ export function sanitizeDiagram(raw: string): SVGSVGElement {
     FORBID_TAGS: ['script', 'foreignObject', 'style', 'a', 'image', 'feImage', 'animate', 'animateMotion', 'animateTransform', 'set'],
     RETURN_DOM_FRAGMENT: true,
   })
+  if (!fragment) throw new Error('Invalid diagram')
   const svg = fragment.firstElementChild
   if (!(svg instanceof SVGSVGElement) || fragment.children.length !== 1) {
     throw new Error('Invalid diagram')

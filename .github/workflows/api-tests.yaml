@@ -28,9 +28,9 @@ jobs:
           python-version: "3.14"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.7"
+          version: "0.13.13"
           # Resolving and downloading the API's wheels from scratch on every
           # run is pure repetition; the lockfile is what decides the answer,
           # so key the cache on it.
@@ -73,13 +73,13 @@ jobs:
         env:
           TESTING: "true"
 
-      - name: Upload API coverage to Codecov
-        uses: codecov/codecov-action@v7.1.1
+      - name: Save coverage XML for Codecov
+        uses: actions/upload-artifact@v7.0.2
         with:
-          files: apps/api/coverage.xml
-          flags: api
-          name: api-coverage
-          fail_ci_if_error: true
+          name: api-coverage-xml
+          path: apps/api/coverage.xml
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v7.0.2
@@ -88,3 +88,27 @@ jobs:
           name: api-coverage-report
           path: apps/api/htmlcov/
           retention-days: 30
+
+  # Keep OIDC credentials out of the job that installs and runs PR code.
+  codecov:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-coverage-xml
+          path: apps/api
+      - name: Upload API coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: apps/api/coverage.xml
+          flags: api
+          name: api-coverage
+          fail_ci_if_error: true
