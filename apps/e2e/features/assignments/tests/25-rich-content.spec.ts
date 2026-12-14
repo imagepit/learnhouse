@@ -61,7 +61,7 @@ test('teacher previews and saves rich content; a learner unlocks it after gradin
 
     await teacher.getByRole('tab', { name: 'General', exact: true }).click()
     await teacher.getByRole('tab', { name: 'Details', exact: true }).click()
-    const details = teacher.getByRole('tabpanel', { name: 'Details', exact: true })
+    const details = teacher.getByRole('tabpanel', { name: /^Details(?: Unsaved changes)?$/ })
     const detailsFormat = details.getByRole('combobox', { name: 'Text format' })
     const descriptionField = details.getByRole('textbox', { name: 'Assignment Description', exact: true })
     await detailsFormat.selectOption('markdown')
@@ -90,7 +90,7 @@ test('teacher previews and saves rich content; a learner unlocks it after gradin
 
     const solutionTab = teacher.getByRole('tab', { name: 'Model answer', exact: true })
     await solutionTab.click()
-    const solutionPanel = teacher.getByRole('tabpanel', { name: 'Model answer', exact: true })
+    const solutionPanel = teacher.getByRole('tabpanel', { name: /^Model answer(?: Unsaved changes)?$/ })
     const solutionFormat = solutionPanel.getByRole('combobox', { name: 'Text format' })
     const solutionField = solutionPanel.getByRole('textbox', { name: 'Model answer', exact: true })
     await solutionFormat.selectOption('markdown')
@@ -121,8 +121,13 @@ test('teacher previews and saves rich content; a learner unlocks it after gradin
   expect(before.solution).toBeNull()
   expect(before.solution_format).toBeNull()
   await expect(explanation).toHaveCount(0)
-  await view.answerQuiz('A')
-  await view.saveProgress()
+  const answerSavePath = `/assignments/${s.seeded.assignmentUuid}/tasks/${s.seeded.taskUuids[0]}/submissions`
+  const [answerSave] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname.endsWith(answerSavePath) &&
+      response.request().method() === 'PUT'),
+    view.answerQuiz('A'),
+  ])
+  expect(answerSave.ok()).toBe(true)
   await expect(explanation).toHaveCount(0)
   await info.attach('learner-before', { body: await page.screenshot(), contentType: 'image/png' })
   await view.submitForGrading()
@@ -195,11 +200,13 @@ test('teacher previews and saves a page exercise that a learner can read', async
   try {
     const teacher = await admin.newPage()
     await teacher.goto(`${BASE_URL}/course/${s.bareCourseUuid}/activity/${activityId}/edit`)
-    const field = teacher.getByRole('textbox', { name: 'Markdown', exact: true })
-    await field.fill(content + '\n\nThe exercise was updated.')
-    await teacher.getByRole('button', { name: 'Preview', exact: true }).click()
-    await expect(teacher.locator('.lh-rich-markdown').getByText('The exercise was updated.')).toBeVisible()
-    await teacher.getByText('Save', { exact: true }).first().click()
+    await expect(teacher.getByTestId('save-status')).toHaveAttribute('data-status', 'live')
+    const markdownEditor = teacher.locator('[data-node-view-wrapper]').filter({
+      has: teacher.getByRole('textbox', { name: 'Markdown', exact: true }),
+    })
+    await markdownEditor.getByRole('textbox', { name: 'Markdown', exact: true }).fill(content + '\n\nThe exercise was updated.')
+    await markdownEditor.getByRole('button', { name: 'Preview', exact: true }).click()
+    await expect(markdownEditor.locator('.lh-rich-markdown').getByText('The exercise was updated.')).toBeVisible()
     await expect.poll(async () => {
       const saved = await req<{ content: unknown }>('GET', `/activities/${exercise.activity_uuid}`, s.adminToken)
       return JSON.stringify(saved.content)
