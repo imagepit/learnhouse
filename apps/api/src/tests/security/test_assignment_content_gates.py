@@ -325,3 +325,54 @@ async def test_assignment_api_reads_legacy_text_as_plain_when_format_is_unspecif
     assert saved.json()["description_format"] == "plain"
     assert saved.json()["solution"] == legacy.solution
     assert saved.json()["solution_format"] == "plain"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("invalid_question", "detail"),
+    [
+        pytest.param(
+            {"questionTextFormat": "html", "questionText": "Question"},
+            "Unknown assignment text format", id="unknown-format",
+        ),
+        pytest.param(
+            {"questionTextFormat": "markdown", "questionText": {"type": "doc"}},
+            "Invalid Markdown question text", id="markdown-object",
+        ),
+        pytest.param(
+            {"questionTextFormat": "markdown"},
+            "Invalid Markdown question text", id="markdown-missing-text",
+        ),
+    ],
+)
+async def test_quiz_task_api_validates_question_formats_on_create_and_update(
+    assignment_api, db, org, course, chapter, activity, invalid_question, detail,
+):
+    assignment = _assignment(org, course, chapter, activity, "assignment_quiz")
+    db.add(assignment)
+    await db.commit()
+    tasks_path = f"/assignments/{assignment.assignment_uuid}/tasks"
+    valid_contents = {"questions": [
+        {"questionTextFormat": "markdown", "questionText": "## 設問"},
+        {"questionText": "**従来の設問**"},
+    ]}
+    invalid_contents = {"questions": [invalid_question]}
+    body = {"title": "Quiz", "description": "", "hint": "", "assignment_type": "QUIZ"}
+
+    rejected_create = await assignment_api.post(tasks_path, json={**body, "contents": invalid_contents})
+    assert rejected_create.status_code == 422
+    assert rejected_create.json()["detail"] == detail
+
+    created = await assignment_api.post(tasks_path, json={**body, "contents": valid_contents})
+    assert created.status_code == 200, created.text
+    task_uuid = created.json()["assignment_task_uuid"]
+
+    rejected_update = await assignment_api.put(f"{tasks_path}/{task_uuid}", json={"contents": invalid_contents})
+    assert rejected_update.status_code == 422
+    assert rejected_update.json()["detail"] == detail
+
+    saved = await assignment_api.get(tasks_path)
+    assert saved.status_code == 200, saved.text
+    [task] = saved.json()
+    assert task["assignment_task_uuid"] == task_uuid
+    assert task["contents"] == valid_contents

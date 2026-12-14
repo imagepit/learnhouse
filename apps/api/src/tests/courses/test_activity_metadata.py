@@ -237,6 +237,34 @@ async def test_failed_activity_write_rolls_back_snapshot_and_retention_cleanup(
     webhook.assert_not_awaited()
 
 
+async def test_activity_update_returns_404_if_activity_disappears_before_lock(
+    db, activity, admin_user, mock_request,
+):
+    activity_id, activity_uuid = activity.id, activity.activity_uuid
+
+    async def delete_during_authorization(*_args):
+        await db.delete(activity)
+        await db.flush()
+
+    with patch(
+        "src.services.courses.activities.activities.check_resource_access",
+        new_callable=AsyncMock,
+        side_effect=delete_during_authorization,
+    ) as authorize:
+        with pytest.raises(HTTPException) as exc:
+            await update_activity(
+                mock_request, ActivityUpdate(content={"type": "doc", "content": [{"type": "paragraph"}]}),
+                activity_uuid, admin_user, db,
+            )
+
+    authorize.assert_awaited_once()
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Activity not found"
+    assert await db.get(Activity, activity_id) is None
+    versions = await db.exec(select(ActivityVersion).where(ActivityVersion.activity_id == activity_id))
+    assert versions.first() is None
+
+
 @pytest.mark.asyncio
 async def test_update_activity_clears_extra_metadata(
     db, org, course, chapter, activity, admin_user, mock_request, bypass_activity_rbac
