@@ -6,6 +6,12 @@
   },
   "modified": [
     {
+      "path": ".github/workflows/api-tests.yaml",
+      "feature": "APIカバレッジの送信",
+      "category": "挙動の変更",
+      "reason": "テスト実行からCodecovの送信を分離し、送信ジョブだけでOIDCを利用"
+    },
+    {
       "path": ".gitignore",
       "feature": "上流差分の台帳",
       "category": "挙動の変更",
@@ -378,6 +384,24 @@
       "reason": "外部URLとOutline画像参照の保存・復元を確認"
     },
     {
+      "path": "packages/bun.lock",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webの版とMarkdown表示に必要なパッケージ依存を同期"
+    },
+    {
+      "path": "packages/react/package.json",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webの版とMarkdown表示に必要なパッケージ依存を同期"
+    },
+    {
+      "path": "packages/react/src/version.ts",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
       "path": "packages/sdk/openapi.admin.json",
       "feature": "SDK・APIスキーマ",
       "category": "挙動の変更",
@@ -390,6 +414,12 @@
       "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
     },
     {
+      "path": "packages/sdk/package.json",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
       "path": "packages/sdk/src/generated/admin-schema.ts",
       "feature": "SDK・APIスキーマ",
       "category": "挙動の変更",
@@ -400,6 +430,24 @@
       "feature": "SDK・APIスキーマ",
       "category": "挙動の変更",
       "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/src/version.ts",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
+      "path": "packages/vue/package.json",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
+      "path": "packages/vue/src/version.ts",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
     }
   ],
   "added": [
