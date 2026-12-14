@@ -4,6 +4,9 @@ set -euo pipefail
 image_ref="$1"
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image_ref")" = "${2:-linux/amd64}"
 
+# Exercise the packaged proxy before starting the full application.
+docker run --rm --network none -i --entrypoint python "$image_ref" - < "$(dirname "$0")/check-nginx.py"
+
 suffix="$(openssl rand -hex 6)"
 network="learnhouse-check-$suffix"
 app="$network-app"
