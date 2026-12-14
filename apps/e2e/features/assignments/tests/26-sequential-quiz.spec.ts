@@ -33,6 +33,10 @@ test('reveals quiz navigation after answering, supports review, and grades once 
   const previous = page.getByRole('button', { name: 'Previous question' })
   const submit = page.getByRole('button', { name: 'Submit for grading' })
   const position = (index: number) => page.getByRole('heading', { name: `Question ${index}/10` })
+  const advanceTo = async (index: number) => {
+    await next.click()
+    await expect(position(index)).toBeVisible()
+  }
   await expect(position(1)).toBeVisible()
   await expect(page.getByText('Sequential prompt 2', { exact: true })).toHaveCount(0)
   await expect(next).toBeHidden()
@@ -57,8 +61,7 @@ test('reveals quiz navigation after answering, supports review, and grades once 
   await expect(position(1)).toBeVisible()
   await expect(page.getByRole('radio', { name: /Option c/ })).toBeChecked()
   await page.unroute(savePath)
-  await next.click()
-  await expect(position(2)).toBeVisible()
+  await advanceTo(2)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
   await expect(position(2)).toBeVisible()
@@ -68,18 +71,16 @@ test('reveals quiz navigation after answering, supports review, and grades once 
   await expect(position(1)).toBeFocused()
   await expect(page.getByRole('radio', { name: /Option c/ })).toBeChecked()
   await view.answerQuiz('A')
-  await next.click()
+  await advanceTo(2)
   await view.answerQuiz('A')
   await view.answerQuiz('B')
-  await next.click()
+  await advanceTo(3)
 
   for (let index = 3; index < questions.length; index++) {
-    await expect(position(index)).toBeVisible()
     await view.answerQuiz('A')
-    await next.click()
+    await advanceTo(index + 1)
   }
 
-  await expect(position(10)).toBeVisible()
   await expect(next).toBeHidden()
   await expect(submit).toBeHidden()
   await view.answerQuiz('A')
@@ -88,7 +89,7 @@ test('reveals quiz navigation after answering, supports review, and grades once 
   await previous.click()
   await expect(position(9)).toBeFocused()
   await expect(submit).toBeHidden()
-  await next.click()
+  await advanceTo(10)
   await expect(page.getByRole('radio', { name: /Option a/ })).toBeChecked()
   await expect(page.getByText('Submit for grading', { exact: true })).toHaveCount(1)
 
@@ -186,23 +187,28 @@ test('imports one confirmation quiz and unlocks feedback after each completed at
   await view.open(s.bareCourseUuid, first.activity_uuid.replace(/^activity_/, ''))
   const solution = page.getByText('Explanation for question one.', { exact: true })
   const correct = page.getByText('Correct', { exact: true })
-  const position = page.getByRole('heading', { name: 'Question 1/2' })
+  const position = (index: number) => page.getByRole('heading', { name: `Question ${index}/2` })
   const next = page.getByRole('button', { name: 'Next question' })
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    await expect(position).toBeVisible()
+    await expect(position(1)).toBeVisible()
     await expect(solution).toHaveCount(0)
     await expect(correct).toHaveCount(0)
     await view.answerQuiz(attempt === 1 ? 'B' : 'A')
     await next.click()
+    await expect(position(2)).toBeVisible()
     await view.answerQuiz('A')
     await view.answerQuiz('B')
     await view.submitForGrading()
-    await view.expectGraded(attempt === 1 ? 50 : 100)
+    // Each question is worth half the grade. The second question requires both correct options.
+    const expectedGrade = attempt === 1 ? 50 : 100
+    await view.expectGraded(expectedGrade)
     await expect(solution).toBeVisible()
     await expect(page.getByText('Explanation for question two.', { exact: true })).toBeVisible()
     await expect(correct.first()).toBeVisible()
     const submission = await getUserSubmission(first.assignment_uuid, s.studentId, s.adminToken)
+    expect(submission.submission_status).toBe('GRADED')
+    expect(submission.grade).toBe(expectedGrade)
     expect(submission.attempt_number).toBe(attempt)
     if (attempt === 1) await view.retry()
   }

@@ -162,6 +162,12 @@
       "reason": "負荷試験のアクティビティ作成に取り込みヘッダーを追加"
     },
     {
+      "path": "apps/e2e/features/assignments/pages/student.ts",
+      "feature": "確認クイズの逐次回答",
+      "category": "挙動の変更",
+      "reason": "選択肢を役割と記号で特定し、選択状態と提出処理の完了を確認"
+    },
+    {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
