@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
+import { sleep } from 'bun'
 import { Window } from 'happy-dom'
 import { runLocalPython } from '../services/code/localJudge0'
 
@@ -153,7 +154,7 @@ test('runs only permitted Python assignment tests locally and leaves practice re
     const { EditorView } = await import('@codemirror/view')
     await act(async () => {
       await import('@uiw/react-codemirror')
-      await Bun.sleep(30)
+      await sleep(30)
     })
     const editor = EditorView.findFromDOM(host.querySelector('.cm-editor'))
     expect(editor).toBeTruthy()
