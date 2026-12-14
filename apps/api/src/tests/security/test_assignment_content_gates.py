@@ -7,8 +7,11 @@ from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
+from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.core.events.database import get_db_session
 from src.db.courses.activities import Activity, ActivitySubTypeEnum, ActivityTypeEnum
 from src.db.courses.assignments import (
     Assignment,
@@ -18,7 +21,10 @@ from src.db.courses.assignments import (
     GradingTypeEnum,
     SolutionRevealEnum,
 )
+from src.db.users import PublicUser
 from src.routers import content_files, local_content
+from src.routers.courses.assignments import router as assignments_router
+from src.security.auth import get_current_user
 from src.services.courses.activities.assignments import (
     create_assignment,
     get_assignments_from_course,
@@ -49,8 +55,18 @@ async def test_course_assignment_list_hides_draft_activities_from_learners(
     )
     db.add(draft)
     await db.commit()
-    db.add(_assignment(org, course, chapter, activity, "assignment_live"))
+    live = _assignment(
+        org, course, chapter, activity, "assignment_live",
+        solution="## 解説", solution_format="markdown", solution_reveal=SolutionRevealEnum.AFTER_GRADING,
+    )
+    db.add(live)
     db.add(_assignment(org, course, chapter, draft, "assignment_next_week"))
+    await db.flush()
+    db.add(AssignmentUserSubmission(
+        user_id=regular_user.id, assignment_id=live.id, grade=0,
+        submission_status=AssignmentUserSubmissionStatus.SUBMITTED,
+        assignmentusersubmission_uuid="aus_live", creation_date=_now(), update_date=_now(),
+    ))
     await db.commit()
 
     learner = await get_assignments_from_course(mock_request, course.course_uuid, regular_user, db)
@@ -58,6 +74,16 @@ async def test_course_assignment_list_hides_draft_activities_from_learners(
 
     assert [a.assignment_uuid for a in learner] == ["assignment_live"]
     assert {a.assignment_uuid for a in teacher} == {"assignment_live", "assignment_next_week"}
+    [learner_assignment] = learner
+    assert learner_assignment.solution is None
+    assert learner_assignment.solution_format is None
+    assert learner_assignment.submission_counts is None
+    teacher_assignment = next(a for a in teacher if a.assignment_uuid == "assignment_live")
+    assert teacher_assignment.solution == "## 解説"
+    assert teacher_assignment.solution_format == "markdown"
+    assert teacher_assignment.submission_counts == {
+        "total": 1, "to_grade": 1, "graded": 0, "late": 0, "pending": 0, "not_submitted": 0,
+    }
 
 
 @pytest.mark.asyncio
@@ -232,3 +258,121 @@ def test_locked_assignment_excludes_markdown_format():
         assert result.description_format == "markdown"
         assert result.solution_format == ("markdown" if unlocked else None)
         assert result.solution == (":::note Secret" if unlocked else None)
+
+
+@pytest.fixture
+async def assignment_api(engine, admin_user):
+    app = FastAPI()
+    app.include_router(assignments_router, prefix="/assignments")
+    instructor = PublicUser.model_validate(admin_user)
+
+    async def request_db():
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            yield session
+
+    app.dependency_overrides[get_current_user] = lambda: instructor
+    app.dependency_overrides[get_db_session] = request_db
+    with patch(
+        "src.services.courses.activities.assignments.check_limits_with_usage", new_callable=AsyncMock
+    ), patch(
+        "src.services.courses.activities.assignments.increase_feature_usage", new_callable=AsyncMock
+    ):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            yield client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["description", "solution"])
+async def test_assignment_api_accepts_100000_markdown_characters_and_rejects_more(
+    assignment_api, org, course, chapter, activity, field,
+):
+    markdown = "文" * 100_000
+    body = {
+        "title": "Markdown boundary", "description": "", "grading_type": "NUMERIC",
+        "org_id": org.id, "course_id": course.id, "chapter_id": chapter.id, "activity_id": activity.id,
+        field: markdown, f"{field}_format": "markdown",
+    }
+    rejected_create = await assignment_api.post("/assignments/", json={**body, field: markdown + "超"})
+    assert rejected_create.status_code == 422
+
+    created = await assignment_api.post("/assignments/", json=body)
+    assert created.status_code == 200, created.text
+    path = f"/assignments/{created.json()['assignment_uuid']}"
+    rejected_update = await assignment_api.put(path, json={field: markdown + "超"})
+    assert rejected_update.status_code == 422
+
+    saved = await assignment_api.get(path)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()[field] == markdown
+    assert saved.json()[f"{field}_format"] == "markdown"
+
+
+@pytest.mark.asyncio
+async def test_assignment_api_reads_legacy_text_as_plain_when_format_is_unspecified(
+    assignment_api, db, org, course, chapter, activity,
+):
+    legacy = _assignment(org, course, chapter, activity, "assignment_legacy", solution="**文字どおり**")
+    legacy.description = "# 文字どおり\n" + "文" * 100_000
+    db.add(legacy)
+    await db.commit()
+    path = f"/assignments/{legacy.assignment_uuid}"
+
+    updated = await assignment_api.put(path, json={"title": "Edited legacy assignment"})
+    assert updated.status_code == 200, updated.text
+    saved = await assignment_api.get(path)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["description"] == legacy.description
+    assert saved.json()["description_format"] == "plain"
+    assert saved.json()["solution"] == legacy.solution
+    assert saved.json()["solution_format"] == "plain"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("invalid_question", "detail"),
+    [
+        pytest.param(
+            {"questionTextFormat": "html", "questionText": "Question"},
+            "Unknown assignment text format", id="unknown-format",
+        ),
+        pytest.param(
+            {"questionTextFormat": "markdown", "questionText": {"type": "doc"}},
+            "Invalid Markdown question text", id="markdown-object",
+        ),
+        pytest.param(
+            {"questionTextFormat": "markdown"},
+            "Invalid Markdown question text", id="markdown-missing-text",
+        ),
+    ],
+)
+async def test_quiz_task_api_validates_question_formats_on_create_and_update(
+    assignment_api, db, org, course, chapter, activity, invalid_question, detail,
+):
+    assignment = _assignment(org, course, chapter, activity, "assignment_quiz")
+    db.add(assignment)
+    await db.commit()
+    tasks_path = f"/assignments/{assignment.assignment_uuid}/tasks"
+    valid_contents = {"questions": [
+        {"questionTextFormat": "markdown", "questionText": "## 設問"},
+        {"questionText": "**従来の設問**"},
+    ]}
+    invalid_contents = {"questions": [invalid_question]}
+    body = {"title": "Quiz", "description": "", "hint": "", "assignment_type": "QUIZ"}
+
+    rejected_create = await assignment_api.post(tasks_path, json={**body, "contents": invalid_contents})
+    assert rejected_create.status_code == 422
+    assert rejected_create.json()["detail"] == detail
+
+    created = await assignment_api.post(tasks_path, json={**body, "contents": valid_contents})
+    assert created.status_code == 200, created.text
+    task_uuid = created.json()["assignment_task_uuid"]
+
+    rejected_update = await assignment_api.put(f"{tasks_path}/{task_uuid}", json={"contents": invalid_contents})
+    assert rejected_update.status_code == 422
+    assert rejected_update.json()["detail"] == detail
+
+    saved = await assignment_api.get(tasks_path)
+    assert saved.status_code == 200, saved.text
+    [task] = saved.json()
+    assert task["assignment_task_uuid"] == task_uuid
+    assert task["contents"] == valid_contents

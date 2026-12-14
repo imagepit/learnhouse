@@ -10,6 +10,7 @@ from src.core.events.database import get_db_session
 from sqlalchemy import update
 
 from src.db.user_organizations import UserOrganization
+from src.db.users import InternalUser
 from src.routers import external_activity_images
 from src.services.ai.tools import doc_ops
 from src.services.media.outline_images import get_image_preview, get_outline_images
@@ -46,6 +47,8 @@ async def images(monkeypatch, db, course, activity):
            "ACCESS_KEY_ID": "fake-access-key", "SECRET_ACCESS_KEY": "fake-secret"}
     for key, value in env.items():
         monkeypatch.setenv(f"LEARNHOUSE_OUTLINE_R2_{key}", value)
+    monkeypatch.delenv("LEARNHOUSE_OUTLINE_IMAGE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("LEARNHOUSE_OUTLINE_IMAGE_PREVIEW_KEY", raising=False)
     get_outline_images.cache_clear()
     get_image_preview.cache_clear()
     app = FastAPI()
@@ -188,6 +191,36 @@ async def test_revoking_public_access_or_substituting_ids_never_redirects(images
     assert "location" not in response.headers
 
 
+@pytest.mark.parametrize(("field", "value"), [
+    ("course_uuid", "course_invalid"),
+    ("activity_uuid", "activity_invalid"),
+    ("attachment_id", "invalid"),
+])
+async def test_malformed_image_identifiers_are_rejected_before_authentication(images, monkeypatch, field, value):
+    client, row = images
+    current_user = AsyncMock()
+    monkeypatch.setattr(external_activity_images, "get_current_user", current_user)
+
+    response = await client.get(image_path({**row, field: value}))
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Image not found"}
+    assert response.headers["cache-control"] == "private, no-store"
+    current_user.assert_not_awaited()
+
+
+async def test_non_reader_identity_cannot_request_images(images, monkeypatch):
+    client, row = images
+    monkeypatch.setattr(external_activity_images, "get_current_user", AsyncMock(return_value=InternalUser()))
+
+    response = await client.get(image_path(row))
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Image access denied"}
+    assert response.headers["cache-control"] == "private, no-store"
+    assert "location" not in response.headers
+
+
 async def test_private_course_denies_other_org_and_accepts_admin(images, db, course, monkeypatch, admin_user, regular_user, other_org):
     client, row = images
     course.public = False
@@ -231,9 +264,67 @@ async def test_invalid_metadata_entry_does_not_sign(images, db, activity, entry)
 async def test_without_credentials_does_not_sign(images, monkeypatch):
     client, row = images
     monkeypatch.delenv("LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY")
+
+    path = image_path(row)
+    original = await client.get(path)
+    batch = await client.post(path.rsplit("/", 1)[0], json={"attachments": [ATTACHMENT], "width": 640})
+
+    for response in (original, batch):
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Image not found"}
+        assert response.headers["cache-control"] == "private, no-store"
+        assert "location" not in response.headers
+
+
+async def test_invalid_r2_endpoint_disables_storage(images, monkeypatch, caplog):
+    client, row = images
+    monkeypatch.setenv("LEARNHOUSE_OUTLINE_R2_ENDPOINT", "https://storage.example.org")
+
     response = await client.get(image_path(row))
+
     assert response.status_code == 404
     assert "location" not in response.headers
+    assert "Outline image delivery disabled: invalid configuration" in caplog.messages
+
+
+async def test_unexpected_signing_destination_returns_a_private_503(images, monkeypatch):
+    client, row = images
+    storage = get_outline_images()
+    monkeypatch.setattr(
+        storage.client, "generate_presigned_url",
+        lambda *args, **kwargs: "https://storage.example.org/outline-originals/image?signature=test",
+    )
+
+    path = image_path(row)
+    original = await client.get(path)
+    batch = await client.post(path.rsplit("/", 1)[0], json={"attachments": [ATTACHMENT], "width": 640})
+
+    for response in (original, batch):
+        assert response.status_code == 503
+        assert response.json() == {"detail": "Image temporarily unavailable"}
+        assert response.headers["cache-control"] == "private, no-store"
+        assert "location" not in response.headers
+
+
+@pytest.mark.parametrize("preview_key", [None, "invalid"], ids=["unconfigured", "invalid-key"])
+async def test_unavailable_preview_signs_original_png(images, db, activity, monkeypatch, caplog, preview_key):
+    client, row = images
+    await set_images(db, activity, {ATTACHMENT: image_entry(ATTACHMENT, "sample.png", "image/png")})
+    if preview_key is not None:
+        monkeypatch.setenv("LEARNHOUSE_OUTLINE_IMAGE_WORKER_ORIGIN", "https://preview.example.org")
+        monkeypatch.setenv("LEARNHOUSE_OUTLINE_IMAGE_PREVIEW_KEY", preview_key)
+
+    response = await client.post(
+        image_path(row).rsplit("/", 1)[0], json={"attachments": [ATTACHMENT], "width": 1200},
+    )
+
+    assert response.status_code == 200
+    parsed = urlsplit(response.json()["images"][ATTACHMENT])
+    assert f"{parsed.scheme}://{parsed.netloc}" == R2
+    assert parsed.path == f"/outline-originals/uploads/{UPLOAD_FOLDER}/{ATTACHMENT}/sample.png"
+    assert parse_qs(parsed.query)["response-content-type"] == ["image/png"]
+    if preview_key is not None:
+        assert "Outline image transformation disabled: invalid configuration" in caplog.messages
 
 
 def test_ai_can_validate_https_image_urls_without_granting_outline_access():

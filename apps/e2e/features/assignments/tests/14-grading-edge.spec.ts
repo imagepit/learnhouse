@@ -16,21 +16,38 @@ test.use({ storageState: STUDENT_STATE })
 test.describe('partial quiz credit', () => {
   let s: Scenario
   test.beforeAll(async () => {
-    // One question, two options: A is correct (should be checked), B is wrong
-    // (should stay unchecked). Checking BOTH ⇒ 1 of 2 options right ⇒ 50%.
+    // In partial-credit mode each incorrect selection cancels one correct pick.
+    // Selecting A, B and C earns (2 correct - 1 incorrect) / 2 correct = 50%.
     s = await setupScenario('quizpartial', {
       courseName: 'E2E Quiz Partial Course',
       assignmentTitle: 'Quiz Partial Assignment',
-      tasks: [{ title: 'Pick only A', assignment_type: 'QUIZ', contents: TaskContents.quiz('a') }],
+      tasks: [{
+        title: 'Pick A and B',
+        assignment_type: 'QUIZ',
+        contents: {
+          grading_mode: 'partial_credit',
+          questions: [{
+            questionUUID: 'q1',
+            response_type: 'multiple',
+            options: [
+              { optionUUID: 'a', assigned_right_answer: true },
+              { optionUUID: 'b', assigned_right_answer: true },
+              { optionUUID: 'c', assigned_right_answer: false },
+              { optionUUID: 'd', assigned_right_answer: false },
+            ],
+          }],
+        },
+      }],
     })
   })
 
-  test('checking a wrong option alongside the right one yields 50, not 100', async ({ page }) => {
+  test('one wrong pick alongside both correct options earns 50 percent', async ({ page }) => {
     const assignment = new AssignmentPage(page)
     await assignment.open(s.bareCourseUuid, s.bareActivityUuid)
 
-    await assignment.answerQuiz('A') // correct, checked
-    await assignment.answerQuiz('B') // wrong, also checked → costs half the marks
+    await assignment.answerQuiz('A')
+    await assignment.answerQuiz('B')
+    await assignment.answerQuiz('C')
     await assignment.saveProgress()
     await assignment.submitForGrading()
 
