@@ -19,11 +19,13 @@ export function SectionTableOfContents({ sections, chapterLabel, current, body, 
     const update = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const offset = Number.parseFloat(getComputedStyle(root).scrollMarginTop) || 112
         let heading: string | undefined
         for (const item of current.headings) {
           const node = root.querySelector('#' + CSS.escape(item.id))
-          if (node && node.getBoundingClientRect().top <= offset + 4) heading = item.id
+          if (!node) continue
+          // Match the heading's scrollIntoView landing position in the current layout.
+          const offset = Number.parseFloat(getComputedStyle(node).scrollMarginTop)
+          if (node.getBoundingClientRect().top <= offset + 4) heading = item.id
         }
         setActive(heading)
       })
