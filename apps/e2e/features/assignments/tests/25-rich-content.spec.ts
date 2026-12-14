@@ -132,8 +132,10 @@ test('teacher previews and saves rich content; a learner unlocks it after gradin
   await info.attach('learner-before', { body: await page.screenshot(), contentType: 'image/png' })
   await view.submitForGrading()
   await view.expectGraded(100)
-  const closeResult = page.getByRole('button', { name: 'Close dialog' })
-  if (await closeResult.isVisible()) await closeResult.click()
+  // The grade chip can update before the separate grade-details request finishes.
+  const result = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '100/100' }) })
+  await result.getByRole('button', { name: 'Close dialog' }).click()
+  await expect(result).toBeHidden()
   await expect(explanation).toBeVisible()
   const after = await getAssignment(studentToken, s.seeded.assignmentUuid)
   expect(after.solution_format).toBe('markdown')
