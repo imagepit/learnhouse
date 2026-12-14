@@ -21,33 +21,53 @@ const solution = '## Worked answer for the release quiz\n\n' + content
 test('teacher previews and saves rich content; a learner unlocks it after grading', async ({ page, browser }, info) => {
   const [question] = TaskContents.quiz('a').questions
   const task = { questions: [{ ...question, questionText: 'Which command checks the current state?' }] }
+  const taskDescription = '**Inspect the repository first.**'
   const s = await setupScenario('rich-content', {
     courseName: 'Rich Git course',
     assignmentTitle: 'Rich Git quiz',
     autoGrading: true,
-    tasks: [{ title: 'Repository check', assignment_type: 'QUIZ', contents: task }],
+    tasks: [{ title: 'Repository check', description: taskDescription, assignment_type: 'QUIZ', contents: task }],
   })
   const admin = await browser.newContext({ storageState: ADMIN_STATE })
   try {
     const teacher = await admin.newPage()
     await new AssignmentEditorPage(teacher).open(s.bareAssignmentUuid)
-    await teacher.getByRole('combobox', { name: 'Text format' }).selectOption('markdown')
-    await teacher.getByRole('textbox', { name: 'Question', exact: true }).fill('**Which command checks the current state?**')
+    const taskFormat = teacher.getByRole('combobox', { name: 'Text format' }).first()
+    const taskDescriptionField = teacher.getByRole('textbox', { name: 'Description', exact: true })
+    const questionField = teacher.getByRole('textbox', { name: 'Question', exact: true })
+    const taskPath = `/assignments/${s.seeded.assignmentUuid}/tasks/${s.seeded.taskUuids[0]}`
+    const waitForTaskSave = () => teacher.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith(taskPath) && response.request().method() === 'PUT')
+
+    await expect(taskDescriptionField).toHaveValue(taskDescription)
+    await expect(taskFormat).toHaveValue('plain')
+    await taskFormat.focus()
+    await taskFormat.selectOption('markdown')
+    const [formatSave] = await Promise.all([waitForTaskSave(), questionField.focus()])
+    expect(formatSave.ok()).toBe(true)
+    expect(formatSave.request().postDataJSON()).toEqual({ description: taskDescription, description_format: 'markdown' })
+    await teacher.reload()
+    await expect(taskFormat).toHaveValue('markdown')
+    await expect(taskDescriptionField).toHaveValue(taskDescription)
+
+    await teacher.getByRole('combobox', { name: 'Text format' }).last().selectOption('markdown')
+    await questionField.fill('**Which command checks the current state?**')
     await teacher.getByRole('button', { name: 'Preview', exact: true }).last().click()
     await expect(teacher.locator('.lh-rich-markdown strong')).toHaveText('Which command checks the current state?')
-    await teacher.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(teacher.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
-    await teacher.getByRole('button', { name: 'Edit settings' }).click()
-    const dialog = teacher.getByRole('dialog', { name: 'Edit Assignment' })
-    const formats = dialog.getByRole('combobox', { name: 'Text format' })
-    await expect(formats).toHaveCount(2)
-    await formats.nth(0).selectOption('markdown')
-    await formats.nth(1).selectOption('markdown')
-    await dialog.getByRole('textbox', { name: 'Assignment Description', exact: true }).fill(content)
-    await dialog.getByPlaceholder('Write the worked solution learners should compare their work against…').fill(solution)
-    await dialog.getByRole('button', { name: 'After grading' }).click()
-    await dialog.getByRole('button', { name: 'Preview', exact: true }).first().click()
-    const preview = dialog.locator('.lh-rich-markdown')
+    const [questionSave] = await Promise.all([
+      waitForTaskSave(), teacher.getByRole('button', { name: 'Save', exact: true }).click(),
+    ])
+    expect(questionSave.ok()).toBe(true)
+
+    await teacher.getByRole('tab', { name: 'General', exact: true }).click()
+    await teacher.getByRole('tab', { name: 'Details', exact: true }).click()
+    const details = teacher.getByRole('tabpanel', { name: 'Details', exact: true })
+    const detailsFormat = details.getByRole('combobox', { name: 'Text format' })
+    const descriptionField = details.getByRole('textbox', { name: 'Assignment Description', exact: true })
+    await detailsFormat.selectOption('markdown')
+    await descriptionField.fill(content)
+    await details.getByRole('button', { name: 'Preview', exact: true }).click()
+    const preview = details.locator('.lh-rich-markdown')
     await expect(preview.getByText('Check the repository', { exact: true })).toBeVisible()
     const fileTree = preview.getByRole('region', { name: 'Repository' })
     await expect(fileTree.getByText('README.md', { exact: true })).toBeVisible()
@@ -62,16 +82,31 @@ test('teacher previews and saves rich content; a learner unlocks it after gradin
     await expect(preview.locator('.ui-step__marker').first()).toHaveCSS('border-radius', '999px')
     await expect(preview.locator('.rw-learning-callout__title')).toHaveCSS('position', 'absolute')
     await expect(preview.getByText(/Review the changes/)).toBeVisible()
-    await expect(dialog.locator('.lh-rich-diagram svg')).toBeVisible()
+    await expect(preview.locator('.lh-rich-diagram svg')).toBeVisible()
     await expect(preview.getByText('Local <branch>', { exact: true })).toBeVisible()
     await expect(preview.locator('.ui-mermaid__error')).toHaveCount(0)
-    await expect(dialog.locator('.line--highlight')).toContainText('Look for changes')
-    await info.attach('teacher-preview', { body: await dialog.screenshot(), contentType: 'image/png' })
-    await dialog.getByRole('button', { name: 'Save Changes' }).click()
-    await expect(dialog).toBeHidden()
-    await teacher.getByRole('button', { name: 'Edit settings' }).click()
-    await expect(formats.nth(1)).toHaveValue('markdown')
-    await expect(dialog.getByPlaceholder('Write the worked solution learners should compare their work against…')).toHaveValue(solution)
+    await expect(preview.locator('.line--highlight')).toContainText('Look for changes')
+    await info.attach('teacher-preview', { body: await details.screenshot(), contentType: 'image/png' })
+
+    const solutionTab = teacher.getByRole('tab', { name: 'Model answer', exact: true })
+    await solutionTab.click()
+    const solutionPanel = teacher.getByRole('tabpanel', { name: 'Model answer', exact: true })
+    const solutionFormat = solutionPanel.getByRole('combobox', { name: 'Text format' })
+    const solutionField = solutionPanel.getByRole('textbox', { name: 'Model answer', exact: true })
+    await solutionFormat.selectOption('markdown')
+    await solutionField.fill(solution)
+    await solutionPanel.getByRole('radio', { name: /^After grading/ }).click()
+
+    const saveSettings = teacher.getByRole('button', { name: 'Save changes', exact: true })
+    await saveSettings.click()
+    await expect(saveSettings).toBeHidden()
+    await teacher.reload()
+    await solutionTab.click()
+    await expect(solutionFormat).toHaveValue('markdown')
+    await expect(solutionField).toHaveValue(solution)
+    await teacher.getByRole('tab', { name: 'Details', exact: true }).click()
+    await expect(detailsFormat).toHaveValue('markdown')
+    await expect(descriptionField).toHaveValue(content)
   } finally {
     await admin.close()
   }
@@ -80,6 +115,7 @@ test('teacher previews and saves rich content; a learner unlocks it after gradin
   const view = new AssignmentPage(page)
   await view.open(s.bareCourseUuid, s.bareActivityUuid)
   await expect(page.getByText('Check the repository')).toBeVisible()
+  await expect(page.locator('.lh-rich-markdown strong').getByText('Inspect the repository first.')).toBeVisible()
   const explanation = page.getByRole('heading', { name: 'Answers and explanations' })
   const before = await getAssignment(studentToken, s.seeded.assignmentUuid)
   expect(before.solution).toBeNull()

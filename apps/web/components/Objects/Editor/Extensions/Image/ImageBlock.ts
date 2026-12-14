@@ -1,6 +1,7 @@
 import { mergeAttributes, Node } from '@tiptap/core'
 import { lhNodeView } from '@components/Objects/Editor/core/nodeView'
 import dynamic from 'next/dynamic'
+import { IMAGE_EXTRA_ATTRS } from '../../Blocks/schema/blockAttrs'
 
 const ImageBlockComponent = dynamic(() => import('./ImageBlockComponent'), {
   ssr: false,
@@ -16,7 +17,6 @@ export default Node.create({
     return {
       externalUrl: { default: null },
       outlineAttachmentId: { default: null },
-      alt: { default: '' },
       blockObject: {
         default: null,
       },
@@ -38,6 +38,8 @@ export default Node.create({
       unsplash_photo_url: {
         default: null,
       },
+      // Added by the blocks redesign; optional, defaults keep old content as-is.
+      ...IMAGE_EXTRA_ATTRS,
     }
   },
 

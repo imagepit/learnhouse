@@ -1,5 +1,6 @@
 import csv
 import os
+from codecs import BOM_UTF8
 from io import BytesIO, StringIO
 from pathlib import Path
 
@@ -17,11 +18,16 @@ from src.db.trails import Trail
 from src.db.usergroup_resources import UserGroupResource
 from src.db.usergroup_user import UserGroupUser
 from src.db.usergroups import UserGroup
-from src.db.users import PublicUser
+from src.db.users import PublicUser, User
 from src.routers.courses.imagepit_gradebook import router
 from src.security.auth import get_current_user
 from src.security.features_utils.dependencies import require_courses_feature
-from src.services.courses.course_report import CourseReportCohort, list_course_report_cohorts, prepare_course_report
+from src.services.courses.course_report import (
+    CourseReportCohort,
+    list_course_report_cohorts,
+    prepare_course_report,
+    render_course_report_csv,
+)
 
 
 @pytest.fixture
@@ -81,6 +87,28 @@ async def test_report_rejects_overlapping_enrolled_learners(db, course, report_c
         with pytest.raises(HTTPException) as exc:
             await prepare_course_report(course, cohort, db)
         assert exc.value.status_code == 409
+
+
+async def test_report_csv_has_utf8_bom_and_neutralizes_formula_fields(
+    db, course, assignment, regular_user, report_cohorts,
+):
+    company, session = "=1+1", "+2+2"
+    group = await db.get(UserGroup, 11)
+    group.name = f"{company} / {session}"
+    assignment.title = "  ＠3+3"
+    learner = await db.get(User, regular_user.id)
+    learner.username = "\t受講者"
+    await db.commit()
+
+    cohort = CourseReportCohort(group_id=group.id, company=company, session=session)
+    data = render_course_report_csv(await prepare_course_report(course, cohort, db))
+
+    assert data.startswith(BOM_UTF8)
+    rows = list(csv.reader(StringIO(data.decode("utf-8-sig"))))
+    assert rows == [
+        ["企業", "開催回", "受講者", "完了教材数", "全教材数", "'  ＠3+3"],
+        ["'=1+1", "'+2+2", "'\t受講者", "1", "1", "80/100"],
+    ]
 
 
 @pytest.mark.parametrize("extension", ["csv", "pdf"])

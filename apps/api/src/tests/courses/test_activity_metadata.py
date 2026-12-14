@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException, Request, UploadFile
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 from starlette.datastructures import Headers
 
@@ -15,12 +17,14 @@ from src.db.courses.activities import (
     ActivityTypeEnum,
     ActivityUpdate,
 )
+from src.db.courses.activity_versions import ActivityVersion
 from src.db.users import APITokenUser
 from src.services.courses.activities.activities import (
     create_activity,
     update_activity,
 )
 from src.services.courses.activities.pdf import create_documentpdf_activity
+from src.services.courses.activities.versioning import MAX_ACTIVITY_VERSIONS
 
 
 IMPORT_UUID = "apitoken_00000000-0000-4000-8000-000000000001"
@@ -122,6 +126,115 @@ async def test_outline_image_metadata_only_update_preserves_body_version_and_pip
     updated = await update_activity(mock_request, ActivityUpdate(extra_metadata=None), resource, admin_user, db)
     assert updated.extra_metadata == {"outline": {"images": IMAGES}, "captions": {"enabled": True}}
     assert updated.content == body and updated.current_version == version
+
+
+async def test_activity_updates_body_and_metadata_with_one_version_and_audit(
+    db, activity, admin_user, mock_request, bypass_activity_rbac,
+):
+    old_body = activity.content
+    old_version = MAX_ACTIVITY_VERSIONS + 1
+    activity.current_version = old_version
+    for number in range(1, old_version):
+        db.add(ActivityVersion(
+            activity_id=activity.id, org_id=activity.org_id, version_number=number, content=old_body,
+        ))
+    server_fields = {
+        "thumbnail": {"status": "ready"},
+        "outlineQuiz": {"activityUuid": activity.activity_uuid},
+        "captions": {"enabled": True},
+        "hls": {"status": "ready"},
+        "chapters": [{"title": "Intro"}],
+    }
+    old_metadata = {**server_fields, "outline": {"documentId": "outline-document", "images": IMAGES}}
+    activity.extra_metadata = old_metadata
+    await db.commit()
+    published = not activity.published
+    new_body = {"type": "doc", "content": [{"type": "paragraph"}]}
+    payload = ActivityUpdate(
+        content=new_body,
+        published=published,
+        extra_metadata={
+            **dict.fromkeys(server_fields, "client value"),
+            "outline": {"documentId": "outline-document", "images": {}},
+            "reader_layout": "sections",
+        },
+    )
+
+    def audit_after_commit(*args, **kwargs):
+        assert not db.in_transaction()
+
+    with patch(
+        "src.services.courses.activities.activities.audit_event", side_effect=audit_after_commit,
+    ) as audit, patch(
+        "src.services.courses.activities.versioning.dispatch_webhooks", new_callable=AsyncMock,
+    ) as webhook:
+        updated = await update_activity(mock_request, payload, activity.activity_uuid, admin_user, db)
+
+    assert updated.content == new_body
+    assert updated.extra_metadata == {**old_metadata, "reader_layout": "sections"}
+    assert updated.current_version == old_version + 1
+    assert updated.last_modified_by_id == admin_user.id
+    snapshots = (await db.exec(
+        select(ActivityVersion).where(ActivityVersion.activity_id == activity.id).order_by(ActivityVersion.version_number)
+    )).all()
+    assert [row.version_number for row in snapshots] == list(range(2, old_version + 1))
+    snapshot = snapshots[-1]
+    assert (snapshot.version_number, snapshot.content, snapshot.created_by_id) == (old_version, old_body, admin_user.id)
+    audit.assert_called_once()
+    event = audit.call_args.kwargs
+    assert event["action"] == ("activity.published" if published else "activity.unpublished")
+    assert event["before"] == {"published": not published, "extra_metadata": old_metadata}
+    assert event["after"] == {"published": published, "extra_metadata": updated.extra_metadata}
+    assert event["details"]["content_changed"] is True
+    assert event["details"]["version"] == updated.current_version
+    webhook.assert_awaited_once_with(
+        event_name="activity_version_created",
+        org_id=activity.org_id,
+        data={"activity_id": activity.id, "version_number": old_version, "created_by_id": admin_user.id},
+    )
+
+
+async def test_failed_activity_write_rolls_back_snapshot_and_retention_cleanup(
+    db, activity, admin_user, mock_request, bypass_activity_rbac,
+):
+    activity_id = activity.id
+    old_body = activity.content
+    old_metadata = {"thumbnail": {"status": "ready"}}
+    old_version = MAX_ACTIVITY_VERSIONS + 1
+    activity.current_version = old_version
+    activity.extra_metadata = old_metadata
+    for number in range(1, old_version):
+        db.add(ActivityVersion(
+            activity_id=activity_id, org_id=activity.org_id, version_number=number, content=old_body,
+        ))
+    await db.execute(text("""
+        CREATE TEMP TRIGGER reject_activity_content_write BEFORE UPDATE OF content ON activity
+        BEGIN SELECT RAISE(ABORT, 'activity content write failed'); END
+    """))
+    await db.commit()
+
+    with patch(
+        "src.services.courses.activities.activities.audit_event",
+    ) as audit, patch(
+        "src.services.courses.activities.versioning.dispatch_webhooks", new_callable=AsyncMock,
+    ) as webhook:
+        with pytest.raises(IntegrityError, match="activity content write failed"):
+            await update_activity(
+                mock_request, ActivityUpdate(content={}, extra_metadata={"reader_layout": "sections"}),
+                activity.activity_uuid, admin_user, db,
+            )
+    await db.rollback()
+
+    saved = await db.get(Activity, activity_id)
+    assert saved.content == old_body
+    assert saved.extra_metadata == old_metadata
+    assert saved.current_version == old_version
+    versions = (await db.exec(
+        select(ActivityVersion.version_number).where(ActivityVersion.activity_id == activity_id)
+    )).all()
+    assert sorted(versions) == list(range(1, old_version))
+    audit.assert_not_called()
+    webhook.assert_not_awaited()
 
 
 @pytest.mark.asyncio

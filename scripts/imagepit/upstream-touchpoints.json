@@ -1,8 +1,8 @@
 {
   "base": {
     "repo": "learnhouse/learnhouse",
-    "tag": "1.4.5",
-    "commit": "6e5f3d20e6c058db3356110fcc6cbdd8fcb07a1d"
+    "tag": "2.0.0",
+    "commit": "c6d3ed7099af7235036c45581ee5bb4eaf615a5a"
   },
   "modified": [
     {
@@ -84,6 +84,12 @@
       "reason": "採点後の解説開示とMarkdown検証、Outline確認クイズの提出後の開示に対応"
     },
     {
+      "path": "apps/api/src/services/courses/activities/versioning.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "本文・メタデータ・版の保存を同じトランザクションで確定"
+    },
+    {
       "path": "apps/api/src/services/courses/chapters.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
@@ -150,16 +156,10 @@
       "reason": "fpdf2追加に伴うロックファイル更新"
     },
     {
-      "path": "apps/web/app/api/auth/[...path]/route.ts",
-      "feature": "内部API認証",
+      "path": "apps/e2e/core/client.ts",
+      "feature": "負荷計測",
       "category": "挙動の変更",
-      "reason": "サーバー側認証でLEARNHOUSE_INTERNAL_API_URLを優先参照"
-    },
-    {
-      "path": "apps/web/app/api/auth/token-exchange/route.ts",
-      "feature": "内部API認証",
-      "category": "挙動の変更",
-      "reason": "サーバー側トークン交換でLEARNHOUSE_INTERNAL_API_URLを優先参照"
+      "reason": "負荷試験のアクティビティ作成に取り込みヘッダーを追加"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
@@ -168,10 +168,10 @@
       "reason": "アクティビティ画面で章リーダー表示へ接続"
     },
     {
-      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/AssignmentTaskGeneralEdit.tsx",
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskInlineDetails.tsx",
       "feature": "課題・リッチMarkdown",
       "category": "挙動の変更",
-      "reason": "タスク編集フォームへRichMarkdownFieldを組み込み（本体UIはRichMarkdownFieldへ分離済み）"
+      "reason": "設問の説明と形式を同時に保存"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskCodeObject.tsx",
@@ -192,10 +192,22 @@
       "reason": "1問ずつの回答・移動UIとRichMarkdown組み込み（上流の回答stateと密結合のため挙動変更として管理）"
     },
     {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/AssignmentGeneralSubPage.tsx",
+      "feature": "課題・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "課題の説明・解答と形式を編集・保存"
+    },
+    {
       "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/[subpage]/page.tsx",
       "feature": "成績表・企業別レポート",
       "category": "挙動の変更",
       "reason": "コース管理画面へEditCourseGradebookタブを追加"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/layout.tsx",
+      "feature": "成績表・企業別レポート",
+      "category": "挙動の変更",
+      "reason": "更新と採点の権限を持つ管理者に成績表タブを表示"
     },
     {
       "path": "apps/web/bun.lock",
@@ -264,6 +276,12 @@
       "reason": "RichMarkdownBlock拡張をアクティビティへ登録"
     },
     {
+      "path": "apps/web/components/Objects/Contributions/ContributionLayer.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "挙動の変更",
+      "reason": "部分表示のブロック位置を教材全体の提案先に変換"
+    },
+    {
       "path": "apps/web/components/Objects/Editor/Editor.tsx",
       "feature": "デザインシステム部品",
       "category": "挙動の変更",
@@ -294,22 +312,28 @@
       "reason": "Outline原本参照・外部URL表示を追加（入力フォームとalt編集はImageExternalUrlControls.tsxへ分離済み）"
     },
     {
-      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizBlockComponent.tsx",
-      "feature": "デザインシステム部品",
+      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizEditor.tsx",
+      "feature": "教材内クイズ・リッチMarkdown",
       "category": "挙動の変更",
-      "reason": "クイズブロックでのRichMarkdown表示を追加"
+      "reason": "設問をMarkdownで編集"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizPlayer.tsx",
+      "feature": "教材内クイズ・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "設問の保存形式に応じた表示"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/quizModel.ts",
+      "feature": "教材内クイズ・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "設問形式の保持"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/SlashCommands/slashCommandsConfig.tsx",
       "feature": "デザインシステム部品",
       "category": "挙動の変更",
       "reason": "RichMarkdownブロックのスラッシュコマンドを追加"
-    },
-    {
-      "path": "apps/web/components/Objects/Modals/Activities/Assignments/EditAssignmentModal.tsx",
-      "feature": "課題・クイズ採点",
-      "category": "挙動の変更",
-      "reason": "説明・模範解答のRichMarkdownField組み込みとformatフィールド追加（本体UIはRichMarkdownFieldへ分離済み）"
     },
     {
       "path": "apps/web/components/Pages/Activity/FixedActivitySecondaryBar.tsx",
@@ -336,10 +360,34 @@
       "reason": "rich-markdown.cssとimagepit-reader.cssの@importのみを残す"
     },
     {
-      "path": "apps/e2e/core/client.ts",
-      "feature": "負荷計測",
+      "path": "apps/web/tests/editor-blocks-compat.test.mjs",
+      "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "負荷試験のアクティビティ作成に取り込みヘッダーを追加"
+      "reason": "外部URLとOutline画像参照の保存・復元を確認"
+    },
+    {
+      "path": "packages/sdk/openapi.admin.json",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/openapi.json",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/src/generated/admin-schema.ts",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/src/generated/schema.ts",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
     }
   ],
   "added": [
@@ -365,6 +413,10 @@
     },
     {
       "path": "apps/api/migrations/versions/core220_rich_text_formats.py",
+      "feature": "課題・リッチMarkdown"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_merge_lh200.py",
       "feature": "課題・リッチMarkdown"
     },
     {
@@ -498,6 +550,10 @@
     {
       "path": "apps/web/styles/rich-markdown.css",
       "feature": "デザインシステム部品"
+    },
+    {
+      "path": "apps/web/tests/imagepit-auth-routes.test.mjs",
+      "feature": "内部API認証"
     },
     {
       "path": "apps/web/tests/imagepit-i18n.test.mjs",

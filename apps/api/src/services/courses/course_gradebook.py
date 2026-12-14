@@ -136,8 +136,9 @@ async def read_course_gradebook(
         .group_by(col(AssignmentTask.assignment_id))
     )).all())
 
-    # Retries update the submission in place. On older data with duplicate
-    # submissions, prefer the highest attempt and then the most recent row.
+    # On legacy duplicates, prefer the highest attempt and latest update.
+    # Submission writes use str(datetime.now()), which sorts chronologically
+    # as text. The id makes ties and missing timestamps deterministic.
     submissions = (await db.exec(
         select(AssignmentUserSubmission)
         .where(
@@ -145,7 +146,8 @@ async def read_course_gradebook(
             col(AssignmentUserSubmission.user_id).in_(enrolled),
         )
         .order_by(
-            col(AssignmentUserSubmission.attempt_number).desc(),
+            func.coalesce(col(AssignmentUserSubmission.attempt_number), 1).desc(),
+            col(AssignmentUserSubmission.update_date).desc().nulls_last(),
             col(AssignmentUserSubmission.id).desc(),
         )
     )).all()
