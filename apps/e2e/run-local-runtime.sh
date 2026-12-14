@@ -44,7 +44,8 @@ docker run -d --name "$app" --network "$network" -p "127.0.0.1:$port:80" \
   -e "LEARNHOUSE_SQL_CONNECTION_STRING=postgresql://learnhouse:$db_password@db:5432/learnhouse" \
   -e LEARNHOUSE_REDIS_CONNECTION_STRING=redis://redis:6379/0 -e LEARNHOUSE_REDIS_URL=redis://redis:6379/0 \
   -e "LEARNHOUSE_DOMAIN=localhost:$port" -e LEARNHOUSE_COOKIE_DOMAIN=localhost \
-  -e LEARNHOUSE_INTERNAL_API_URL=http://127.0.0.1:9000 \
+  -e LEARNHOUSE_API_URL=http://127.0.0.1:9000 -e LEARNHOUSE_INTERNAL_API_URL=http://127.0.0.1:9000 \
+  -e "NEXT_PUBLIC_COLLAB_URL=ws://localhost:$port/collab" \
   -e "NEXT_PUBLIC_LEARNHOUSE_API_URL=$origin/api/v1/" -e "NEXT_PUBLIC_LEARNHOUSE_BACKEND_URL=$origin/" \
   -e "NEXT_PUBLIC_LEARNHOUSE_DOMAIN=localhost:$port" -e NEXT_PUBLIC_LEARNHOUSE_TOP_DOMAIN=localhost \
   -e NEXT_PUBLIC_LEARNHOUSE_MULTI_ORG=False -e NEXT_PUBLIC_LEARNHOUSE_HTTPS=False \
