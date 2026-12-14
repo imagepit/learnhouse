@@ -384,6 +384,12 @@
       "reason": "外部URLとOutline画像参照の保存・復元を確認"
     },
     {
+      "path": "docker/nginx.conf",
+      "feature": "統合イメージの内部転送",
+      "category": "挙動の変更",
+      "reason": "IPv4で待ち受けるWeb・API・共同編集への転送先を127.0.0.1に固定し、起動直後の502を防ぐ"
+    },
+    {
       "path": "packages/bun.lock",
       "feature": "SDK・React・Vueの同期",
       "category": "挙動の変更",
