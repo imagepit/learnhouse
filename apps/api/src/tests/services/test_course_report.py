@@ -292,11 +292,12 @@ def test_pdf_report_paginates_learners_without_assignments_or_activities(report_
         total_activities=0,
     )
 
-    pages = PdfReader(BytesIO(render_course_report(report))).pages
+    # pypdf can include NULs between characters extracted from the Noto CJK collection.
+    pages = [page.extract_text().replace("\x00", "") for page in PdfReader(BytesIO(render_course_report(report))).pages]
     assert len(pages) > 1
-    assert "Learner 01" in pages[0].extract_text()
-    assert "Learner 20" in pages[-1].extract_text()
-    content = "\n".join(page.extract_text() for page in pages)
+    assert "Learner 01" in pages[0]
+    assert "Learner 20" in pages[-1]
+    content = "\n".join(pages)
     assert "A" * 249 + "…" in "".join(content.split())
     assert content.count("対象教材なし") == len(learners)
     assert content.count("成績対象の課題なし") == len(learners)
