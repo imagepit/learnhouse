@@ -3,14 +3,25 @@ import pytest
 from sqlalchemy import text
 from sqlmodel import select
 
-from src.db.courses.assignments import AssignmentUserSubmission, AssignmentUserSubmissionStatus
+from src.db.courses.assignments import AssignmentUserSubmission, AssignmentUserSubmissionStatus, GradingTypeEnum
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
-from src.db.trail_runs import TrailRun
+from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.trails import Trail
 from src.db.users import PublicUser
+from src.security.rbac import AccessAction, check_resource_access
 from src.services.courses.course_gradebook import get_course_gradebook, read_course_gradebook
+
+
+async def enroll_learner(db, course, learner, status=StatusEnum.STATUS_IN_PROGRESS):
+    trail = Trail(org_id=course.org_id, user_id=learner.id)
+    db.add(trail)
+    await db.flush()
+    db.add(TrailRun(
+        trail_id=trail.id, course_id=course.id, org_id=course.org_id,
+        user_id=learner.id, status=status, creation_date="", update_date="",
+    ))
 
 
 async def test_gradebook_only_includes_enrolled_members_and_preserves_zero(
@@ -20,13 +31,7 @@ async def test_gradebook_only_includes_enrolled_members_and_preserves_zero(
     assert gradebook.assignments[0].max_grade == 100
     assert gradebook.learners == []
 
-    trail = Trail(org_id=course.org_id, user_id=regular_user.id)
-    db.add(trail)
-    await db.flush()
-    db.add(TrailRun(
-        trail_id=trail.id, course_id=course.id, org_id=course.org_id,
-        user_id=regular_user.id, creation_date="", update_date="",
-    ))
+    await enroll_learner(db, course, regular_user)
     user_submission.grade = 0
     await db.commit()
 
@@ -40,6 +45,46 @@ async def test_gradebook_only_includes_enrolled_members_and_preserves_zero(
     await db.commit()
     gradebook = await read_course_gradebook(course, db)
     assert gradebook.learners[0].results[0].display_grade == "0/100"
+
+    assignment.grading_type = GradingTypeEnum.PASS_FAIL
+    await db.commit()
+    gradebook = await read_course_gradebook(course, db)
+    assert gradebook.learners[0].results[0].display_grade == "Fail (0/100)"
+
+
+async def test_gradebook_excludes_cancelled_enrollments(db, course, regular_user, admin_user):
+    await enroll_learner(db, course, regular_user)
+    await enroll_learner(db, course, admin_user, status=StatusEnum.STATUS_CANCELLED)
+    await db.commit()
+
+    gradebook = await read_course_gradebook(course, db)
+
+    assert [learner.user_id for learner in gradebook.learners] == [regular_user.id]
+
+
+async def test_gradebook_prefers_latest_row_of_highest_attempt_on_legacy_data(
+    db, course, assignment_task, regular_user, user_submission,
+):
+    await enroll_learner(db, course, regular_user)
+    # Shadow the current table with the pre-uniqueness schema for this SQLite connection.
+    await db.execute(text(
+        "CREATE TEMP TABLE assignmentusersubmission AS SELECT * FROM main.assignmentusersubmission"
+    ))
+    user_submission.submission_status = AssignmentUserSubmissionStatus.GRADED
+    user_submission.attempt_number = 2
+    for row_id, attempt, grade in ((29, 2, 50), (31, 1, 90)):
+        db.add(AssignmentUserSubmission.model_validate(user_submission, update={
+            "id": row_id,
+            "attempt_number": attempt,
+            "grade": grade,
+            "assignmentusersubmission_uuid": f"aus_legacy_{row_id}",
+        }))
+    await db.commit()
+
+    gradebook = await read_course_gradebook(course, db)
+
+    assert [learner.user_id for learner in gradebook.learners] == [regular_user.id]
+    assert [result.display_grade for result in gradebook.learners[0].results] == ["80/100"]
 
 
 async def test_gradebook_prefers_highest_attempt_then_latest_update_for_legacy_duplicates(
@@ -93,6 +138,31 @@ async def test_course_gradebook_rejects_learner_and_allows_admin(
         mock_request, course.course_uuid, PublicUser.model_validate(admin_user), db
     )
     assert gradebook.learners == []
+
+
+async def test_course_gradebook_requires_a_signed_in_user(db, course, anonymous_user, mock_request):
+    with pytest.raises(HTTPException) as error:
+        await get_course_gradebook(mock_request, course.course_uuid, anonymous_user, db)
+    assert error.value.status_code == 403
+    assert error.value.detail == "Grading access required"
+
+
+async def test_course_editor_without_grading_permission_cannot_read_gradebook(
+    db, course, regular_user, user_role, mock_request,
+):
+    user_role.rights = {
+        **user_role.rights,
+        "courses": {**user_role.rights["courses"], "action_update": True},
+    }
+    await db.commit()
+    decision = await check_resource_access(mock_request, db, regular_user, course.course_uuid, AccessAction.UPDATE)
+    assert decision.allowed
+
+    with pytest.raises(HTTPException) as error:
+        await get_course_gradebook(mock_request, course.course_uuid, regular_user, db)
+    assert error.value.status_code == 403
+    assert error.value.detail == "Grading access required"
+
 
 async def test_gradebook_uses_current_chapter_in_course_order(db, course, chapter, activity, assignment):
     earlier_chapter = Chapter(name="New first chapter", org_id=course.org_id, course_id=course.id)

@@ -19,7 +19,7 @@ from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.courses import Course
-from src.db.trail_runs import TrailRun
+from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.user_organizations import UserOrganization
 from src.db.users import PublicUser, User
 from src.security.rbac import AccessAction, check_resource_access
@@ -86,6 +86,7 @@ async def read_course_gradebook(
     enrolled = select(TrailRun.user_id).where(
         TrailRun.course_id == course.id,
         TrailRun.org_id == course.org_id,
+        TrailRun.status != StatusEnum.STATUS_CANCELLED,
         col(TrailRun.user_id).in_(members),
     )
     if user_ids is not None:
