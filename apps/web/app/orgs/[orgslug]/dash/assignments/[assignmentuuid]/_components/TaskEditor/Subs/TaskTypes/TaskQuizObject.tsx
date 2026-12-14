@@ -281,7 +281,8 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
     const [advancing, setAdvancing] = useState(false);
     const headingRef = React.useRef<HTMLHeadingElement>(null);
     const focusNext = React.useRef(false);
-    const sequentialActive = view === 'student' && sequential && !answersLocked;
+    const hasQuestions = questions.length > 0;
+    const sequentialActive = view === 'student' && sequential && !answersLocked && hasQuestions;
     const hasAnswer = (question: QuizSchema) => question.options.some(option =>
         isOptionSelected(question.questionUUID, option.optionUUID)
     );
@@ -289,6 +290,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
     const isLastQuestion = questionIndex === questions.length - 1;
     const canSubmitSequential = sequentialActive && isLastQuestion &&
         !advancing && !pastDue && questions.every(hasAnswer);
+    const canSubmitQuiz = !!assignmentTaskOutsideProvider && hasQuestions && (!sequential || canSubmitSequential);
 
     useEffect(() => {
         if (!sequentialActive || questionIndex !== null || !assignmentTaskOutsideProvider ||
@@ -401,9 +403,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
         );
         if (task) {
             setAssignmentTaskOutsideProvider(task);
-            if (task.contents?.questions) {
-                setQuestions(task.contents.questions);
-            }
+            setQuestions(Array.isArray(task.contents?.questions) ? task.contents.questions : []);
             setGradingMode(resolveQuizGradingMode(task.contents?.grading_mode));
         }
     }
@@ -693,7 +693,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
     if (questions && questions.length >= 0) {
         return (
             <AssignmentBoxUI submitFC={submitFC} saveFC={saveFC} gradeFC={gradeFC} gradeCustomFC={gradeCustomFC} view={view} currentPoints={userSubmissionObject?.grade} currentFeedback={userSubmissionObject?.task_submission_grade_feedback} maxPoints={assignmentTaskOutsideProvider?.max_grade_value} dirtyValue={serializeSelectedOptions(userSubmissions.submissions)} savedValue={serializeSelectedOptions(initialUserSubmissions.submissions)} taskUUID={assignmentTaskUUID} type="quiz" autoGradable={true}
-                canSubmit={sequentialActive ? () => canSubmitSequential : undefined}
+                canSubmit={view === 'student' ? () => canSubmitQuiz : undefined}
                 renderStudentControls={sequentialActive && currentQuestion && questionIndex !== null ? flush => (
                     <div className="mt-5 flex min-h-9 items-center gap-3">
                         {questionIndex > 0 && (
@@ -712,6 +712,11 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
                         )}
                     </div>
                 ) : undefined}>
+                {view === 'student' && !hasQuestions && (
+                    <p className="text-sm text-neutral-600">
+                        {t('dashboard.assignments.editor.task_editor.quiz.no_questions')}
+                    </p>
+                )}
                 {sequentialActive && questionIndex !== null && (
                     <div className="mb-5 space-y-2">
                         <h3 ref={headingRef} tabIndex={-1} className="text-lg font-bold">

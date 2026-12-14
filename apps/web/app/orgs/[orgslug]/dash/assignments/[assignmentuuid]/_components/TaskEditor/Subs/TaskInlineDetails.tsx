@@ -36,7 +36,7 @@ function useTaskFieldSave() {
 
     const save = async (field: Field, value: string, format?: TextFormat) => {
         const task = taskState.assignmentTask
-        if ((task[field] ?? '') === value && (format === undefined || textFormat(task.description_format) === format)) return
+        if (field !== 'description' && (task[field] ?? '') === value) return true
         const assignmentUuid = assignment.assignment_object.assignment_uuid
         setSaving(field)
         try {
@@ -46,9 +46,9 @@ function useTaskFieldSave() {
                 assignmentUuid,
                 access_token
             )
-            if (!res.success) {
+            if (!res?.success) {
                 toast.error(t('dashboard.assignments.editor.toasts.task_update_error'))
-                return
+                return false
             }
             taskDispatch({ type: 'reload' })
             // The task list in the sidebar shows titles too.
@@ -56,8 +56,10 @@ function useTaskFieldSave() {
             queryClient.invalidateQueries({ queryKey: queryKeys.assignments.detail(assignmentUuid) })
             setSavedField(field)
             window.setTimeout(() => setSavedField((f) => (f === field ? null : f)), 1500)
+            return true
         } catch {
             toast.error(t('dashboard.assignments.editor.toasts.task_update_error'))
+            return false
         } finally {
             setSaving(null)
         }
@@ -123,22 +125,45 @@ function InlineText({
     )
 }
 
+type DescriptionDraft = { value: string; format: TextFormat }
+
 function InlineDescription({ value, format, onCommit }: {
     value: string
     format: TextFormat
-    onCommit: (value: string, format: TextFormat) => void
+    onCommit: (value: string, format: TextFormat) => Promise<boolean>
 }) {
     const { t } = useTranslation()
-    const [draft, setDraft] = React.useState({ value, format })
     const [seed, setSeed] = React.useState({ value, format })
+    const [draft, setDraft] = React.useState(seed)
+    const [savedDraft, setSavedDraft] = React.useState<DescriptionDraft | null>(null)
+    const latestSave = React.useRef<{ draft: DescriptionDraft; result: Promise<boolean> } | null>(null)
+
     if (seed.value !== value || seed.format !== format) {
-        setSeed({ value, format })
-        setDraft({ value, format })
+        const nextSeed = { value, format }
+        setSeed(nextSeed)
+        if (draft === seed) setDraft(nextSeed)
+    } else if (draft === savedDraft && draft !== seed && draft.value === value && draft.format === format) {
+        setDraft(seed)
+    }
+
+    const commit = async () => {
+        const previous = latestSave.current
+        if (draft === seed || previous?.draft === draft) return
+        // Send consecutive edits in order, including a change back to the
+        // loaded text while an earlier save is still in flight.
+        const result = (previous?.result ?? Promise.resolve()).then(() => onCommit(draft.value, draft.format))
+        const save = { draft, result }
+        latestSave.current = save
+        const succeeded = await result
+        if (latestSave.current === save) {
+            if (succeeded) setSavedDraft(draft)
+            else latestSave.current = null
+        }
     }
 
     return (
         <div className='min-w-0 flex-1' onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) onCommit(draft.value, draft.format)
+            if (!event.currentTarget.contains(event.relatedTarget)) void commit()
         }}>
             <RichMarkdownField
                 label={t('dashboard.assignments.editor.task_editor.general.description')}

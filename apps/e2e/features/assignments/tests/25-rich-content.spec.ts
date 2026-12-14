@@ -178,6 +178,59 @@ test('answering a 60-question quiz leaves its diagrams in place', async ({ page 
   })
 })
 
+test('task description keeps newer edits when an earlier save reloads the task', async ({ browser }) => {
+  const s = await setupScenario('task-description-save-race', {
+    courseName: 'Task description course',
+    assignmentTitle: 'Task description quiz',
+    tasks: [{ title: 'Quiz task', assignment_type: 'QUIZ', contents: TaskContents.quiz('a') }],
+  })
+  const admin = await browser.newContext({ storageState: ADMIN_STATE })
+  let releaseSave!: () => void
+  const holdSave = new Promise<void>(resolve => { releaseSave = resolve })
+  try {
+    const teacher = await admin.newPage()
+    await new AssignmentEditorPage(teacher).open(s.bareAssignmentUuid)
+    const description = teacher.getByRole('textbox', { name: 'Description', exact: true })
+    const title = teacher.getByRole('textbox', { name: 'Title', exact: true })
+    const taskPath = `/assignments/${s.seeded.assignmentUuid}/tasks/${s.seeded.taskUuids[0]}`
+    const isTaskSave = (url: string, method: string) => new URL(url).pathname.endsWith(taskPath) && method === 'PUT'
+    const firstDraft = 'First saved description'
+    const nextDraft = 'Newer description still being edited'
+    await teacher.route(`**${taskPath}`, async route => {
+      const request = route.request()
+      if (isTaskSave(request.url(), request.method()) && request.postDataJSON().description === firstDraft) {
+        await holdSave
+      }
+      await route.continue()
+    })
+
+    await description.fill(firstDraft)
+    const [firstRequest] = await Promise.all([
+      teacher.waitForRequest(request => isTaskSave(request.url(), request.method())),
+      title.focus(),
+    ])
+    expect(firstRequest.postDataJSON().description).toBe(firstDraft)
+    await description.fill(nextDraft)
+
+    // The changed title makes the reload observable without interrupting the description edit.
+    await req('PUT', taskPath, s.adminToken, { title: 'Reloaded quiz task' })
+    releaseSave()
+    await expect(title).toHaveValue('Reloaded quiz task')
+    await expect(description).toHaveValue(nextDraft)
+    const [nextSave] = await Promise.all([
+      teacher.waitForResponse(response => isTaskSave(response.url(), response.request().method())),
+      title.focus(),
+    ])
+    expect(nextSave.ok()).toBe(true)
+    expect(nextSave.request().postDataJSON().description).toBe(nextDraft)
+    await teacher.reload()
+    await expect(description).toHaveValue(nextDraft)
+  } finally {
+    releaseSave()
+    await admin.close()
+  }
+})
+
 test('teacher previews and saves a page exercise that a learner can read', async ({ page, browser }) => {
   const s = await setupScenario('rich-page', {
     courseName: 'Rich Git page course',

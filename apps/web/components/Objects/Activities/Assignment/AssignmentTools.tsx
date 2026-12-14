@@ -30,6 +30,7 @@ import Modal from '@components/Objects/StyledElements/Modal/Modal'
 import { ASSIGNMENT_SUBMIT_EVENT, getSequentialQuizQuestions } from '@components/Objects/Activities/Assignment/assignmentUI'
 import { isAssignmentPastDue } from '@components/Objects/Activities/Assignment/AssignmentStudentActivity'
 import { queryKeys } from '@/lib/query/keys'
+import { useContentLanguage } from '@/hooks/useContentLanguage'
 
 const ReactConfetti = dynamic(() => import('react-confetti'), { ssr: false })
 
@@ -57,7 +58,9 @@ export default function AssignmentTools(props: {
   const org = useOrg() as any;
   const queryClient = useQueryClient();
   const dirtyTasks = useAssignmentDirtyTasks();
-  const { data: tasks, isPending: assignmentTasksPending } = useAssignmentTasksQuery(props.assignment?.assignment_uuid)
+  const contentLang = useContentLanguage()
+  const taskQueryUuid = contentLang.ready && !props.submitFromEventOnly ? props.assignment?.assignment_uuid : undefined
+  const { data: tasks, isPending: assignmentTasksPending } = useAssignmentTasksQuery(taskQueryUuid, contentLang.lang)
   const usesSequentialSubmit = getSequentialQuizQuestions(tasks).length > 1
   const [gradeData, setGradeData] = React.useState<any>(null);
   const [isGradeModalOpen, setIsGradeModalOpen] = React.useState(false);

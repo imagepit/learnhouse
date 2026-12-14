@@ -7,6 +7,30 @@ import { getUserSubmission } from '../api'
 
 test.use({ storageState: STUDENT_STATE })
 
+test('an empty quiz cannot be submitted for grading', async ({ page }) => {
+  const s = await setupScenario('empty-quiz', {
+    courseName: 'Empty quiz course',
+    assignmentTitle: 'Empty quiz',
+    autoGrading: true,
+    tasks: [{ title: 'Quiz', assignment_type: 'QUIZ', contents: { questions: [] } }],
+  })
+  const submissions: string[] = []
+  await page.route(`**/assignments/${s.seeded.assignmentUuid}/submissions`, async route => {
+    if (route.request().method() === 'POST') {
+      submissions.push(route.request().url())
+      await route.abort()
+    } else {
+      await route.continue()
+    }
+  })
+  const view = new AssignmentPage(page)
+  await view.open(s.bareCourseUuid, s.bareActivityUuid)
+  await expect(page.getByText('No questions found', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Question 0/0' })).toHaveCount(0)
+  await view.submitForGrading()
+  expect(submissions).toHaveLength(0)
+})
+
 test('reveals quiz navigation after answering, supports review, and grades once at the end', async ({ page }, info) => {
   const questions = Array.from({ length: 10 }, (_, index) => ({
     questionUUID: `question-${index}`,
