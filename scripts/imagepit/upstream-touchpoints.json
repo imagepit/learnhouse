@@ -168,6 +168,12 @@
       "reason": "選択肢を役割と記号で特定し、選択状態と提出処理の完了を確認"
     },
     {
+      "path": "apps/e2e/features/assignments/tests/14-grading-edge.spec.ts",
+      "feature": "確認クイズの採点",
+      "category": "挙動の変更",
+      "reason": "部分点のE2Eで複数選択と部分点を明示し、誤答を含む回答の50点を検証"
+    },
+    {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
