@@ -13,6 +13,7 @@ import stat
 import time
 import zipfile
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.courses.activities import Activity, ActivityTypeEnum, ActivitySubTypeEnum
+from src.services.courses.activities.comment_marks import strip_comment_marks
 from src.db.courses.assignments import (
     ASSIGNMENT_MARKDOWN_LIMIT,
     Assignment,
@@ -56,6 +58,7 @@ from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
 from src.services.media.outline_images import without_outline_images
 
+from .scorm_packages import scorm_package_dir, scorm_package_uuid
 from .models import (
     ImportAnalysisResponse,
     ImportCourseInfo,
@@ -726,6 +729,12 @@ async def import_courses(
     )
 
 
+def _imported_locale(value) -> Optional[str]:
+    from src.services.courses.translations.locales import normalize_locale
+
+    return normalize_locale(value) if value else None
+
+
 async def _import_single_course(
     course_path: str,
     organization: Organization,
@@ -778,6 +787,7 @@ async def _import_single_course(
         course_uuid=new_course_uuid,
         seo=course_data.get("seo"),
         extra_metadata=course_data.get("extra_metadata"),
+        default_locale=_imported_locale(course_data.get("default_locale")),
         creation_date=str(datetime.now()),
         update_date=str(datetime.now()),
     )
@@ -842,6 +852,7 @@ async def _import_single_course(
                                             written=library_dirs)
 
     # Import chapters
+    uuid_map: dict = {}
     chapters_dir = os.path.join(course_path, "chapters")
     if os.path.exists(chapters_dir):
         # Get chapter order from JSON files
@@ -858,7 +869,7 @@ async def _import_single_course(
         chapter_items.sort(key=lambda x: x[1].get("order", 0))
 
         for original_chapter_uuid, chapter_data in chapter_items:
-            await _import_chapter(
+            new_chapter = await _import_chapter(
                 chapter_path=os.path.join(chapters_dir, original_chapter_uuid),
                 chapter_data=chapter_data,
                 new_course=new_course,
@@ -866,7 +877,15 @@ async def _import_single_course(
                 organization=organization,
                 db_session=db_session,
                 media_map=media_map,
+                uuid_map=uuid_map,
             )
+            uuid_map[str(chapter_data.get("chapter_uuid") or original_chapter_uuid)] = new_chapter
+
+    # Language versions travel in course.json (multilingual courses)
+    if course_data.get("translations"):
+        from src.services.courses.translations.transfer import import_translations
+
+        await import_translations(db_session, new_course, course_data["translations"], uuid_map)
 
     return new_course
 
@@ -986,6 +1005,7 @@ async def _import_chapter(
     organization: Organization,
     db_session: AsyncSession,
     media_map: Optional[dict[str, tuple[str, dict]]] = None,
+    uuid_map: Optional[dict] = None,
 ) -> Chapter:
     """
     Import a chapter and its activities.
@@ -1035,7 +1055,7 @@ async def _import_chapter(
         activity_items.sort(key=lambda x: x[1].get("order", 0))
 
         for original_activity_uuid, activity_data in activity_items:
-            await _import_activity(
+            new_activity = await _import_activity(
                 activity_path=os.path.join(activities_dir, original_activity_uuid),
                 activity_data=activity_data,
                 new_course=new_course,
@@ -1045,6 +1065,8 @@ async def _import_chapter(
                 db_session=db_session,
                 media_map=media_map,
             )
+            if uuid_map is not None and new_activity is not None:
+                uuid_map[str(activity_data.get("activity_uuid") or original_activity_uuid)] = new_activity
 
     return new_chapter
 
@@ -1081,7 +1103,7 @@ async def _import_activity(
             pass
 
     # Clone content (will update block references)
-    new_content = dict(activity_data.get("content", {})) if activity_data.get("content") else {}
+    new_content = dict(strip_comment_marks(activity_data["content"])) if activity_data.get("content") else {}
     _drop_foreign_file_refs(new_content, new_course_path)
     # Code blocks keep their SQLite database's full storage key; the package's
     # files land under the new activity, so re-root keys under the old one.
@@ -1160,6 +1182,12 @@ async def _import_activity(
                 raise HTTPException(status_code=500, detail="Failed to upload activity files to storage")
     else:
         os.makedirs(new_activity_path, exist_ok=True)
+
+    package_uuid = scorm_package_uuid(activity_type, new_content)
+    if package_uuid:
+        await _import_scorm_package(
+            activity_path, new_activity, new_activity_path, new_course_path, package_uuid, organization, db_session
+        )
 
     if assignment_plan is not None:
         await _import_assignment(
@@ -1557,6 +1585,39 @@ async def _import_assignment(
 
 # Content keys that may carry a full storage key instead of a bare file name.
 _FILE_REF_KEYS = ("file_id", "uri", "file_path")
+
+
+async def _import_scorm_package(
+    activity_path: str,
+    new_activity: Activity,
+    new_activity_path: str,
+    new_course_path: str,
+    package_uuid: str,
+    organization: Organization,
+    db_session: AsyncSession,
+) -> None:
+    """Put back the shared SCORM package a SCO activity plays.
+
+    Exports keep it once per course, at ``<course>/scorm/<package>/extracted``
+    (``activity_path`` is ``<course>/chapters/<c>/activities/<a>``). The first
+    SCO of a package copies it; the others find it in place. A package that
+    carries the files in the activity's own ``scorm/`` folder instead (the
+    per-activity layout) plays from there, so the shared id is dropped.
+    """
+    source = scorm_package_dir(str(Path(activity_path).parents[3]), package_uuid)
+    target = scorm_package_dir(new_course_path, package_uuid)
+    if os.path.isdir(source):
+        if not await _org_may_host_scorm(organization.id, db_session):
+            return
+        if not os.path.isdir(target):
+            shutil.copytree(source, target)
+            if is_s3_enabled() and not upload_directory_to_s3(target, target):
+                raise HTTPException(status_code=500, detail="Failed to upload SCORM content to storage")
+    elif os.path.isdir(os.path.join(new_activity_path, "scorm", "extracted")):
+        content = dict(new_activity.content or {})
+        content.pop("scorm_package_uuid", None)
+        new_activity.content = content
+        db_session.add(new_activity)
 
 
 def _drop_foreign_file_refs(content: dict, new_course_path: str) -> dict:

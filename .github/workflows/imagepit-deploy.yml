@@ -337,7 +337,8 @@ jobs:
 
   promote:
     needs: publish
-    if: inputs.promote
+    # 既存イメージの再利用で build を省略しても、検証済みの publish から配備できるようにする。
+    if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.promote }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

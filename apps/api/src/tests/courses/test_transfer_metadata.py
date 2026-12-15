@@ -12,6 +12,7 @@ Tests the data-shaping functions directly (no zip round-trip):
     inside ``_import_single_course``.
 """
 
+import json
 from datetime import datetime
 
 import pytest
@@ -22,10 +23,12 @@ from src.db.courses.activities import (
     ActivitySubTypeEnum,
     ActivityTypeEnum,
 )
+from src.db.courses.assignments import AssignmentTask
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.courses import Course
+from src.db.organization_config import OrganizationConfig
 from src.services.courses.courses import clone_activity
 from src.services.courses.transfer.export_service import _load_course_export_data
 from src.services.courses.transfer.import_service import (
@@ -190,6 +193,51 @@ async def test_import_constructors_restore_extra_metadata(db, org, tmp_path):
     assert persisted_course.extra_metadata == COURSE_META
     assert persisted_chapter.extra_metadata == CHAPTER_META
     assert persisted_activity.extra_metadata == {**ACTIVITY_META, "outline": {"documentId": "outline-source"}}
+
+
+async def test_import_assignment_normalizes_quiz_question_formats_and_markdown_text(
+    db, org, course, chapter, tmp_path, monkeypatch,
+):
+    monkeypatch.setattr("src.services.orgs.cache.get_redis_client", lambda: None)
+    db.add(OrganizationConfig(org_id=org.id, config={"config_version": "2.0", "plan": "free"}))
+    await db.commit()
+
+    markdown_at_limit = "# 設問\n".ljust(100_000, "文")
+    activity_src = tmp_path / "assignment_activity"
+    activity_src.mkdir()
+    (activity_src / "assignment.json").write_text(json.dumps({
+        "assignment_uuid": "assignment_source",
+        "assignment": {"title": "Imported quiz"},
+        "tasks": [{
+            "assignment_task_uuid": "assignmenttask_source",
+            "assignment_type": "QUIZ",
+            "contents": {"questions": [
+                {"questionTextFormat": "html", "questionText": "**Unsupported format**"},
+                {"questionTextFormat": "markdown", "questionText": markdown_at_limit + "超"},
+                {"questionTextFormat": "markdown", "questionText": {"type": "doc"}},
+                {"questionText": "**Legacy question**"},
+            ]},
+        }],
+    }), encoding="utf-8")
+
+    imported = await _import_activity(
+        activity_path=str(activity_src),
+        activity_data={"activity_type": "TYPE_ASSIGNMENT", "activity_sub_type": "SUBTYPE_ASSIGNMENT_ANY"},
+        new_course=course,
+        new_chapter=chapter,
+        new_course_path=str(tmp_path / "course_content"),
+        organization=org,
+        db_session=db,
+    )
+    await db.commit()
+
+    tasks = await db.exec(select(AssignmentTask).where(AssignmentTask.activity_id == imported.id))
+    assert tasks.one().contents["questions"] == [
+        {"questionTextFormat": "plain", "questionText": "**Unsupported format**"},
+        {"questionTextFormat": "markdown", "questionText": markdown_at_limit},
+        {"questionTextFormat": "markdown", "questionText": ""},
+        {"questionText": "**Legacy question**"},
+    ]
 
 
 async def test_clone_keeps_the_outline_reference_without_reusing_its_image_registration(

@@ -4,6 +4,10 @@
 /** Fired to open the hand-in confirmation from the inline panel at the end of the tasks. */
 export const ASSIGNMENT_SUBMIT_EVENT = 'lh:assignment-submit'
 
+export function hasCodeBlankTasks(tasks: readonly { contents?: { format?: string } }[] | undefined): boolean {
+  return Array.isArray(tasks) && tasks.some(task => task.contents?.format === 'code_blanks')
+}
+
 export function getSequentialQuizQuestions(tasks: readonly { assignment_type: string; contents?: { questions?: unknown } }[] | undefined) {
   if (!Array.isArray(tasks) || tasks.length !== 1 || tasks[0].assignment_type !== 'QUIZ') return []
   const questions = tasks[0].contents?.questions

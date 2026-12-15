@@ -48,11 +48,16 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     const editor = new AssignmentEditorPage(teacher)
     await editor.open(scenario.bareAssignmentUuid)
     await editor.addTask('Code')
-    await teacher.getByRole('tab', { name: 'General', exact: true }).click()
-    await teacher.getByRole('textbox', { name: 'Title' }).fill('Complete the TypeScript fragment')
-    await teacher.getByRole('button', { name: 'Save Changes', exact: true }).click()
-    await expect(teacher.getByRole('heading', { name: 'Complete the TypeScript fragment' })).toBeVisible()
-    await teacher.getByRole('tab', { name: 'Content', exact: true }).click()
+    const title = teacher.getByRole('textbox', { name: 'Title', exact: true })
+    const taskTitle = 'Complete the TypeScript fragment'
+    await title.fill(taskTitle)
+    const [saved] = await Promise.all([
+      teacher.waitForResponse(response => response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.includes(`/assignments/${assignmentUuid}/tasks/`)),
+      title.blur(),
+    ])
+    expect(saved.ok()).toBe(true)
+    await expect(title).toHaveValue(taskTitle)
     await teacher.getByRole('combobox', { name: 'Code task format' }).selectOption('code_blanks')
     await teacher.getByRole('spinbutton', { name: /Official grading language ID/ }).fill(String(unavailableLanguageId))
     await teacher.getByRole('textbox', { name: 'Code template' }).fill(offlineTemplate)
@@ -66,6 +71,7 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     await teacher.getByRole('button', { name: 'Public', exact: true }).last().click()
     await teacher.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => (await readTask(assignmentUuid, scenario.adminToken)).format).toBe('code_blanks')
+    expect((await apiGet(`/assignments/${assignmentUuid}/tasks`, scenario.adminToken))[0].title).toBe(taskTitle)
     await teacher.screenshot({ path: testInfo.outputPath('code-blanks-author.png'), fullPage: true })
 
     const studentToken = await login(scenario.student.email, scenario.student.password)
@@ -132,8 +138,10 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
 
     const submissions = new TeacherSubmissionsPage(teacher)
     await submissions.open(scenario.bareAssignmentUuid)
+    await expect(teacher.getByRole('button', { name: 'Grade all ungraded with AI' })).toHaveCount(0)
     const modal = await submissions.evaluateFirst()
     await expect(blank(teacher, 'type')).toHaveValue('unknown')
+    await expect(teacher.getByRole('button', { name: 'Grade with AI' })).toHaveCount(0)
     await expect(blank(teacher, 'output')).toHaveValue('String(value)')
     await teacher.getByText('Instructor reference answers', { exact: true }).click()
     await expect(teacher.getByText('Awaiting final grade', { exact: true })).toBeVisible()
@@ -239,7 +247,8 @@ run();`,
     })) {
       await blank(page, id).fill(value)
     }
-    await activity.submitForGrading()
+    // Submission waits for Judge0 to compile and run all four cases.
+    await activity.submitForGrading(60_000)
     const token = await login(scenario.student.email, scenario.student.password)
     await expect.poll(() => getMySubmission(scenario.seeded.assignmentUuid, token), { timeout: 60_000 })
       .toMatchObject({ submission_status: 'GRADED', grade: 200 })

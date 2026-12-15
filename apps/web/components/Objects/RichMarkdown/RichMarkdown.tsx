@@ -47,7 +47,7 @@ function label(hName: string, className: string, children: PhrasingContent[], hP
 export function richMarkdownTree(source: string) {
   let nextTreeId = 0
   const fileTrees = new Map<number, Extract<MarkdownRootContent, { type: 'imagepitFileTree' }>>()
-  function convert(nodes: readonly MarkdownRootContent[]): RichBlock[] {
+  function convert(nodes: readonly MarkdownRootContent[], topLevel = false): RichBlock[] {
     return nodes.flatMap((node): RichBlock[] => {
       if (node.type === 'imagepitFileTree') {
         const id = nextTreeId++
@@ -84,6 +84,10 @@ export function richMarkdownTree(source: string) {
         ], { 'aria-label': title, 'data-variant': node.name })]
       }
       if (node.type === 'imagepitTocMarker' || node.type === 'imagepitCodeTree' || node.type === 'imagepitCustomDirective') return []
+      // Only the standalone occurrence is eligible, even if a quote or list repeats its exact text.
+      if (topLevel && node.type === 'code' && node.lang === 'lh-exec' && !node.meta) {
+        return [{ ...node, data: { ...node.data, hProperties: { 'data-standalone-exec': true } } }]
+      }
       if (node.type === 'code' && node.meta) {
         return [{ ...node, data: { ...node.data, hProperties: { 'data-fence-meta': node.meta } } }]
       }
@@ -97,7 +101,7 @@ export function richMarkdownTree(source: string) {
       }
     })
   }
-  const children = convert(parseMarkdownDirectives(source, { fileTree: true }).children)
+  const children = convert(parseMarkdownDirectives(source, { fileTree: true }).children, true)
   return { tree: { type: 'root', children } satisfies Root, fileTrees }
 }
 
@@ -158,7 +162,7 @@ const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = tru
         const classes = code.properties.className
         const language = Array.isArray(classes) ? String(classes[0] ?? '').replace(/^language-/, '').toLowerCase() : ''
         const raw = code.children.map(child => child.type === 'text' ? child.value : '').join('').replace(/\n$/, '')
-        if (language === 'lh-exec' && examples?.has(raw)) {
+        if (code.properties['data-standalone-exec'] && examples?.has(raw)) {
           const example = examples.get(raw)
           return example ? <ExecutableExample key={raw} example={example} /> : <InvalidExecutableExample />
         }

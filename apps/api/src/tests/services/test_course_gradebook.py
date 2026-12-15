@@ -7,20 +7,20 @@ from src.db.courses.assignments import AssignmentUserSubmission, AssignmentUserS
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
-from src.db.trail_runs import TrailRun
+from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.trails import Trail
 from src.db.users import PublicUser
 from src.security.rbac import AccessAction, check_resource_access
 from src.services.courses.course_gradebook import get_course_gradebook, read_course_gradebook
 
 
-async def enroll_learner(db, course, learner):
+async def enroll_learner(db, course, learner, status=StatusEnum.STATUS_IN_PROGRESS):
     trail = Trail(org_id=course.org_id, user_id=learner.id)
     db.add(trail)
     await db.flush()
     db.add(TrailRun(
         trail_id=trail.id, course_id=course.id, org_id=course.org_id,
-        user_id=learner.id, creation_date="", update_date="",
+        user_id=learner.id, status=status, creation_date="", update_date="",
     ))
 
 
@@ -52,6 +52,16 @@ async def test_gradebook_only_includes_enrolled_members_and_preserves_zero(
     assert gradebook.learners[0].results[0].display_grade == "Fail (0/100)"
 
 
+async def test_gradebook_excludes_cancelled_enrollments(db, course, regular_user, admin_user):
+    await enroll_learner(db, course, regular_user)
+    await enroll_learner(db, course, admin_user, status=StatusEnum.STATUS_CANCELLED)
+    await db.commit()
+
+    gradebook = await read_course_gradebook(course, db)
+
+    assert [learner.user_id for learner in gradebook.learners] == [regular_user.id]
+
+
 async def test_gradebook_prefers_latest_row_of_highest_attempt_on_legacy_data(
     db, course, assignment_task, regular_user, user_submission,
 ):
@@ -75,6 +85,44 @@ async def test_gradebook_prefers_latest_row_of_highest_attempt_on_legacy_data(
 
     assert [learner.user_id for learner in gradebook.learners] == [regular_user.id]
     assert [result.display_grade for result in gradebook.learners[0].results] == ["80/100"]
+
+
+async def test_gradebook_prefers_highest_attempt_then_latest_update_for_legacy_duplicates(
+    db, course, assignment, assignment_task, regular_user,
+):
+    trail = Trail(org_id=course.org_id, user_id=regular_user.id)
+    db.add(trail)
+    await db.flush()
+    db.add(TrailRun(
+        trail_id=trail.id, course_id=course.id, org_id=course.org_id,
+        user_id=regular_user.id, creation_date="", update_date="",
+    ))
+    # The current table enforces uniqueness. Shadow it on this test connection
+    # with the legacy layout so the gradebook executes its real database query.
+    await db.execute(text(
+        "CREATE TEMP TABLE assignmentusersubmission AS SELECT * FROM main.assignmentusersubmission"
+    ))
+    for submission_id, attempt, updated, grade in (
+        (30, 3, "2026-01-10 12:00:00", 57),
+        (31, 3, "2026-01-10 12:00:00", 81),
+        (32, 3, "2026-01-09 12:00:00", 63),
+        (33, 2, "2026-01-11 12:00:00", 92),
+    ):
+        db.add(AssignmentUserSubmission(
+            id=submission_id, attempt_number=attempt, grade=grade,
+            submission_status=AssignmentUserSubmissionStatus.GRADED,
+            assignment_id=assignment.id, user_id=regular_user.id,
+            assignmentusersubmission_uuid=f"aus_legacy_{submission_id}",
+            creation_date="2026-01-01 12:00:00", update_date=updated,
+        ))
+    await db.commit()
+
+    gradebook = await read_course_gradebook(course, db)
+    [learner] = gradebook.learners
+    [result] = learner.results
+    assert result.assignment_uuid == assignment.assignment_uuid
+    assert result.status == AssignmentUserSubmissionStatus.GRADED
+    assert result.display_grade == "81/100"
 
 
 async def test_course_gradebook_rejects_learner_and_allows_admin(

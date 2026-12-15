@@ -1,5 +1,6 @@
 import csv
 import os
+from codecs import BOM_UTF8
 from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -21,7 +22,7 @@ from src.db.trails import Trail
 from src.db.usergroup_resources import UserGroupResource
 from src.db.usergroup_user import UserGroupUser
 from src.db.usergroups import UserGroup
-from src.db.users import PublicUser
+from src.db.users import PublicUser, User
 from src.routers.courses.imagepit_gradebook import router
 from src.security.auth import get_current_user
 from src.security.features_utils.dependencies import require_courses_feature
@@ -120,6 +121,28 @@ async def test_report_rejects_overlapping_enrolled_learners(db, course, report_c
         assert exc.value.status_code == 409
 
 
+async def test_report_csv_has_utf8_bom_and_neutralizes_formula_fields(
+    db, course, assignment, regular_user, report_cohorts,
+):
+    company, session = "=1+1", "+2+2"
+    group = await db.get(UserGroup, 11)
+    group.name = f"{company} / {session}"
+    assignment.title = "  ＠3+3"
+    learner = await db.get(User, regular_user.id)
+    learner.username = "\t受講者"
+    await db.commit()
+
+    cohort = CourseReportCohort(group_id=group.id, company=company, session=session)
+    data = render_course_report_csv(await prepare_course_report(course, cohort, db))
+
+    assert data.startswith(BOM_UTF8)
+    rows = list(csv.reader(StringIO(data.decode("utf-8-sig"))))
+    assert rows == [
+        ["企業", "開催回", "受講者", "完了教材数", "全教材数", "'  ＠3+3"],
+        ["'=1+1", "'+2+2", "'\t受講者", "1", "1", "80/100"],
+    ]
+
+
 @pytest.fixture
 async def report_client(engine, course, report_cohorts, regular_user, admin_user):
     app = FastAPI()
@@ -183,7 +206,7 @@ async def test_course_report_downloads_keep_same_course_companies_separate(
         else:
             assert response.headers["content-type"] == "application/pdf"
             pdf = PdfReader(BytesIO(response.content))
-            content = "\n".join(page.extract_text() for page in pdf.pages)
+            content = "\n".join(page.extract_text() for page in pdf.pages).replace("\x00", "")
             for value in (expected, selection["company"], chapter.name, assignment.title, grade, f"{done}/1"):
                 assert value in content
             assert other not in content
@@ -269,11 +292,12 @@ def test_pdf_report_paginates_learners_without_assignments_or_activities(report_
         total_activities=0,
     )
 
-    pages = PdfReader(BytesIO(render_course_report(report))).pages
+    # pypdf can include NULs between characters extracted from the Noto CJK collection.
+    pages = [page.extract_text().replace("\x00", "") for page in PdfReader(BytesIO(render_course_report(report))).pages]
     assert len(pages) > 1
-    assert "Learner 01" in pages[0].extract_text()
-    assert "Learner 20" in pages[-1].extract_text()
-    content = "\n".join(page.extract_text() for page in pages)
+    assert "Learner 01" in pages[0]
+    assert "Learner 20" in pages[-1]
+    content = "\n".join(pages)
     assert "A" * 249 + "…" in "".join(content.split())
     assert content.count("対象教材なし") == len(learners)
     assert content.count("成績対象の課題なし") == len(learners)

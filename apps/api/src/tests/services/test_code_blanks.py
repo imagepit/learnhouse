@@ -2,7 +2,7 @@ import base64
 import json
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.courses.assignments import (
+    AIGradingModeEnum,
     ASSIGNMENT_MARKDOWN_LIMIT,
     AssignmentTaskCreate,
     AssignmentTaskSubmission,
@@ -23,7 +24,7 @@ from src.db.courses.assignments import (
 from src.db.trails import Trail
 from src.db.users import APITokenUser
 from src.routers import code_execution
-from src.services.courses.activities import assignments, code_blanks
+from src.services.courses.activities import assignment_ai_grading, assignments, code_blanks
 from src.services.courses.certifications import are_course_assignments_passed
 from src.services.courses.course_gradebook import read_course_gradebook
 
@@ -297,6 +298,41 @@ async def test_drafts_submission_validation_redaction_and_grade_survive_edit(
     assert gradebook.learners[0].results[0].display_grade == "100/100"
     attempt.reconciled.assert_not_awaited()
     assert judge.submit.await_count == 2
+
+
+async def test_unavailable_judge_keeps_code_blanks_pending_even_with_auto_ai(
+    attempt, judge, db, assignment, monkeypatch,
+):
+    schedule = Mock()
+    monkeypatch.setattr(assignment_ai_grading, "schedule_auto_ai_grading", schedule)
+    assignment.ai_grading_mode = AIGradingModeEnum.AUTO
+    await db.commit()
+    await attempt.save(answer_payload(attempt.task.contents))
+    judge.verify.side_effect = ValueError("No TypeScript")
+    assert (await attempt.submit()).submission_status == AssignmentUserSubmissionStatus.SUBMITTED
+    schedule.assert_not_called()
+    assert await attempt.grade() == {"finalized": False, "reason": "judge0_unavailable"}
+
+
+@pytest.mark.parametrize("switch_to_full_code", [False, True])
+async def test_ai_cannot_grade_a_code_blank_submission(
+    attempt, judge, db, assignment, regular_user, mock_request, monkeypatch, switch_to_full_code,
+):
+    monkeypatch.setattr(assignment_ai_grading, "enforce_ai_rate_limit", Mock())
+    meter = AsyncMock(side_effect=AssertionError("AI grading should not reserve credits"))
+    monkeypatch.setattr(assignment_ai_grading.metering, "start", meter)
+    await attempt.save(answer_payload(attempt.task.contents))
+    judge.verify.side_effect = ValueError("No TypeScript")
+    await attempt.submit()
+    if switch_to_full_code:
+        await attempt.edit(contents={"language_id": 74, "test_cases": []})
+    with pytest.raises(HTTPException) as error:
+        await assignment_ai_grading.run_ai_grading(
+            mock_request, assignment.assignment_uuid, regular_user.id, attempt.instructor, db,
+        )
+    assert error.value.status_code == 400
+    assert "code blanks" in error.value.detail
+    meter.assert_not_awaited()
 
 
 async def test_stale_draft_requires_new_version_and_pending_attempt_can_be_manually_graded(attempt, judge):

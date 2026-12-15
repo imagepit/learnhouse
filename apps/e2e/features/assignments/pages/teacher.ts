@@ -166,17 +166,13 @@ export class GradingModal {
   private async applyTaskGrade(): Promise<void> {
     // The per-task grade is PUT when "Grade" is clicked; wait for that request
     // so it persists BEFORE we finalize (otherwise finalize sums a stale grade).
-    await Promise.all([
-      this.page
-        .waitForResponse(
-          (r) => r.url().includes('/submissions') && ['PUT', 'POST'].includes(r.request().method()),
-          { timeout: 10_000 },
-        )
-        .catch(() => null),
+    const [saved] = await Promise.all([
+      this.page.waitForResponse(
+        (r) => r.request().method() === 'PUT' && /\/tasks\/[^/]+\/submissions$/.test(new URL(r.url()).pathname),
+      ),
       this.dialog.getByText('Grade', { exact: true }).first().click(),
     ])
-    await this.page.waitForLoadState('networkidle').catch(() => {})
-    await this.page.waitForTimeout(400)
+    expect(saved.ok()).toBe(true)
   }
 
   /** Set the first task's grade using the Full / Half / Zero shortcut, then apply. */
@@ -202,9 +198,17 @@ export class GradingModal {
   }
 
   async finalizeAndComplete(): Promise<void> {
-    await this.dialog.getByRole('button', { name: 'Finalize & Complete' }).click()
-    await this.page.waitForLoadState('networkidle').catch(() => {})
-    await this.page.waitForTimeout(800)
+    const [grade, done] = await Promise.all([
+      this.page.waitForResponse(
+        (r) => r.request().method() === 'POST' && /\/submissions\/\d+\/grade$/.test(new URL(r.url()).pathname),
+      ),
+      this.page.waitForResponse(
+        (r) => r.request().method() === 'POST' && /\/submissions\/\d+\/done$/.test(new URL(r.url()).pathname),
+      ),
+      this.dialog.getByRole('button', { name: 'Finalize & Complete' }).click(),
+    ])
+    expect(grade.ok()).toBe(true)
+    expect(done.ok()).toBe(true)
   }
 
   async reject(): Promise<void> {

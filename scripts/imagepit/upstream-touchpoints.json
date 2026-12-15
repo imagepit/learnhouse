@@ -1,8 +1,8 @@
 {
   "base": {
     "repo": "learnhouse/learnhouse",
-    "tag": "1.4.5",
-    "commit": "6e5f3d20e6c058db3356110fcc6cbdd8fcb07a1d"
+    "tag": "2.0.0",
+    "commit": "c6d3ed7099af7235036c45581ee5bb4eaf615a5a"
   },
   "modified": [
     {
@@ -22,6 +22,12 @@
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
       "reason": "提出時のひな型と空欄回答から監査表示を復元し、正答例と非公開テストを除く"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/assignment_ai_grading.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "設問か提出に穴埋めが含まれる場合、AI採点の実行と下書きの適用を拒否する"
     },
     {
       "path": "apps/api/src/services/courses/certifications.py",
@@ -54,28 +60,22 @@
       "reason": "受講者名で検索し、公開フォークの提出一覧に表示される行を確認する"
     },
     {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/AssignmentSubmissionsSubPage.tsx",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "穴埋めを含む課題では一括AI採点を表示しない"
+    },
+    {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/Modals/EvaluateAssignment.tsx",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
-      "reason": "採点保留中の評価画面に確定済みの合否を表示しない"
-    },
-    {
-      "path": "packages/react/scripts/build.mjs",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "Webのglobals.cssを基準に相対参照を解決し、教材と章リーダーのCSSもビルドする"
+      "reason": "採点保留中に確定済みの合否を表示せず、穴埋めを含む課題では個別AI採点を表示しない"
     },
     {
       "path": ".github/workflows/api-tests.yaml",
-      "feature": "APIのカバレッジ送信",
+      "feature": "APIカバレッジの送信",
       "category": "挙動の変更",
-      "reason": "APIテストから権限を分離したジョブでGitHub OIDCを使い、Codecovへ結果を送信する"
-    },
-    {
-      "path": ".github/workflows/e2e.yaml",
-      "feature": "ローカルJudge0",
-      "category": "挙動の変更",
-      "reason": "フォークの検証イメージでローカル実行・教材実行例・コード穴埋めの各テストを実行し、受講者画面の証跡を保存する"
+      "reason": "テスト実行からCodecovの送信を分離し、送信ジョブだけでOIDCを利用"
     },
     {
       "path": ".gitignore",
@@ -156,6 +156,12 @@
       "reason": "採点後の解説開示とMarkdown検証、Outline確認クイズ、コード穴埋めの回答検証と版ごとの採点を扱う"
     },
     {
+      "path": "apps/api/src/services/courses/activities/versioning.py",
+      "feature": "Outline画像配信",
+      "category": "挙動の変更",
+      "reason": "本文・メタデータ・版の保存を同じトランザクションで確定"
+    },
+    {
       "path": "apps/api/src/services/courses/chapters.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
@@ -222,28 +228,34 @@
       "reason": "fpdf2追加に伴うロックファイル更新"
     },
     {
-      "path": "apps/web/app/api/auth/[...path]/route.ts",
-      "feature": "内部API認証",
+      "path": "apps/e2e/core/client.ts",
+      "feature": "負荷計測",
       "category": "挙動の変更",
-      "reason": "サーバー側認証でLEARNHOUSE_INTERNAL_API_URLを優先参照"
+      "reason": "負荷試験のアクティビティ作成に取り込みヘッダーを追加"
     },
     {
-      "path": "apps/web/app/api/auth/token-exchange/route.ts",
-      "feature": "内部API認証",
+      "path": "apps/e2e/features/assignments/pages/student.ts",
+      "feature": "確認クイズの逐次回答",
       "category": "挙動の変更",
-      "reason": "サーバー側トークン交換でLEARNHOUSE_INTERNAL_API_URLを優先参照"
+      "reason": "選択肢を役割と記号で特定し、選択状態と提出処理の完了を確認。受講者の接続操作、公開テストの実行と出力確認を追加する"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/14-grading-edge.spec.ts",
+      "feature": "確認クイズの採点",
+      "category": "挙動の変更",
+      "reason": "部分点のE2Eで複数選択と部分点を明示し、誤答を含む回答の50点を検証"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
-      "reason": "アクティビティ画面で章リーダー表示へ接続し、取り込み済みの受講レッスンで実行例を許可"
+      "reason": "アクティビティ画面で章リーダー表示へ接続。受講レッスンの実行例を有効化"
     },
     {
-      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/AssignmentTaskGeneralEdit.tsx",
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskInlineDetails.tsx",
       "feature": "課題・リッチMarkdown",
       "category": "挙動の変更",
-      "reason": "タスク編集フォームへRichMarkdownFieldを組み込み（本体UIはRichMarkdownFieldへ分離済み）"
+      "reason": "設問の説明と形式を同時に保存"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskCodeObject.tsx",
@@ -264,10 +276,22 @@
       "reason": "1問ずつの回答・移動UIとRichMarkdown組み込み（上流の回答stateと密結合のため挙動変更として管理）"
     },
     {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/AssignmentGeneralSubPage.tsx",
+      "feature": "課題・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "課題の説明・解答と形式を編集・保存"
+    },
+    {
       "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/[subpage]/page.tsx",
       "feature": "成績表・企業別レポート",
       "category": "挙動の変更",
       "reason": "コース管理画面へEditCourseGradebookタブを追加"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/layout.tsx",
+      "feature": "成績表・企業別レポート",
+      "category": "挙動の変更",
+      "reason": "更新と採点の権限を持つ管理者に成績表タブを表示"
     },
     {
       "path": "apps/web/bun.lock",
@@ -327,13 +351,19 @@
       "path": "apps/web/components/Objects/Activities/DynamicCanva/DynamicCanva.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
-      "reason": "LessonSectionReaderの組み込みと受講レッスンの実行例表示許可の受け渡し"
+      "reason": "LessonSectionReaderの組み込み。受講レッスンの実行例を有効化"
     },
     {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/activityExtensions.ts",
       "feature": "デザインシステム部品",
       "category": "挙動の変更",
       "reason": "RichMarkdownBlock拡張をアクティビティへ登録"
+    },
+    {
+      "path": "apps/web/components/Objects/Contributions/ContributionLayer.tsx",
+      "feature": "章リーダー・固定目次",
+      "category": "挙動の変更",
+      "reason": "部分表示のブロック位置を教材全体の提案先に変換"
     },
     {
       "path": "apps/web/components/Objects/Editor/Editor.tsx",
@@ -366,22 +396,28 @@
       "reason": "Outline原本参照・外部URL表示を追加（入力フォームとalt編集はImageExternalUrlControls.tsxへ分離済み）"
     },
     {
-      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizBlockComponent.tsx",
-      "feature": "デザインシステム部品",
+      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizEditor.tsx",
+      "feature": "教材内クイズ・リッチMarkdown",
       "category": "挙動の変更",
-      "reason": "クイズブロックでのRichMarkdown表示を追加"
+      "reason": "設問をMarkdownで編集"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizPlayer.tsx",
+      "feature": "教材内クイズ・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "設問の保存形式に応じた表示"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Extensions/Quiz/quizModel.ts",
+      "feature": "教材内クイズ・リッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "設問形式の保持"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/SlashCommands/slashCommandsConfig.tsx",
       "feature": "デザインシステム部品",
       "category": "挙動の変更",
       "reason": "RichMarkdownブロックのスラッシュコマンドを追加"
-    },
-    {
-      "path": "apps/web/components/Objects/Modals/Activities/Assignments/EditAssignmentModal.tsx",
-      "feature": "課題・クイズ採点",
-      "category": "挙動の変更",
-      "reason": "説明・模範解答のRichMarkdownField組み込みとformatフィールド追加（本体UIはRichMarkdownFieldへ分離済み）"
     },
     {
       "path": "apps/web/components/Pages/Activity/FixedActivitySecondaryBar.tsx",
@@ -408,67 +444,101 @@
       "reason": "rich-markdown.cssとimagepit-reader.cssの@importのみを残す"
     },
     {
-      "path": "apps/e2e/core/client.ts",
-      "feature": "負荷計測",
+      "path": "apps/web/tests/editor-blocks-compat.test.mjs",
+      "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "負荷試験のアクティビティ作成に取り込みヘッダーを追加"
+      "reason": "外部URLとOutline画像参照の保存・復元を確認"
+    },
+    {
+      "path": "docker/nginx.conf",
+      "feature": "統合イメージの内部転送",
+      "category": "挙動の変更",
+      "reason": "IPv4で待ち受けるWeb・API・共同編集への転送先を127.0.0.1に固定し、起動直後の502を防ぐ"
+    },
+    {
+      "path": "packages/bun.lock",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webの版とMarkdown表示に必要なパッケージ依存を同期"
+    },
+    {
+      "path": "packages/react/package.json",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webの版とMarkdown表示に必要なパッケージ依存を同期"
+    },
+    {
+      "path": "packages/react/src/version.ts",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
+      "path": "packages/sdk/openapi.admin.json",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/openapi.json",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/package.json",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
+      "path": "packages/sdk/src/generated/admin-schema.ts",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/src/generated/schema.ts",
+      "feature": "SDK・APIスキーマ",
+      "category": "挙動の変更",
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+    },
+    {
+      "path": "packages/sdk/src/version.ts",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
+      "path": "packages/vue/package.json",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
+      "path": "packages/vue/src/version.ts",
+      "feature": "SDK・React・Vueの同期",
+      "category": "挙動の変更",
+      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+    },
+    {
+      "path": ".github/workflows/e2e.yaml",
+      "feature": "ローカルJudge0",
+      "category": "挙動の変更",
+      "reason": "フォークの検証イメージでローカル実行・教材実行例・コード穴埋めの各テストを実行し、受講者画面の証跡を保存する"
     },
     {
       "path": "apps/e2e/features/assignments/api.ts",
       "feature": "ローカルJudge0",
       "category": "差し込み口",
       "reason": "受講者のローカル実行を検証するCODE課題と公開・非公開テストを作成する"
-    },
-    {
-      "path": "apps/e2e/features/assignments/pages/student.ts",
-      "feature": "ローカルJudge0",
-      "category": "差し込み口",
-      "reason": "受講者の接続操作、公開テストの実行と出力確認を追加する"
-    },
-    {
-      "path": "packages/bun.lock",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
-    },
-    {
-      "path": "packages/react/package.json",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
-    },
-    {
-      "path": "packages/react/src/version.ts",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
-    },
-    {
-      "path": "packages/sdk/package.json",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
-    },
-    {
-      "path": "packages/sdk/src/version.ts",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
-    },
-    {
-      "path": "packages/vue/package.json",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
-    },
-    {
-      "path": "packages/vue/src/version.ts",
-      "feature": "Reactパッケージ",
-      "category": "挙動の変更",
-      "reason": "SDK・React・VueをWebの1.4.5と同期し、教材表示に必要な依存関係を反映する"
     }
   ],
   "added": [
+    {
+      "path": "apps/api/migrations/versions/imagepit_merge_lh45_lh200.py",
+      "feature": "穴埋め課題の確定成績と2.0.0の移行履歴を統合"
+    },
     {
       "path": "apps/api/migrations/versions/lh45_assignment_grade_snapshot.py",
       "feature": "版付き課題の確定成績"
@@ -511,6 +581,10 @@
     },
     {
       "path": "apps/api/migrations/versions/core220_rich_text_formats.py",
+      "feature": "課題・リッチMarkdown"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_merge_lh200.py",
       "feature": "課題・リッチMarkdown"
     },
     {
@@ -578,10 +652,6 @@
       "feature": "確認クイズ"
     },
     {
-      "path": "apps/e2e/features/assignments/tests/lesson-exec-pair.spec.ts",
-      "feature": "教材の実行例"
-    },
-    {
       "path": "apps/outline-image-worker/",
       "feature": "Outline画像配信"
     },
@@ -618,10 +688,6 @@
       "feature": "デザインシステム部品"
     },
     {
-      "path": "apps/web/components/Objects/RichMarkdown/ExecutableExample.tsx",
-      "feature": "教材の実行例"
-    },
-    {
       "path": "apps/web/lib/imagepitI18n.ts",
       "feature": "翻訳"
     },
@@ -631,10 +697,6 @@
     },
     {
       "path": "apps/web/services/code/localJudge0.ts",
-      "feature": "ローカルJudge0"
-    },
-    {
-      "path": "apps/web/services/code/useLocalRuntime.ts",
       "feature": "ローカルJudge0"
     },
     {
@@ -658,6 +720,10 @@
       "feature": "デザインシステム部品"
     },
     {
+      "path": "apps/web/tests/imagepit-auth-routes.test.mjs",
+      "feature": "内部API認証"
+    },
+    {
       "path": "apps/web/tests/imagepit-i18n.test.mjs",
       "feature": "翻訳"
     },
@@ -674,16 +740,8 @@
       "feature": "配備・バックアップ"
     },
     {
-      "path": "deploy/outline_exec_pair.py",
-      "feature": "教材の実行例"
-    },
-    {
       "path": "docs/imagepit/",
       "feature": "説明"
-    },
-    {
-      "path": "docs/imagepit/lh44-verification/",
-      "feature": "教材の実行例の画面検証"
     },
     {
       "path": "docs/local-judge0.md",
@@ -696,6 +754,26 @@
     {
       "path": "scripts/local-judge0/",
       "feature": "ローカルJudge0"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/lesson-exec-pair.spec.ts",
+      "feature": "教材の実行例"
+    },
+    {
+      "path": "apps/web/components/Objects/RichMarkdown/ExecutableExample.tsx",
+      "feature": "教材の実行例"
+    },
+    {
+      "path": "apps/web/services/code/useLocalRuntime.ts",
+      "feature": "ローカルJudge0"
+    },
+    {
+      "path": "deploy/outline_exec_pair.py",
+      "feature": "教材の実行例"
+    },
+    {
+      "path": "docs/imagepit/lh44-verification/",
+      "feature": "教材の実行例の画面検証"
     },
     {
       "path": "apps/e2e/features/assignments/tests/local-runtime.spec.ts",

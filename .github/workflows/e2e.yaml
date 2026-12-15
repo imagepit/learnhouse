@@ -91,7 +91,8 @@ jobs:
         working-directory: apps/web
         run: |
           bun install --frozen-lockfile
-          bun test tests/local-judge0.test.mjs tests/rich-markdown.test.mjs
+          node scripts/split-en-locale.js --write
+          bun test --isolate tests/local-judge0.test.mjs tests/rich-markdown.test.mjs
 
       - name: Set up Python
         uses: actions/setup-python@v7.1.0

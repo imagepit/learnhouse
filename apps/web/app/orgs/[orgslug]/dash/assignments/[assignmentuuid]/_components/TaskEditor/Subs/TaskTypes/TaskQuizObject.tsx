@@ -7,7 +7,7 @@ import { useAssignmentsTask, useAssignmentsTaskDispatch } from '@components/Cont
 import { useLHSession } from '@components/Contexts/LHSessionContext';
 import AssignmentBoxUI from '@components/Objects/Activities/Assignment/AssignmentBoxUI';
 import { getAssignmentTask, getAssignmentTaskSubmissionsUser, handleAssignmentTaskSubmission, updateAssignmentTask } from '@services/courses/assignments';
-import { AlertTriangle, Check, CircleDot, Info, ListChecks, Minus, Plus, PlusCircle, X } from 'lucide-react';
+import { Warning, Check, RadioButton, Info, ListChecks, Minus, Plus, PlusCircle, X } from '@phosphor-icons/react'
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { v4 as uuidv4 } from 'uuid';
@@ -249,7 +249,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
     // 100% submission. Only trust the key when it is genuinely present.
     const answerKeyPresent = useMemo(
         () => questions.some((question) =>
-            question.options.some((option) => typeof option.assigned_right_answer === 'boolean')
+            (question.options ?? []).some((option) => typeof option.assigned_right_answer === 'boolean')
         ),
         [questions]
     );
@@ -257,7 +257,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
 
     // Did the learner pick this option?
     const isOptionSelected = (questionUUID?: string, optionUUID?: string) =>
-        userSubmissions.submissions.some(
+        (userSubmissions.submissions ?? []).some(
             (submission) =>
                 submission.questionUUID === questionUUID &&
                 submission.optionUUID === optionUUID &&
@@ -281,7 +281,8 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
     const [advancing, setAdvancing] = useState(false);
     const headingRef = React.useRef<HTMLHeadingElement>(null);
     const focusNext = React.useRef(false);
-    const sequentialActive = view === 'student' && sequential && !answersLocked;
+    const hasQuestions = questions.length > 0;
+    const sequentialActive = view === 'student' && sequential && !answersLocked && hasQuestions;
     const hasAnswer = (question: QuizSchema) => question.options.some(option =>
         isOptionSelected(question.questionUUID, option.optionUUID)
     );
@@ -289,6 +290,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
     const isLastQuestion = questionIndex === questions.length - 1;
     const canSubmitSequential = sequentialActive && isLastQuestion &&
         !advancing && !pastDue && questions.every(hasAnswer);
+    const canSubmitQuiz = !!assignmentTaskOutsideProvider && hasQuestions && (!sequential || canSubmitSequential);
 
     useEffect(() => {
         if (!sequentialActive || questionIndex !== null || !assignmentTaskOutsideProvider ||
@@ -385,7 +387,9 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
             const res = await getAssignmentTask(assignmentTaskUUID, access_token);
             if (res.success) {
                 setAssignmentTaskOutsideProvider(res.data);
-                setQuestions(res.data.contents.questions);
+                // A quiz task that was created but never edited has empty
+                // contents; grading it must render an empty quiz, not crash.
+                setQuestions(Array.isArray(res.data.contents?.questions) ? res.data.contents.questions : []);
                 setGradingMode(resolveQuizGradingMode(res.data.contents?.grading_mode));
             }
 
@@ -399,9 +403,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
         );
         if (task) {
             setAssignmentTaskOutsideProvider(task);
-            if (task.contents?.questions) {
-                setQuestions(task.contents.questions);
-            }
+            setQuestions(Array.isArray(task.contents?.questions) ? task.contents.questions : []);
             setGradingMode(resolveQuizGradingMode(task.contents?.grading_mode));
         }
     }
@@ -548,15 +550,17 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
         if (assignmentTaskUUID && user_id) {
             const res = await getAssignmentTaskSubmissionsUser(assignmentTaskUUID, user_id, assignment.assignment_object.assignment_uuid, access_token);
             if (res.success) {
-                setUserSubmissions({
+                // A learner who never answered this task has no submissions
+                // array; keep the shape the render code relies on.
+                const hydrated = {
                     ...res.data.task_submission,
+                    questions: res.data.task_submission?.questions ?? [],
+                    submissions: Array.isArray(res.data.task_submission?.submissions) ? res.data.task_submission.submissions : [],
                     assignment_task_submission_uuid: res.data.assignment_task_submission_uuid
-                });
+                };
+                setUserSubmissions(hydrated);
                 setUserSubmissionObject(res.data);
-                setInitialUserSubmissions({
-                    ...res.data.task_submission,
-                    assignment_task_submission_uuid: res.data.assignment_task_submission_uuid
-                });
+                setInitialUserSubmissions(hydrated);
             }
 
         }
@@ -689,7 +693,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
     if (questions && questions.length >= 0) {
         return (
             <AssignmentBoxUI submitFC={submitFC} saveFC={saveFC} gradeFC={gradeFC} gradeCustomFC={gradeCustomFC} view={view} currentPoints={userSubmissionObject?.grade} currentFeedback={userSubmissionObject?.task_submission_grade_feedback} maxPoints={assignmentTaskOutsideProvider?.max_grade_value} dirtyValue={serializeSelectedOptions(userSubmissions.submissions)} savedValue={serializeSelectedOptions(initialUserSubmissions.submissions)} taskUUID={assignmentTaskUUID} type="quiz" autoGradable={true}
-                canSubmit={sequentialActive ? () => canSubmitSequential : undefined}
+                canSubmit={view === 'student' ? () => canSubmitQuiz : undefined}
                 renderStudentControls={sequentialActive && currentQuestion && questionIndex !== null ? flush => (
                     <div className="mt-5 flex min-h-9 items-center gap-3">
                         {questionIndex > 0 && (
@@ -708,6 +712,11 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
                         )}
                     </div>
                 ) : undefined}>
+                {view === 'student' && !hasQuestions && (
+                    <p className="text-sm text-neutral-600">
+                        {t('dashboard.assignments.editor.task_editor.quiz.no_questions')}
+                    </p>
+                )}
                 {sequentialActive && questionIndex !== null && (
                     <div className="mb-5 space-y-2">
                         <h3 ref={headingRef} tabIndex={-1} className="text-lg font-bold">
@@ -803,7 +812,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
                                                 : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                                                 }`}
                                         >
-                                            {mode === QUIZ_RESPONSE_SINGLE ? <CircleDot size={11} /> : <ListChecks size={11} />}
+                                            {mode === QUIZ_RESPONSE_SINGLE ? <RadioButton size={11} /> : <ListChecks size={11} />}
                                             <span>
                                                 {mode === QUIZ_RESPONSE_SINGLE
                                                     ? t('assignments.quiz.response_type_single')
@@ -816,7 +825,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
                                         // correct option entirely, so the teacher should know
                                         // it will not count, but they may still be mid-edit.
                                         <span className="flex items-center space-x-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-700">
-                                            <AlertTriangle size={11} />
+                                            <Warning size={11} />
                                             <span>{t('assignments.quiz.no_correct_option_warning')}</span>
                                         </span>
                                     )}
@@ -921,11 +930,16 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
                                             )}
 
                                         </div>
-                                        {view === 'teacher' && oIndex === question.options.length - 1 && questions[qIndex].options.length <= 4 && (
-                                            <div className="flex justify-center mx-auto px-2">
+                                        {view === 'teacher' && questions[qIndex].options.length <= 4 && (
+                                            // Every row keeps the add button's slot so the answers and
+                                            // their True/False chips line up; only the last row shows it.
+                                            <div
+                                                className={`flex justify-center mx-auto px-2 ${oIndex === question.options.length - 1 ? '' : 'invisible'}`}
+                                                aria-hidden={oIndex === question.options.length - 1 ? undefined : true}
+                                            >
                                                 <div
                                                     className="outline text-xs outline-3 outline-white px-2 shadow-sm w-full flex items-center h-[30px] hover:bg-opacity-100 hover:shadow-md rounded-lg bg-white duration-150 cursor-pointer ease-linear nice-shadow"
-                                                    onClick={() => addOption(qIndex)}
+                                                    onClick={oIndex === question.options.length - 1 ? () => addOption(qIndex) : undefined}
                                                 >
                                                     <Plus size={14} className="inline-block" />
                                                     <span></span>
@@ -1031,7 +1045,7 @@ function StudentQuizOption(props: {
                 aria-hidden='true'
                 className={`flex h-5 w-5 flex-none items-center justify-center border-2 transition-colors ${single ? 'rounded-full' : 'rounded-md'} ${mark}`}
             >
-                {selected && (single ? <span className='h-2 w-2 rounded-full bg-white' /> : <Check size={12} strokeWidth={3} />)}
+                {selected && (single ? <span className='h-2 w-2 rounded-full bg-white' /> : <Check size={12} weight="bold" />)}
             </span>
         </div>
     )

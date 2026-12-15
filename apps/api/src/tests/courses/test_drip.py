@@ -412,9 +412,11 @@ class TestActivityGate:
     async def test_released_activity_passes(self, db, org, drip_course, regular_user):
         await _enroll(db, org, drip_course, regular_user.id, datetime.now(timezone.utc) - timedelta(days=8))
         activity = await db.get(Activity, 2)
+        activity.extra_metadata = {"outline": {"images": {"attachment": {}}, "documentId": "source"}}
         read = ActivityRead.model_validate(activity)
         await apply_activity_lock(read, activity, drip_course, regular_user, db, parent_chapter=await db.get(Chapter, 2))
         assert not read.is_locked and read.content
+        assert read.extra_metadata == activity.extra_metadata
 
     async def test_course_usergroup_does_not_skip_the_schedule(self, db, org, drip_course, regular_user):
         db.add(UserGroup(id=1, name="g", description="", org_id=org.id, usergroup_uuid="ug_1", creation_date="", update_date=""))
@@ -463,6 +465,27 @@ class TestRagAccess:
             assert await _activity_readable(await db.get(Activity, 1), await db.get(Chapter, 1), grant, scope, set(), db)
             author = CourseGrant(course_uuid=drip_course.course_uuid, is_author=True)
             assert await _activity_readable(await db.get(Activity, 2), await db.get(Chapter, 2), author, scope, set(), db)
+
+    async def test_each_chapter_release_is_worked_out_once(self, db, drip_course, regular_user, mock_request):
+        """Retrieved rows from one chapter share its drip state (one lookup)."""
+        from src.services.ai.rag import access
+        from src.services.ai.rag.access import CourseGrant, RagAccessScope, _activity_readable
+
+        scope = RagAccessScope(request=mock_request, current_user=regular_user, org_id=drip_course.org_id)
+        grant = CourseGrant(course_uuid=drip_course.course_uuid)
+        memo: dict[int, bool] = {}
+        real = access.chapter_drip_state
+        with patch("src.services.ai.rag.access.check_ee_activity_paid_access", new=AsyncMock(return_value=True)), \
+             patch.object(access, "chapter_drip_state", new=AsyncMock(side_effect=real)) as drip:
+            for _ in range(3):
+                assert not await _activity_readable(
+                    await db.get(Activity, 2), await db.get(Chapter, 2), grant, scope, set(), db, memo
+                )
+            assert await _activity_readable(
+                await db.get(Activity, 1), await db.get(Chapter, 1), grant, scope, set(), db, memo
+            )
+        assert drip.await_count == 2
+        assert memo == {2: True, 1: False}
 
 
 # ── Schedule editing ────────────────────────────────────────────────────────
@@ -533,7 +556,7 @@ class TestScheduleService:
                     mock_request, course.course_uuid, DripScheduleUpdate(settings=_settings()), admin_user, db,
                 )
             assert exc.value.status_code == 403
-            denied.assert_awaited_once_with(course.org_id, "standard", "Drip content", db)
+            denied.assert_awaited_once_with(course.org_id, "standard", "Drip content", db, feature="drip")
 
             off = await update_drip_schedule(
                 mock_request, course.course_uuid, DripScheduleUpdate(settings=CourseDripSettings()), admin_user, db,
@@ -649,6 +672,8 @@ class TestMoreConditions:
     async def test_tree_reports_closing_date(self, db, org, course, regular_user):
         from src.db.courses.chapters import ChapterRead
 
+        # Real clock: the service reads the current time, so a fixed date would
+        # close this window once it passes.
         start = datetime.now(timezone.utc) - timedelta(days=1)
         course.drip_settings = {"enabled": True, "anchor": "fixed_date", "start_date": start.isoformat()}
         ch = await _add_chapter(db, org, course, 1, 1, {"available_days": 30})
@@ -754,6 +779,23 @@ class TestUnlockEmails:
         stats = await run_drip_notifications(db, NOW)
         assert stats.courses == 1 and stats.emails == 0
 
+    async def test_inbox_row_without_email_opt_in(self, db, notify_course, regular_user):
+        from sqlmodel import select
+
+        from src.db.notifications import Notification
+        from src.services.courses.drip_notify import run_drip_notifications
+
+        notify_course.drip_settings = ENROLL  # email off: the inbox still hears about it
+        db.add(notify_course)
+        await db.commit()
+        with patch("src.services.users.emails.send_drip_unlocked_email") as send, \
+             patch("src.services.notifications.push.schedule_push"):
+            stats = await run_drip_notifications(db, NOW)
+        assert not send.called
+        assert stats.notified == 1 and stats.chapters == 2 and stats.emails == 0
+        row = (await db.execute(select(Notification).where(Notification.user_id == regular_user.id))).scalars().one()
+        assert row.type == "chapter_unlocked" and row.body == "2 new chapters are open: Chapter 2, Chapter 4"
+
     async def test_claim_conflict_skips(self, db, notify_course, regular_user):
         from src.services.courses.drip_notify import _claim
 
@@ -763,7 +805,7 @@ class TestUnlockEmails:
     def test_email_template(self):
         from src.services.users.emails import send_drip_unlocked_email
 
-        with patch("src.services.users.emails.send_email") as send:
+        with patch("src.services.email.pipeline.deliver_message") as send:
             send_drip_unlocked_email(
                 email="l@test.com", username="lena", org_name="Kitebase", course_name="Bootcamp",
                 chapter_names=["Week 2", "Bonus <live>"], cta_url="https://a.test/course/x", lang="fr",
@@ -775,7 +817,7 @@ class TestUnlockEmails:
     def test_email_template_single_chapter(self):
         from src.services.users.emails import send_drip_unlocked_email
 
-        with patch("src.services.users.emails.send_email") as send:
+        with patch("src.services.email.pipeline.deliver_message") as send:
             send_drip_unlocked_email(
                 email="l@test.com", username="lena", org_name="Kitebase", course_name="Bootcamp",
                 chapter_names=["Week 2"], cta_url="https://a.test/course/x",
@@ -865,3 +907,14 @@ class TestDripScheduler:
 
         with patch("asyncio.create_task", side_effect=RuntimeError("no loop")):
             drip_scheduler.start_scheduler()  # never raises
+
+
+async def test_disabled_drip_settings_are_skipped_by_notifications(db, org, course):
+    """A course row that still holds settings with drip switched off is not a
+    drip course: the notifier moves on without reading its chapters."""
+    from src.services.courses.drip_notify import run_drip_notifications
+
+    course.drip_settings = {**ENROLL, "enabled": False, "notify_email": True}
+    db.add(course)
+    await db.commit()
+    assert (await run_drip_notifications(db, NOW)).courses == 0
