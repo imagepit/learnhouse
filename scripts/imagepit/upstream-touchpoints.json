@@ -456,10 +456,22 @@
       "reason": "RichMarkdownブロックのスラッシュコマンドを追加"
     },
     {
+      "path": "apps/web/components/Objects/Menus/MobileNav.tsx",
+      "feature": "翻訳",
+      "category": "差し込み口",
+      "reason": "モバイルの言語選択をログイン前と同じ明示選択として記録する"
+    },
+    {
       "path": "apps/web/components/Pages/Activity/FixedActivitySecondaryBar.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
       "reason": "章リーダー表示時の固定バー調整"
+    },
+    {
+      "path": "apps/web/components/Security/HeaderProfileBox.tsx",
+      "feature": "翻訳",
+      "category": "差し込み口",
+      "reason": "プロフィールの言語選択をログイン前と同じ明示選択として記録する"
     },
     {
       "path": "apps/web/lib/i18n.ts",
@@ -737,6 +749,10 @@
     },
     {
       "path": "apps/web/lib/imagepitI18n.ts",
+      "feature": "翻訳"
+    },
+    {
+      "path": "apps/web/lib/imagepitLanguageChoice.ts",
       "feature": "翻訳"
     },
     {

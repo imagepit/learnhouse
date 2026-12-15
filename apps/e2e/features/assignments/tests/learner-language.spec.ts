@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Browser, Page, TestInfo } from '@playwright/test'
 import { expect, test } from '../../../core/fixtures'
 import { req } from '../../../core/client'
-import { ADMIN_STATE, sharedStudent } from '../../../core/sharedAuth'
+import { ADMIN_STATE, STUDENT_STATE, sharedStudent } from '../../../core/sharedAuth'
 import { getMySubmission, login } from '../api'
 import { TeacherSubmissionsPage } from '../pages/teacher'
 import { setupScenario } from '../scenario'
@@ -81,6 +81,37 @@ test('an explicit language choice survives login and switches on the same Japane
     await expect(page.getByRole('textbox', { name: locale === 'ja' ? 'ソースコード' : 'Source code' })).toHaveValue(source)
     await expect(page.getByRole('textbox', { name: locale === 'ja' ? '標準入力' : 'Standard input' })).toHaveValue(stdin)
   }
+})
+
+test.describe('first language choice after login', () => {
+  // The shared student signed in without touching the login language switcher.
+  test.use({ storageState: STUDENT_STATE })
+
+  test('the profile menu keeps the first language choice on reload', { tag: '@imagepit' }, async ({ page }) => {
+    const s = await createCourse()
+    await page.goto(s.lesson)
+    await expect(page.getByRole('button', { name: 'Replay recorded example' })).toBeEnabled()
+    await chooseLanguage(page, 'ja')
+    const replay = page.getByRole('button', { name: '実行例を再生' })
+    await expect(replay).toBeEnabled()
+    await page.reload()
+    await expect(replay).toBeEnabled()
+    await expect(page.getByRole('textbox', { name: 'ソースコード' })).toHaveValue(source)
+  })
+
+  test('the mobile menu keeps the first language choice on reload', { tag: '@imagepit' }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/courses')
+    await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('button', { name: 'More' }).click()
+    const sheet = page.getByRole('dialog')
+    await sheet.getByRole('button', { name: /^Language/ }).click()
+    await sheet.getByRole('button', { name: '日本語', exact: true }).click()
+    await expect(sheet.getByRole('button', { name: /^言語/ })).toBeVisible()
+    await page.reload()
+    const tabs = page.getByRole('navigation', { name: 'メイン', exact: true })
+    await tabs.getByRole('button', { name: 'もっと見る' }).click()
+    await expect(sheet.getByRole('button', { name: /^言語/ })).toBeVisible()
+  })
 })
 
 // Mock only the learner's loopback client. The course, drafts and submission use the real API.
