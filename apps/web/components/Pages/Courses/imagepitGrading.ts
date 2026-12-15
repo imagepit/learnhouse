@@ -26,6 +26,10 @@ export function courseAssignments(course: GradingCourse): Activity[] {
   return [...visible.values()]
 }
 
+function isAwaitingGrade(row: MyAssignment) {
+  return !row.ungraded && (row.status === 'submitted' || row.status === 'late')
+}
+
 export function summarizeGrading(courseUuid: string, activities: Activity[], rows: MyAssignment[]) {
   // Legacy submissions can have multiple rows for the same assignment.
   const current = new Map<string, MyAssignment>()
@@ -48,11 +52,18 @@ export function summarizeGrading(courseUuid: string, activities: Activity[], row
     // Missing rows cannot establish that grading is complete.
     if (!row) {
       partial = true
+    } else if (isAwaitingGrade(row)) {
+      pending.push(activity)
     } else if (!row.ungraded) {
-      if (row.status === 'submitted' || row.status === 'late') pending.push(activity)
-      else if (row.status === 'graded') graded++
+      if (row.status === 'graded') graded++
       else open = true
     }
+  }
+
+  // A chapter can expire after submission. Keep locked work out of the count
+  // and links, but don't claim grading is complete while it is still pending.
+  if (graded > 0 && !pending.length && Array.from(current.values()).some(isAwaitingGrade)) {
+    partial = true
   }
 
   const state = pending.length ? 'pending' : open ? 'open' : partial ? 'partial' : graded ? 'graded' : 'none'

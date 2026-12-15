@@ -8,7 +8,7 @@ import { getOrg, login, retryMe, saveTaskSubmission, submitAssignment, TaskConte
 
 test.use({ storageState: STUDENT_STATE, trace: 'off', video: 'off' })
 
-test('completion and overview show the same pending work through grading, errors and retry', { tag: '@imagepit' }, async ({ page }, info) => {
+async function setupGradingCourse() {
   const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
   const student = sharedStudent()
   const learner = await login(student.email, student.password)
@@ -19,18 +19,15 @@ test('completion and overview show the same pending work through grading, errors
   const end = overview + '/activity/end'
   await enroll(learner, course.course_uuid)
 
-  // Eight submissions (four automatically graded) and two lessons.
-  const pending: { title: string; href: string; uuid: string }[] = []
-  for (let i = 1; i <= 8; i++) {
-    const title = 'Exercise ' + i
-    const activity = await req('POST', `/activities/?coursechapter_id=${chapter.id}&org_id=${org.id}`, admin, {
+  async function submitExercise(chapterId: number, title: string, autoGrading = false) {
+    const activity = await req('POST', `/activities/?coursechapter_id=${chapterId}&org_id=${org.id}`, admin, {
       name: title, activity_type: 'TYPE_ASSIGNMENT', activity_sub_type: 'SUBTYPE_ASSIGNMENT_ANY',
-      chapter_id: chapter.id, published: true,
+      chapter_id: chapterId, published: true,
     })
     const assignment = await req('POST', '/assignments/', admin, {
       title, description: title, published: true, grading_type: 'NUMERIC', due_date: '2099-12-31',
-      org_id: org.id, course_id: course.id, chapter_id: chapter.id, activity_id: activity.id,
-      auto_grading: i <= 4, allow_retries: true,
+      org_id: org.id, course_id: course.id, chapter_id: chapterId, activity_id: activity.id,
+      auto_grading: autoGrading, allow_retries: true,
     })
     const uuid = assignment.assignment_uuid
     const task = await req('POST', `/assignments/${uuid}/tasks`, admin, {
@@ -40,7 +37,19 @@ test('completion and overview show the same pending work through grading, errors
     await req('PUT', `/assignments/${uuid}`, admin, { published: true })
     await saveTaskSubmission(learner, uuid, task.assignment_task_uuid, { answer: 'other' })
     await submitAssignment(learner, uuid)
-    if (i > 4) pending.push({ title, href: activityPath(course.course_uuid, activity.activity_uuid), uuid })
+    return { title, href: activityPath(course.course_uuid, activity.activity_uuid), uuid, activityUuid: activity.activity_uuid }
+  }
+
+  return { admin, student, learner, org, course, chapter, overview, end, submitExercise }
+}
+
+test('completion and overview show the same pending work through grading, errors and retry', { tag: '@imagepit' }, async ({ page }, info) => {
+  const { admin, student, learner, org, chapter, overview, end, submitExercise } = await setupGradingCourse()
+  // Eight submissions (four automatically graded) and two lessons.
+  const pending = []
+  for (let i = 1; i <= 8; i++) {
+    const exercise = await submitExercise(chapter.id, 'Exercise ' + i, i <= 4)
+    if (i > 4) pending.push(exercise)
   }
   for (const name of ['Introduction', 'Summary']) {
     const lesson = await createDynamicActivity(admin, org, chapter.id, name, shortDoc(name))
@@ -94,4 +103,41 @@ test('completion and overview show the same pending work through grading, errors
   await page.goto(overview)
   await expect(card).toContainText('still need to be submitted')
   await expect(card.getByRole('link')).toHaveCount(0)
+})
+
+test('a pending submission in an expired chapter prevents a false grading completion', { tag: '@imagepit' }, async ({ page }) => {
+  const { admin, org, course, chapter, overview, end, submitExercise } = await setupGradingCourse()
+  const limited = await createChapter(admin, org, course.id, 'Limited')
+  await submitExercise(chapter.id, 'Graded exercise', true)
+  const pending = await submitExercise(limited.id, 'Time-limited exercise')
+  const card = page.getByRole('region', { name: 'Assignment grading' })
+  await page.goto(end)
+  await expect(card.getByRole('link', { name: pending.title })).toHaveAttribute('href', pending.href)
+
+  await req('PUT', `/courses/${course.course_uuid}/drip`, admin, {
+    settings: { enabled: true, anchor: 'fixed_date', start_date: '2025-01-01T00:00:00Z', notify_email: false, early_access_usergroups: [] },
+    chapters: [{ chapter_uuid: limited.chapter_uuid, rule: { mode: 'date', release_at: '2025-01-02T00:00:00Z', available_days: 1 } }],
+  })
+  for (const path of [overview, end]) {
+    await page.goto(path)
+    await expect(card).toContainText('Some grading information is unavailable')
+    await expect(card).not.toContainText(pending.title)
+    await expect(card.getByRole('link')).toHaveCount(0)
+  }
+})
+
+test('clearing the last completion keeps the pending submission on both screens', { tag: '@imagepit' }, async ({ page }) => {
+  const { learner, chapter, overview, end, submitExercise } = await setupGradingCourse()
+  const pending = await submitExercise(chapter.id, 'Written answer')
+  await page.goto(end)
+  await expect(page.getByText('Course completed', { exact: true }).first()).toBeVisible()
+  await req('DELETE', `/trail/remove_activity/${pending.activityUuid}`, learner)
+
+  const card = page.getByRole('region', { name: 'Assignment grading' })
+  for (const path of [overview, end]) {
+    await page.goto(path)
+    if (path === end) await expect(page.getByRole('progressbar', { name: 'Course Progress' })).toHaveAttribute('aria-valuenow', '0')
+    await expect(card).toContainText('1 assignment awaiting grading')
+    await expect(card.getByRole('link', { name: pending.title })).toHaveAttribute('href', pending.href)
+  }
 })

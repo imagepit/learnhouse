@@ -34,6 +34,20 @@ test('ignores ungraded work, locked content and non-assignment activities', () =
   expect(summarize([], { ...course, chapters: [] }).state).toBe('none')
 })
 
+test('withholds all graded while a hidden submission still awaits grading', () => {
+  const source = { ...course, chapters: [
+    { activities: [activity(1)] },
+    { drip_locked: true, activities: [activity(2)] },
+  ] }
+  const graded = row(1, 'graded')
+  for (const status of ['submitted', 'late']) {
+    expect(summarize([graded, row(2, status)], source)).toEqual({ state: 'partial', pending: [] })
+  }
+  expect(summarize([graded, row(2, 'submitted', { ungraded: true })], source).state).toBe('graded')
+  expect(summarize([graded, row(2, 'submitted'), row(2, 'graded', { attempt: 2 })], source).state).toBe('graded')
+  expect(summarize([graded, row(2, 'submitted', { course: { course_uuid: 'course_b' } })], source).state).toBe('graded')
+})
+
 test('uses the current attempt and never counts a retry draft as submitted', () => {
   const source = { ...course, chapters: [{ activities: [activity(1)] }] }
   const retry = row(1, 'in_progress', { attempt: 2 })

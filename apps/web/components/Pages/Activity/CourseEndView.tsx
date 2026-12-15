@@ -33,7 +33,7 @@ import {
 } from '@services/courses/certificateDownload';
 import { useTranslation } from 'react-i18next';
 import { courseEndFlags, getCourseEndConfig, resolveCourseEndButton, resolveSecondaryButton, type CourseEndButton } from './courseEndConfig';
-import { getCourseEndProgress } from './courseEndProgress';
+import { findCourseRun, getCourseEndProgress } from './courseEndProgress';
 import ThumbnailImage from '@components/Objects/Thumbnails/ThumbnailImage';
 import { useMyPaths } from '@/hooks/queries/usePaths';
 import { coursePath } from '@/lib/seo/paths';
@@ -528,7 +528,7 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
           </div>
         </Panel>
 
-        {progress.done > 0 && <ImagepitCourseGrading course={course} orgslug={orgslug} />}
+        {findCourseRun(trailData, courseUuid) && <ImagepitCourseGrading course={course} orgslug={orgslug} />}
 
         {progress.chapters.length > 0 && (
           <Panel as="ol" divided className="lh-t-card" aria-label={t('courses.chapters')}>
