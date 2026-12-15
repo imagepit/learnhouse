@@ -39,9 +39,9 @@
     "review_complete": "I’ve reviewed this version",
     "complete_before_submit": "Wait for the code blanks to load and review any changes before submitting.",
     "pending_version": "This attempt uses an earlier version and is waiting for manual grading.",
-    "pending_judge0": "The grading server could not run the tests. Your submission is awaiting grading.",
+    "pending_judge0": "The grading server could not run the tests.",
     "waiting_for_grade": "Awaiting final grade",
-    "contact_instructor": "Contact your course instructor to request a grade.",
+    "contact_instructor": "Your submission was received. Please wait for your instructor to grade it.",
     "manual_review": "Review the submitted answers and record a manual score.",
     "practice_hint": "Practice uses public tests on your computer. The server grades your submitted answers separately."
   },

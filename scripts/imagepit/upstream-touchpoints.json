@@ -862,6 +862,10 @@
     {
       "path": "apps/e2e/features/assignments/tests/multiline-answer.spec.ts",
       "feature": "記述式の複数行回答"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/learner-language.spec.ts",
+      "feature": "翻訳"
     }
   ]
 }

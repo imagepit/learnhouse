@@ -37,9 +37,9 @@
     "review_complete": "この版を確認しました",
     "complete_before_submit": "空欄の読み込みと課題の変更内容を確認してから提出してください。",
     "pending_version": "提出時の版で手動採点を行います。",
-    "pending_judge0": "採点サーバーで実行できなかったため、採点を保留しています。",
+    "pending_judge0": "採点サーバーでテストを実行できませんでした。",
     "waiting_for_grade": "採点確定待ち",
-    "contact_instructor": "採点についてはコースの講師にご確認ください。",
+    "contact_instructor": "提出を受け付けました。講師の採点をお待ちください。",
     "manual_review": "提出時の回答を確認して点数を付けてください。",
     "practice_hint": "受講者PCでは公開テストを練習できます。正式な採点は提出後にサーバーで行います。"
   },
@@ -83,6 +83,8 @@
     "runtime_error": "プログラムの実行中にエラーが発生しました。"
   },
   "assignments": {
+    "grading_in_progress": "採点待ち",
+    "awaiting_grade_body": "講師が採点すると、ここに点数が表示されます。",
     "quiz": {
       "question_position": "問題 {{current}}/{{total}}",
       "previous_question": "前の問題へ",
