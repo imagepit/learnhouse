@@ -65,6 +65,76 @@ test('teachers opt into multiline input per manual task and can restore single l
   }
 })
 
+test('title autosave preserves the unsaved multiline setting', { tag: '@imagepit' }, async ({ browser }) => {
+  const s = await writtenTask()
+  const { assignmentUuid, taskUuids } = s.seeded
+  const path = `/assignments/${assignmentUuid}/tasks/${taskUuids[0]}`
+  const admin = await browser.newContext({ storageState: ADMIN_STATE })
+  try {
+    const teacher = await admin.newPage()
+    await new AssignmentEditorPage(teacher).open(s.bareAssignmentUuid)
+    const toggle = teacher.getByRole('checkbox', { name: 'Allow multiple lines' })
+    const title = teacher.getByRole('textbox', { name: 'Title', exact: true })
+    const waitForSave = () => teacher.waitForResponse(r =>
+      r.request().method() === 'PUT' && new URL(r.url()).pathname.endsWith(path))
+    await toggle.check()
+    // The title is trimmed on blur. Its trimmed value appears only after the task reloads.
+    await title.fill('  Revised instructions  ')
+    const [titleSave] = await Promise.all([waitForSave(), title.press('Tab')])
+    expect(titleSave.ok()).toBe(true)
+    await expect(title).toHaveValue('Revised instructions')
+    await expect(toggle).toBeChecked()
+    const [save] = await Promise.all([
+      waitForSave(), teacher.getByRole('button', { name: 'Save', exact: true }).click(),
+    ])
+    expect(save.ok()).toBe(true)
+    await teacher.reload()
+    await expect(toggle).toBeChecked()
+    const task = await req('GET', `/assignments/task/${taskUuids[0]}`, s.adminToken)
+    expect(task.contents.imagepit_multiline).toBe(true)
+    expect(task.contents.correct_answers).toEqual(['参考回答'])
+  } finally {
+    await admin.close()
+  }
+})
+
+test('editing a saved multiline draft after disabling the setting keeps its line breaks', { tag: '@imagepit' }, async ({ page }) => {
+  const s = await writtenTask(true)
+  const { assignmentUuid, taskUuids } = s.seeded
+  const path = `/assignments/${assignmentUuid}/tasks/${taskUuids[0]}`
+  const token = await login(s.student.email, s.student.password)
+  const readDraft = async () => (await req('GET', path + '/submissions/me', token)).task_submission.answer
+  const waitForSave = () => page.waitForResponse(r =>
+    r.request().method() === 'PUT' && new URL(r.url()).pathname.endsWith(path + '/submissions'))
+  await new AssignmentPage(page).open(s.bareCourseUuid, s.bareActivityUuid)
+  const field = page.getByPlaceholder('Type your answer...')
+  await expect(field).toHaveJSProperty('tagName', 'TEXTAREA')
+  const [firstSave] = await Promise.all([waitForSave(), field.fill(answer)])
+  expect(firstSave.ok()).toBe(true)
+  expect(await readDraft()).toBe(answer)
+
+  await req('PUT', path, s.adminToken, { contents: TaskContents.shortAnswer(['参考回答']) })
+  await page.reload()
+  await expect(field).not.toHaveValue('')
+  await expect(field).toBeEditable()
+  // Edit the loaded text in place. Replacing it with fill() would hide any lost newlines.
+  await field.focus()
+  await field.evaluate((el: HTMLInputElement | HTMLTextAreaElement) => el.setSelectionRange(0, 0))
+  const [nextSave] = await Promise.all([waitForSave(), page.keyboard.insertText('追記 ')])
+  expect(nextSave.ok()).toBe(true)
+  expect(await readDraft()).toBe('追記 ' + answer)
+  await page.reload()
+  await expect(field).toHaveValue('追記 ' + answer)
+  // Replacing all the text removes the final newline. Typing must keep going.
+  await field.selectText()
+  const [replacement] = await Promise.all([waitForSave(), page.keyboard.type('new')])
+  expect(replacement.ok()).toBe(true)
+  expect(await readDraft()).toBe('new')
+  await page.reload()
+  await expect(field).toHaveJSProperty('tagName', 'INPUT')
+  await expect(field).toHaveValue('new')
+})
+
 test('multiline drafts survive submission and manual grading alongside an auto-graded short answer', { tag: '@imagepit' }, async ({ page, browser }, info) => {
   const s = await writtenTask(true)
   const { assignmentUuid, taskUuids, chapterId, courseId } = s.seeded

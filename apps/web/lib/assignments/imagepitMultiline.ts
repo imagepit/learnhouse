@@ -13,11 +13,10 @@ export function canConfigureMultiline(assignment: GradingSettings | null | undef
 export function showMultilineAnswer(
   assignment: GradingSettings | null | undefined,
   contents: { imagepit_multiline?: unknown } | undefined,
-  readOnly: boolean,
   answer: string,
 ) {
-  // A teacher may change the setting after hand-in. A text input would
-  // silently strip the line breaks from the displayed answer.
-  if (readOnly && /[\r\n]/.test(answer)) return true
+  // A text input strips newlines. The next edit would then overwrite a
+  // saved draft with the flattened text, even before the learner submits.
+  if (/[\r\n]/.test(answer)) return true
   return canConfigureMultiline(assignment) && contents?.imagepit_multiline === true
 }

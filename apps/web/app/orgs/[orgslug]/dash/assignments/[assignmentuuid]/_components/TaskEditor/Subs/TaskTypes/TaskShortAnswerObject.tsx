@@ -133,17 +133,25 @@ function TaskShortAnswerObject({
   const taskContents = assignmentTaskOutsideProvider?.contents ?? assignment?.assignment_tasks?.find(
     (task: { assignment_task_uuid: string }) => task.assignment_task_uuid === assignmentTaskUUID
   )?.contents
-  const multiline = showMultilineAnswer(assignment?.assignment_object, taskContents, view === 'grading' || answersLocked, studentAnswer)
-  const AnswerField = multiline ? MultilineAnswer : 'input'
+  const multiline = showMultilineAnswer(assignment?.assignment_object, taskContents, studentAnswer)
+  // Keep the same field for this attempt while replacing a restored draft.
+  // Removing the last newline must not unmount the focused textarea.
+  const [editingMultiline, setEditingMultiline] = useState(false)
+  const AnswerField = multiline || editingMultiline ? MultilineAnswer : 'input'
 
   // --- TEACHER VIEW: load existing contents into local state ------------
+  const lastTeacherSource = React.useRef<string | null>(null)
   useEffect(() => {
     if (view === 'teacher' && assignmentTaskState?.assignmentTask?.contents) {
-      const c = assignmentTaskState.assignmentTask.contents
-      /* eslint-disable react-hooks/set-state-in-effect */
-      setContents(normalizeContents(c))
-      setAnswerKeyPresent(hasAnswerKey(c))
-      /* eslint-enable react-hooks/set-state-in-effect */
+      const task = assignmentTaskState.assignmentTask
+      const incoming = normalizeContents(task.contents)
+      // Saving the inline title reloads the whole task. Only reseed the
+      // editor when the task or its saved answer settings actually change.
+      const source = JSON.stringify([task.assignment_task_uuid, incoming])
+      if (lastTeacherSource.current === source) return
+      lastTeacherSource.current = source
+      setContents(incoming)
+      setAnswerKeyPresent(hasAnswerKey(task.contents))
     }
   }, [view, assignmentTaskState])
 
@@ -474,7 +482,12 @@ function TaskShortAnswerObject({
             )}
             <AnswerField
               value={studentAnswer}
-              onChange={(e) => { if (!answersLocked) { interactedRef.current = true; setStudentAnswer(e.target.value) } }}
+              onChange={(e) => {
+                if (answersLocked) return
+                interactedRef.current = true
+                if (multiline) setEditingMultiline(true)
+                setStudentAnswer(e.target.value)
+              }}
               readOnly={answersLocked}
               placeholder={t(
                 'dashboard.assignments.editor.task_editor.short_answer.your_answer_placeholder'

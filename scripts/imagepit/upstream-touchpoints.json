@@ -297,7 +297,7 @@
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskShortAnswerObject.tsx",
       "feature": "記述式の複数行回答",
       "category": "差し込み口",
-      "reason": "手動採点の短答設問で複数行の設定と回答欄を切り替え、本人と講師の画面に改行を表示する"
+      "reason": "手動採点の短答設問で複数行入力を切り替える。同じ設問のタイトル更新時は未保存の設定を保持し、設定解除後も下書きと提出済み回答の改行を保つ"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskFormObject.tsx",
