@@ -1,4 +1,16 @@
 {
+  "course_grading": {
+    "title": "Assignment grading",
+    "pending_one": "{{count}} assignment awaiting grading",
+    "pending_other": "{{count}} assignments awaiting grading",
+    "pending_info": "You submitted the work below. Even after you complete the course, these results are pending until grading is finished.",
+    "graded_info": "Grading is complete. Open each assignment to check your result.",
+    "open_info": "Some assignments still need to be submitted. If you started a retry, submit your new attempt.",
+    "partial_info": "Some grading information is unavailable. Check each assignment for its result.",
+    "loading": "Checking grading status…",
+    "error": "Could not load grading information. Please try again.",
+    "refresh": "Refresh"
+  },
   "code_blanks": {
     "format": "Code task format",
     "regular_code": "Regular code",

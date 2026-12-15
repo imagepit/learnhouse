@@ -1,5 +1,7 @@
 'use client'
 import Link from 'next/link'
+// IMAGEPIT: Show learner grading independently of course progress.
+import ImagepitCourseGrading from '@components/Pages/Courses/ImagepitCourseGrading'
 import React, { useEffect, useState, Suspense } from 'react'
 import { getUriWithOrg } from '@services/config/config'
 import { getCourseMetadata } from '@services/courses/courses'
@@ -449,6 +451,7 @@ const CourseClient = (props: any) => {
                     <ActivityIndicators course_uuid={course.course_uuid} orgslug={orgslug} course={course} trailData={trailData} />
                   </div>
                 )}
+                {courseRun && <ImagepitCourseGrading course={course} orgslug={orgslug} />}
                 {course.about && (
                   <div {...contentAttrs}>
                     <LinkifiedText

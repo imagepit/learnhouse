@@ -562,6 +562,18 @@
       "feature": "ローカルJudge0",
       "category": "差し込み口",
       "reason": "受講者のローカル実行を検証するCODE課題と公開・非公開テストを作成する"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/course.tsx",
+      "feature": "受講完了と採点待ちの区別",
+      "category": "差し込み口",
+      "reason": "受講中のコース概要に本人の採点状況を表示する共通部品を配置する"
+    },
+    {
+      "path": "apps/web/components/Pages/Activity/CourseEndView.tsx",
+      "feature": "受講完了と採点待ちの区別",
+      "category": "差し込み口",
+      "reason": "コース完了画面に本人の採点状況を表示する共通部品を配置する"
     }
   ],
   "added": [
@@ -812,6 +824,22 @@
     {
       "path": "apps/e2e/run-local-runtime.sh",
       "feature": "ローカルJudge0"
+    },
+    {
+      "path": "apps/web/components/Pages/Courses/ImagepitCourseGrading.tsx",
+      "feature": "受講完了と採点待ちの区別"
+    },
+    {
+      "path": "apps/web/components/Pages/Courses/imagepitGrading.ts",
+      "feature": "受講完了と採点待ちの区別"
+    },
+    {
+      "path": "apps/web/tests/imagepit-grading.test.mjs",
+      "feature": "受講完了と採点待ちの区別"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/course-grading.spec.ts",
+      "feature": "受講完了と採点待ちの区別"
     }
   ]
 }
