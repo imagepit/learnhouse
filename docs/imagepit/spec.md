@@ -12,6 +12,7 @@
 | Outline画像 | アクティビティの閲覧権限と保存済みの画像情報による認可、R2原本、任意のWebPプレビュー、遅延読み込み、拡大表示 | `40337ccc`、`79f78bd4`、`54635706`、`c5cfd2de` |
 | 章リーダー | H2でレッスンを分割し、固定目次と前後のセクション移動を提供 | `142105c8` |
 | 確認クイズ | 条件を満たすクイズを1問ずつ表示し、最後に提出。解説と正解は採点・公開条件に従って表示 | `6e3bc7f0`、`7fa4cc14` |
+| 記述式の複数行回答 | 手動採点の短答設問で、講師が複数行の回答欄を選べる | [#54](https://github.com/imagepit/learnhouse/issues/54) |
 | 成績表・レポート | 章ごとの課題・成績表示と、企業・開催回別PDF・CSV | `b8b17345`、`1b6412be`、`463143bc`、`26afd6b2` |
 | ローカルJudge0 | 単一ファイルPythonと公開テストを受講者PCで練習 | `5be122a8` |
 | 計測・配備・復旧 | DB接続取得の計測、同時負荷試験、Community版のGitOps配備、Driveバックアップ | `895adcdf`、`8b72a5eb`、`f9ebdb51` |
@@ -101,6 +102,14 @@ SHA-256の入力は固定順の配列 `[id, language, source, stdin, runtimeVers
 Outline から取り込んだ確認クイズは自動採点し、本人の提出が `GRADED` になったら正解と解説を表示します。再挑戦の回数は無制限です。再挑戦を始めると、次に提出して採点されるまで表示を閉じます。複数選択は選んだ選択肢が正解の組み合わせと一致した場合に得点します。公開された確認クイズは標準のコース修了と認定の条件に含まれます。
 
 根拠は[対象クイズの判定](../../apps/web/components/Objects/Activities/Assignment/assignmentUI.ts)、[クイズ表示](../../apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx)、[課題表示](../../apps/web/components/Objects/Activities/Assignment/AssignmentStudentActivity.tsx)です。
+
+## 記述式の複数行回答
+
+講師は手動採点の課題で短答設問（`SHORT_ANSWER`）を開き、「複数行で回答」をオンにして保存します。保存前に同じ設問のタイトルを編集しても、タイトルの自動保存でチェックが外れることはありません。受講者はEnterキーで改行できます。下書きの再読み込み、提出後の本人画面、講師の採点画面でも改行と字下げが残ります。
+
+新しい回答は設問の `contents.imagepit_multiline` が `true` のときだけ複数行入力を有効にします。設定のない設問、自動採点、AIの自動採点、採点対象外の練習は従来の1行入力です。回答は既存の `task_submission.answer` に文字列で保存します。
+
+設定を解除しても、改行を含む保存済みの回答は複数行で開きます。未提出の下書きに追記しても既存の改行は残ります。受講者が改行をすべて削除して保存した場合は、次の読み込みから1行入力に戻ります。
 
 ## 受講完了と採点待ち
 

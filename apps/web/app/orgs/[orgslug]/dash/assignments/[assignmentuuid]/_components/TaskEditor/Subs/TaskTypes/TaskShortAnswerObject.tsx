@@ -7,6 +7,9 @@ import {
 } from '@components/Contexts/Assignments/AssignmentsTaskContext'
 import { useLHSession } from '@components/Contexts/LHSessionContext'
 import AssignmentBoxUI from '@components/Objects/Activities/Assignment/AssignmentBoxUI'
+// IMAGEPIT: opt-in multiline answers for manually graded tasks.
+import { MultilineAnswer, MultilineAnswerSetting } from '@components/Objects/Activities/Assignment/ImagepitMultilineAnswer'
+import { canConfigureMultiline, showMultilineAnswer } from '@/lib/assignments/imagepitMultiline'
 import { answerInputClass, answerKeyPanelClass, promptTextClass } from '@components/Objects/Activities/Assignment/assignmentUI'
 import {
   getAssignmentTask,
@@ -26,6 +29,7 @@ import { applyManualGrade } from './applyManualGrade'
 type MatchMode = 'exact' | 'case_insensitive' | 'contains' | 'regex'
 
 type ShortAnswerContents = {
+  imagepit_multiline?: boolean
   prompt: string
   correct_answers: string[]
   match_mode: MatchMode
@@ -53,6 +57,7 @@ const DEFAULT_CONTENTS: ShortAnswerContents = {
 
 function normalizeContents(raw: any): ShortAnswerContents {
   return {
+    imagepit_multiline: raw?.imagepit_multiline === true || undefined,
     prompt: raw?.prompt ?? '',
     correct_answers:
       Array.isArray(raw?.correct_answers) && raw.correct_answers.length > 0
@@ -123,16 +128,30 @@ function TaskShortAnswerObject({
   const [assignmentTaskOutsideProvider, setAssignmentTaskOutsideProvider] =
     useState<any>(null)
 
+  // Use the already loaded task list until the detail request returns, so
+  // typing can start in the right field without losing focus on first load.
+  const taskContents = assignmentTaskOutsideProvider?.contents ?? assignment?.assignment_tasks?.find(
+    (task: { assignment_task_uuid: string }) => task.assignment_task_uuid === assignmentTaskUUID
+  )?.contents
+  const multiline = showMultilineAnswer(assignment?.assignment_object, taskContents, studentAnswer)
+  // Keep the same field for this attempt while replacing a restored draft.
+  // Removing the last newline must not unmount the focused textarea.
+  const [editingMultiline, setEditingMultiline] = useState(false)
+  const AnswerField = multiline || editingMultiline ? MultilineAnswer : 'input'
+
   // --- TEACHER VIEW: load existing contents into local state ------------
+  const lastTeacherSource = React.useRef<string | null>(null)
   useEffect(() => {
     if (view === 'teacher' && assignmentTaskState?.assignmentTask?.contents) {
-      const c = assignmentTaskState.assignmentTask.contents
-      if (c.prompt !== undefined || Array.isArray(c.correct_answers)) {
-        /* eslint-disable react-hooks/set-state-in-effect */
-        setContents(normalizeContents(c))
-        setAnswerKeyPresent(hasAnswerKey(c))
-        /* eslint-enable react-hooks/set-state-in-effect */
-      }
+      const task = assignmentTaskState.assignmentTask
+      const incoming = normalizeContents(task.contents)
+      // Saving the inline title reloads the whole task. Only reseed the
+      // editor when the task or its saved answer settings actually change.
+      const source = JSON.stringify([task.assignment_task_uuid, incoming])
+      if (lastTeacherSource.current === source) return
+      lastTeacherSource.current = source
+      setContents(incoming)
+      setAnswerKeyPresent(hasAnswerKey(task.contents))
     }
   }, [view, assignmentTaskState])
 
@@ -344,6 +363,12 @@ function TaskShortAnswerObject({
         {/* === TEACHER VIEW === */}
         {view === 'teacher' && (
           <>
+            {canConfigureMultiline(assignment?.assignment_object) && (
+              <MultilineAnswerSetting
+                checked={!!contents.imagepit_multiline}
+                onChange={checked => setContents(prev => ({ ...prev, imagepit_multiline: checked || undefined }))}
+              />
+            )}
             <div className="flex flex-col space-y-1">
               <label className="text-xs font-semibold text-slate-500">
                 {t('dashboard.assignments.editor.task_editor.short_answer.prompt_label')}
@@ -455,9 +480,14 @@ function TaskShortAnswerObject({
             {contents.prompt && (
               <p className={promptTextClass}>{contents.prompt}</p>
             )}
-            <input
+            <AnswerField
               value={studentAnswer}
-              onChange={(e) => { if (!answersLocked) { interactedRef.current = true; setStudentAnswer(e.target.value) } }}
+              onChange={(e) => {
+                if (answersLocked) return
+                interactedRef.current = true
+                if (multiline) setEditingMultiline(true)
+                setStudentAnswer(e.target.value)
+              }}
               readOnly={answersLocked}
               placeholder={t(
                 'dashboard.assignments.editor.task_editor.short_answer.your_answer_placeholder'
@@ -501,7 +531,7 @@ function TaskShortAnswerObject({
               <label className="text-xs font-semibold text-slate-500">
                 {t('dashboard.assignments.editor.task_editor.short_answer.student_answer_label')}
               </label>
-              <div className="px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-md">
+              <div className={`px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-md ${multiline ? 'whitespace-pre-wrap wrap-anywhere' : ''}`}>
                 {studentAnswer || (
                   <span className="text-gray-400 italic">
                     {t('dashboard.assignments.editor.task_editor.short_answer.no_answer')}
