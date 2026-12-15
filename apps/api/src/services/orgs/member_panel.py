@@ -435,7 +435,7 @@ async def get_member_assignments(
 ) -> dict[str, Any]:
     await _require_panel_access(org_id, user_id, current_user, db_session)
 
-    from src.services.courses.activities.assignments import compute_assignment_grade
+    from src.services.courses.activities.assignments import saved_assignment_grade
 
     rows = (await db_session.execute(
         select(AssignmentUserSubmission, Assignment, Course)
@@ -470,11 +470,8 @@ async def get_member_assignments(
         status_value = str(getattr(submission.submission_status, "value", submission.submission_status))
         grade = None
         if status_value == AssignmentUserSubmissionStatus.GRADED.value:
-            computed = compute_assignment_grade(
-                submission.grade,
-                int(max_grades.get(assignment.id, 0) or 0),
-                assignment.grading_type,
-                pass_threshold_percentage=assignment.pass_threshold_percentage,
+            computed = saved_assignment_grade(
+                submission, assignment, int(max_grades.get(assignment.id, 0) or 0),
             )
             grade = {
                 "display": computed["display_grade"],

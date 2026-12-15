@@ -60,7 +60,6 @@ from src.services.courses.activities.activities import create_activity, delete_a
 from src.services.courses.activities.assignments import (
     _is_assignment_instructor,
     authorize_assignment_access,
-    compute_assignment_grade,
     create_assignment,
     create_assignment_task,
     delete_assignment,
@@ -68,10 +67,11 @@ from src.services.courses.activities.assignments import (
     get_assignments_from_course,
     grade_assignment_submission,
     handle_assignment_task_submission,
+    load_user_assignment_submission_rows,
     read_assignment,
     read_assignment_from_activity_uuid,
     read_assignment_tasks,
-    read_user_assignment_submissions,
+    saved_assignment_grade,
     update_assignment,
     update_assignment_task,
 )
@@ -1233,14 +1233,7 @@ async def _list_submissions(ctx: ToolContext, p: ListSubmissionsParams):
             ],
         }
         if row.submission_status == AssignmentUserSubmissionStatus.GRADED and not assignment.ungraded:
-            item["grade"] = _grade_view(
-                compute_assignment_grade(
-                    int(row.grade or 0),
-                    max_grade,
-                    assignment.grading_type,
-                    pass_threshold_percentage=assignment.pass_threshold_percentage,
-                )
-            )
+            item["grade"] = _grade_view(saved_assignment_grade(row, assignment, max_grade))
         if row.overall_feedback:
             item["feedback"] = results.clip(row.overall_feedback)
         if instructor:
@@ -1323,7 +1316,7 @@ async def _get_submission(ctx: ToolContext, p: GetSubmissionParams):
     assignment = await refs.load(ctx, "assignment", p.assignment_uuid)
     member = await refs.load_member(ctx, p.user_uuid)
     # Course read plus "only your own unless you can grade it".
-    rows = await read_user_assignment_submissions(
+    rows = await load_user_assignment_submission_rows(
         ctx.request, assignment.assignment_uuid, member.id, ctx.user, ctx.db_session
     )
     course = await _course_of(ctx, assignment)
@@ -1361,14 +1354,8 @@ async def _get_submission(ctx: ToolContext, p: GetSubmissionParams):
 
     grade = None
     if row is not None and row.submission_status == AssignmentUserSubmissionStatus.GRADED and not assignment.ungraded:
-        grade = _grade_view(
-            compute_assignment_grade(
-                int(row.grade or 0),
-                sum(int(t.max_grade_value or 0) for t in tasks),
-                assignment.grading_type,
-                pass_threshold_percentage=assignment.pass_threshold_percentage,
-            )
-        )
+        max_grade = sum(int(t.max_grade_value or 0) for t in tasks)
+        grade = _grade_view(saved_assignment_grade(row, assignment, max_grade))
     people = await member_refs(ctx, {member.id})
     out = {
         "assignment": refs.ref("assignment", assignment.assignment_uuid, assignment.title),

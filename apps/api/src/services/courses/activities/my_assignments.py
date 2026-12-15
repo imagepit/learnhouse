@@ -35,7 +35,7 @@ from src.db.trail_runs import TrailRun
 from src.db.usergroup_resources import UserGroupResource
 from src.db.usergroup_user import UserGroupUser
 from src.db.users import APITokenUser, AnonymousUser, PublicUser
-from src.services.courses.activities.assignments import compute_assignment_grade
+from src.services.courses.activities.assignments import saved_assignment_grade
 from src.services.courses.courses import accessible_courses_filter
 
 LearnerStatus = Literal["not_started", "in_progress", "submitted", "late", "graded"]
@@ -194,13 +194,7 @@ async def get_my_assignments(
         due = parse_due_date(assignment.due_date)
         grade = None
         if status == "graded" and not assignment.ungraded:
-            g = compute_assignment_grade(
-                submission.grade,
-                max_by_assignment.get(assignment.id, 0),
-                assignment.grading_type,
-                None,
-                assignment.pass_threshold_percentage,
-            )
+            g = saved_assignment_grade(submission, assignment, max_by_assignment.get(assignment.id, 0))
             grade = MyAssignmentGrade(display_grade=g["display_grade"], percentage=g["percentage"], passed=g["passed"])
         item = MyAssignmentItem(
             assignment_uuid=assignment.assignment_uuid,

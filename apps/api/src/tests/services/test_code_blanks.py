@@ -19,14 +19,17 @@ from src.db.courses.assignments import (
     AssignmentTaskTypeEnum,
     AssignmentTaskUpdate,
     AssignmentUserSubmission,
+    AssignmentUserSubmissionCreate,
     AssignmentUserSubmissionStatus,
 )
 from src.db.trails import Trail
 from src.db.users import APITokenUser
 from src.routers import code_execution
 from src.services.courses.activities import assignment_ai_grading, assignments, code_blanks
+from src.services.courses.activities.my_assignments import get_my_assignments
 from src.services.courses.certifications import are_course_assignments_passed
 from src.services.courses.course_gradebook import read_course_gradebook
+from src.services.orgs import member_panel
 
 
 def definition(**overrides):
@@ -577,6 +580,117 @@ async def test_code_blank_answers_are_rejected_after_switch_to_full_code(attempt
     attempt.audit.assert_not_awaited()
 
 
+async def test_my_assignments_uses_awarded_grade_after_points_change(
+    attempt, judge, db, course, regular_user, monkeypatch,
+):
+    await attempt.save(answer_payload(attempt.task.contents))
+    await attempt.submit()
+    await attempt.edit(max_grade_value=250)
+
+    detail = await attempt.grade()
+    assert detail["passed"] and detail["percentage"] == 100
+    [item] = await get_my_assignments(regular_user, course.org_id, db)
+    assert item.grade.model_dump() == {
+        key: detail[key] for key in ("display_grade", "percentage", "passed")
+    }
+    monkeypatch.setattr(member_panel, "_require_panel_access", AsyncMock())
+    panel = await member_panel.get_member_assignments(course.org_id, regular_user.id, attempt.instructor, db)
+    assert panel["items"][0]["grade"] == {
+        "display": detail["display_grade"], "percentage": 100, "passed": True,
+    }
+
+
+@pytest.mark.parametrize("change", [{"grade": 30}, {"submission_status": "SUBMITTED"}])
+async def test_instructor_update_cannot_bypass_finalized_grade(
+    attempt, judge, db, assignment, regular_user, mock_request, change,
+):
+    await attempt.save(answer_payload(attempt.task.contents))
+    await attempt.submit()
+    before = await attempt.grade()
+    with pytest.raises(HTTPException) as conflict:
+        await assignments.update_assignment_submission(
+            mock_request, regular_user.id, assignment.assignment_uuid,
+            AssignmentUserSubmissionCreate(assignment_id=assignment.id, **change),
+            attempt.instructor, db,
+        )
+    assert conflict.value.status_code == 409
+    assert await attempt.grade() == before
+
+
+async def test_refinalizing_after_removing_last_blank_replaces_saved_grade(
+    attempt, judge, db, assignment, mock_request, regular_user, course,
+):
+    await attempt.save(answer_payload(attempt.task.contents))
+    short = await assignments.create_assignment_task(
+        mock_request, assignment.assignment_uuid,
+        AssignmentTaskCreate(
+            title="Sum", description="", hint="", assignment_type=AssignmentTaskTypeEnum.SHORT_ANSWER,
+            max_grade_value=100, contents={"correct_answers": ["5"], "match_mode": "exact"},
+        ),
+        attempt.instructor, db,
+    )
+    await assignments.handle_assignment_task_submission(
+        mock_request, short.assignment_task_uuid,
+        AssignmentTaskSubmissionUpdate(task_submission={"answer": "4"}), regular_user, db,
+    )
+    await attempt.submit()
+    before = await attempt.grade()
+    assert before["passed"] and before["max_grade"] == 200
+    await assignments.delete_assignment_task(
+        mock_request, attempt.task.assignment_task_uuid, attempt.instructor, db,
+    )
+    # A task edit alone must not change the grade. An explicit finalization must.
+    assert await attempt.grade() == before
+    final = await attempt.finalize()
+    assert (final["grade"], final["max_grade"], final["passed"]) == (0, 100, False)
+    saved = await attempt.grade()
+    assert (saved["grade"], saved["max_grade"], saved["passed"]) == (0, 100, False)
+    assert not await are_course_assignments_passed(regular_user.id, course.id, db)
+
+
+@pytest.mark.parametrize("original_blank", [True, False])
+async def test_blank_added_after_hand_in_does_not_count_against_the_learner(
+    attempt, judge, db, assignment, mock_request, original_blank,
+):
+    assignment.auto_grading = False
+    await db.commit()
+    if original_blank:
+        await attempt.save(answer_payload(attempt.task.contents))
+    else:
+        await attempt.edit(
+            assignment_type=AssignmentTaskTypeEnum.SHORT_ANSWER,
+            contents={"correct_answers": ["5"], "match_mode": "exact"},
+        )
+        await attempt.save({"answer": "5"})
+    await attempt.submit()
+    await assignments.create_assignment_task(
+        mock_request, assignment.assignment_uuid,
+        AssignmentTaskCreate(
+            title="New", description="", hint="", assignment_type=AssignmentTaskTypeEnum.CODE,
+            max_grade_value=150, contents=definition(),
+        ),
+        attempt.instructor, db,
+    )
+    final = await attempt.finalize()
+    for grade in (final, await attempt.grade()):
+        assert (grade["grade"], grade["max_grade"], grade["passed"]) == (100, 100, True)
+        assert [t["assignment_task_uuid"] for t in grade["tasks"]] == [attempt.task.assignment_task_uuid]
+
+
+async def test_hand_in_rejects_blank_draft_after_switch_to_short_answer(attempt, judge):
+    await attempt.save(answer_payload(attempt.task.contents))
+    await attempt.edit(
+        assignment_type=AssignmentTaskTypeEnum.SHORT_ANSWER,
+        contents={"correct_answers": ["5"], "match_mode": "exact"},
+    )
+    with pytest.raises(HTTPException) as conflict:
+        await attempt.submit()
+    assert conflict.value.status_code == 409
+    attempt.audit.assert_not_awaited()
+    await attempt.save({"answer": "5"})
+    assert (await attempt.submit()).grade == 100
+
+
 async def test_same_version_regrade_recalculates_normal_task_and_keeps_code_blank_points(
     attempt, judge, db, assignment, course, regular_user, mock_request,
 ):
@@ -616,6 +730,46 @@ async def test_same_version_regrade_recalculates_normal_task_and_keeps_code_blan
     judge.verify.assert_not_awaited()
     judge.submit.assert_not_awaited()
     attempt.reconciled.assert_awaited_once_with(mock_request, regular_user.id, course, db)
+
+
+@pytest.mark.parametrize("resubmit", [False, True])
+async def test_teacher_finalization_returns_conflict_when_retry_wins(
+    attempt, judge, db, engine, assignment, regular_user, mock_request, monkeypatch, resubmit,
+):
+    await attempt.save(answer_payload(attempt.task.contents))
+    await attempt.submit()
+    assignment.auto_grading = False
+    await db.commit()
+    monkeypatch.setattr(assignments, "revoke_user_certificate", AsyncMock())
+    monkeypatch.setattr(assignments, "sync_trailrun_status", AsyncMock())
+    original = assignments._apply_grade_and_finalize
+
+    async def retry_before_grading(**kwargs):
+        # The initial status check passed. Reopen the attempt before the lock.
+        async with AsyncSession(engine, expire_on_commit=False) as other:
+            await assignments.retry_assignment_submission(
+                mock_request, assignment.assignment_uuid, regular_user, other,
+            )
+            if resubmit:
+                await assignments.handle_assignment_task_submission(
+                    mock_request, attempt.task.assignment_task_uuid,
+                    AssignmentTaskSubmissionUpdate(task_submission=answer_payload(attempt.task.contents)),
+                    regular_user, other,
+                )
+                newer = await assignments.create_assignment_submission(
+                    mock_request, assignment.assignment_uuid, regular_user, other,
+                )
+                assert newer.submission_status == AssignmentUserSubmissionStatus.SUBMITTED
+                # The new submission triggers its own course completion check.
+                assignments.check_course_completion_and_create_certificate.reset_mock()
+        return await original(**kwargs)
+
+    monkeypatch.setattr(assignments, "_apply_grade_and_finalize", retry_before_grading)
+    assignments.check_course_completion_and_create_certificate.reset_mock()
+    with pytest.raises(HTTPException) as conflict:
+        await attempt.finalize()
+    assert conflict.value.status_code == 409
+    assignments.check_course_completion_and_create_certificate.assert_not_awaited()
 
 
 async def test_grading_stops_if_another_session_reopens_the_attempt(

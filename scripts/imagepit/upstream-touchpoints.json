@@ -6,6 +6,36 @@
   },
   "modified": [
     {
+      "path": "apps/api/src/services/courses/activities/my_assignments.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "本人の課題一覧に確定時の成績と合否を表示する"
+    },
+    {
+      "path": "apps/api/src/services/orgs/member_panel.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "メンバーの課題一覧に確定時の成績と合否を表示する"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/assignments.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "提出一覧と詳細で閲覧権限を確認し、確定時の点数と満点を返す"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/learners.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "受講者の進捗に確定時の成績と合否を使う"
+    },
+    {
+      "path": "apps/api/src/tests/services/ai_tools/test_grading.py",
+      "feature": "TypeScriptのコード穴埋め",
+      "category": "挙動の変更",
+      "reason": "配点変更後もAIツールの一覧・詳細・進捗の成績が一致することを検証する"
+    },
+    {
       "path": "apps/api/src/tests/lms_import/test_import_pipeline.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",

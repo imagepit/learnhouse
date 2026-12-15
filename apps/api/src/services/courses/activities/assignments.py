@@ -3251,17 +3251,16 @@ async def create_assignment_submission(
     await _lock_assignment(assignment.id, db_session)
     tasks_statement = select(AssignmentTask).where(AssignmentTask.assignment_id == assignment.id)
     assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
-    code_tasks = [task for task in assignment_tasks if task.assignment_type == AssignmentTaskTypeEnum.CODE]
     handed_in_blanks = {}
-    if code_tasks:
-        task_submissions = (await db_session.execute(
-            select(AssignmentTaskSubmission).where(
+    # A draft can outlive a change from CODE to another task type.
+    if assignment_tasks:
+        saved = dict((await db_session.execute(
+            select(AssignmentTaskSubmission.assignment_task_id, AssignmentTaskSubmission.task_submission).where(
                 AssignmentTaskSubmission.user_id == submitter.id,
-                AssignmentTaskSubmission.assignment_task_id.in_([task.id for task in code_tasks]),
+                AssignmentTaskSubmission.assignment_task_id.in_([task.id for task in assignment_tasks]),
             )
-        )).scalars().all()
-        saved = {row.assignment_task_id: row.task_submission for row in task_submissions}
-        for task in code_tasks:
+        )).all())
+        for task in assignment_tasks:
             payload = saved.get(task.id)
             if code_blanks.is_code_blanks(task.contents):
                 if payload is None:
@@ -3750,6 +3749,18 @@ async def read_user_assignment_submissions(
     current_user: PublicUser | AnonymousUser | APITokenUser,
     db_session: AsyncSession,
 ):
+    rows = await load_user_assignment_submission_rows(request, assignment_uuid, user_id, current_user, db_session)
+    return [AssignmentUserSubmissionRead.model_validate(row) for row in rows]
+
+
+async def load_user_assignment_submission_rows(
+    request: Request,
+    assignment_uuid: str,
+    user_id: int,
+    current_user: PublicUser | AnonymousUser | APITokenUser,
+    db_session: AsyncSession,
+):
+    """Authorize the read before projecting internal grades into a public response."""
     # Find assignment
     statement = select(Assignment).where(Assignment.assignment_uuid == assignment_uuid)
     assignment = (await db_session.execute(statement)).scalars().first()
@@ -3781,17 +3792,11 @@ async def read_user_assignment_submissions(
             detail="You can only view your own submissions",
         )
 
-    # Find assignments tasks for an assignment
     statement = select(AssignmentUserSubmission).where(
         AssignmentUserSubmission.assignment_id == assignment.id,
         AssignmentUserSubmission.user_id == user_id,
     )
-
-    # return assignment tasks read
-    return [
-        AssignmentUserSubmissionRead.model_validate(assignment_user_submission)
-        for assignment_user_submission in (await db_session.execute(statement)).scalars().all()
-    ]
+    return (await db_session.execute(statement)).scalars().all()
 
 
 async def read_user_assignment_submissions_me(
@@ -3855,8 +3860,12 @@ async def update_assignment_submission(
     is_instructor = await _is_assignment_instructor(request, current_user, course.course_uuid, db_session)
 
     if is_instructor:
-        # Instructors/admins can update any submission (e.g., for grading)
         await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.UPDATE)
+        if (assignment_user_submission_object.grade is not None
+                or assignment_user_submission_object.submission_status is not None):
+            await db_session.refresh(assignment_user_submission, with_for_update=True)
+            if assignment_user_submission.grade_snapshot:
+                raise HTTPException(409, "Use grading or retry to change a finalized code blank submission.")
     else:
         # Regular users need READ access and can only update their own submissions
         await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.READ)
@@ -4248,8 +4257,10 @@ async def _apply_grade_and_finalize(
     if assignment_user_submission.grade_snapshot or any(
         code_blanks.is_code_blanks(task.contents) for task in assignment_tasks
     ):
+        attempt_number = assignment_user_submission.attempt_number
         await db_session.refresh(assignment_user_submission, with_for_update=True)
-        if assignment_user_submission.submission_status not in _HANDED_IN_STATUSES:
+        if (assignment_user_submission.submission_status not in _HANDED_IN_STATUSES
+                or assignment_user_submission.attempt_number != attempt_number):
             return {"finalized": False, "reason": "attempt_not_handed_in"}
     # Load this user's per-task submissions (keyed by task_id so we can build
     # both the sum and the per-task breakdown).
@@ -4279,6 +4290,13 @@ async def _apply_grade_and_finalize(
         if current_versions != (saved["versions"] if saved else {}):
             return {"finalized": False, "reason": "code_blanks_version_changed"}
 
+    # Every blank task requires a saved answer at hand-in, even for empty
+    # blanks. A missing row means it was added later. Ordinary tasks may be
+    # unanswered and still count towards the maximum.
+    assignment_tasks = [
+        task for task in assignment_tasks
+        if task.assignment_task_uuid not in current_versions or task.id in task_submissions_by_task_id
+    ]
     max_grade = sum(
         _submitted_task_max(task, task_submissions_by_task_id.get(task.id))
         for task in assignment_tasks
@@ -4388,7 +4406,7 @@ async def _apply_grade_and_finalize(
     previous_grade = assignment_user_submission.grade
     previous_status = getattr(assignment_user_submission.submission_status, "value", assignment_user_submission.submission_status)
     assignment_user_submission.grade = computed["grade"]
-    if snapshots:
+    if snapshots or current_versions or assignment_user_submission.grade_snapshot:
         assignment_user_submission.grade_snapshot = {"grade": computed, "versions": snapshots}
     assignment_user_submission.submission_status = AssignmentUserSubmissionStatus.GRADED
     db_session.add(assignment_user_submission)
@@ -4565,6 +4583,8 @@ async def grade_assignment_submission(
         auto_graded=False,
         grader_id=current_user.id if isinstance(current_user, PublicUser) else None,
     )
+    if computed.get("finalized") is False:
+        raise HTTPException(409, "The submission changed. Reload before grading.")
 
     # Grading this submission may have made the course fully passed (e.g. the
     # teacher just graded the last outstanding assignment). The activities are
@@ -4653,7 +4673,8 @@ async def get_grade_assignment_submission(
             detail="Assignment User Submission not found",
         )
 
-    if assignment_user_submission.grade_snapshot:
+    if (assignment_user_submission.submission_status == AssignmentUserSubmissionStatus.GRADED
+            and assignment_user_submission.grade_snapshot):
         return saved_assignment_grade(assignment_user_submission, assignment, 0)
 
     # Recompute max_grade from current task configuration. Doing this on read
