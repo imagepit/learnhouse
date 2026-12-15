@@ -1,4 +1,8 @@
 {
+  "imagepit_multiline": {
+    "label": "複数行で回答",
+    "description": "受講者は回答欄でEnterキーを押して改行できます。"
+  },
   "course_grading": {
     "title": "課題の採点状況",
     "pending_other": "採点待ち {{count}}件",

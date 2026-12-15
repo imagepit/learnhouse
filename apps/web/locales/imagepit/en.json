@@ -1,4 +1,8 @@
 {
+  "imagepit_multiline": {
+    "label": "Allow multiple lines",
+    "description": "Learners can press Enter to start a new line in their answer."
+  },
   "course_grading": {
     "title": "Assignment grading",
     "pending_one": "{{count}} assignment awaiting grading",
