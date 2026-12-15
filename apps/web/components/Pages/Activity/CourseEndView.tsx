@@ -15,6 +15,8 @@ import {
   ShieldCheck,
 } from '@phosphor-icons/react';
 import Link from 'next/link';
+// IMAGEPIT: Show learner grading independently of course progress.
+import ImagepitCourseGrading from '@components/Pages/Courses/ImagepitCourseGrading';
 import { getUriWithOrg, getAbsoluteUriWithOrg } from '@services/config/config';
 import { getCourseThumbnailMediaDirectory } from '@services/media/media';
 import { useWindowSize } from 'usehooks-ts';
@@ -372,6 +374,8 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
             completedOn ? t('courses.end.completed_on', { defaultValue: 'Completed on {{date}}', date: completedOn }) : null,
           )}
 
+          <ImagepitCourseGrading course={course} orgslug={orgslug} />
+
           {courseEndMessage && (
             <blockquote className="border-s-2 border-neutral-200 ps-4 text-sm leading-relaxed text-neutral-600 whitespace-pre-line break-words">
               <bdi>{courseEndMessage}</bdi>
@@ -523,6 +527,8 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
             )}
           </div>
         </Panel>
+
+        {progress.done > 0 && <ImagepitCourseGrading course={course} orgslug={orgslug} />}
 
         {progress.chapters.length > 0 && (
           <Panel as="ol" divided className="lh-t-card" aria-label={t('courses.chapters')}>
