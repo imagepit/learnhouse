@@ -24,7 +24,8 @@ import {
 } from "@components/ui/dropdown-menu"
 import { signOut } from '@components/Contexts/AuthContext'
 import { useTranslation } from 'react-i18next'
-import { changeLanguage } from '@/lib/i18n'
+// IMAGEPIT: ログイン画面と同様に、利用者が選んだ言語を再読み込み後も保つ。
+import { chooseInterfaceLanguage } from '@/lib/imagepitLanguageChoice'
 import { AVAILABLE_LANGUAGES } from '@/lib/languages'
 import { ThemeIconButton, ThemeMenuSub } from '@components/Objects/Theme/ThemeSwitch'
 import LanguageSwitcher from '@components/Utils/LanguageSwitcher'
@@ -343,7 +344,7 @@ export const HeaderProfileBox = ({ primaryColor = '' }: { primaryColor?: string 
                       {AVAILABLE_LANGUAGES.map((language) => (
                         <DropdownMenuItem 
                           key={language.code}
-                          onClick={() => changeLanguage(language.code)}
+                          onClick={() => chooseInterfaceLanguage(language.code)}
                           className="flex items-center justify-between"
                         >
                           <span>{t(language.translationKey)} ({language.nativeName})</span>

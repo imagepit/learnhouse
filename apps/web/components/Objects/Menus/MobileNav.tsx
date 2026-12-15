@@ -36,7 +36,8 @@ import { useMessaging, useMessagingEnabled } from '@components/Messaging/Messagi
 import { useSiteCommandPalette } from '@components/Objects/Search/SiteCommandPaletteContext'
 import { getUriWithOrg } from '@services/config/config'
 import { isFeatureAvailable } from '@services/plans/plans'
-import { changeLanguage } from '@/lib/i18n'
+// IMAGEPIT: ログイン画面と同様に、利用者が選んだ言語を再読み込み後も保つ。
+import { chooseInterfaceLanguage } from '@/lib/imagepitLanguageChoice'
 import { useColorScheme } from '@components/Contexts/ColorSchemeContext'
 import { AVAILABLE_LANGUAGES } from '@/lib/languages'
 import { DASHBOARD_MENU_ITEMS, DashboardMenuItem } from '@/lib/dashboard-menu-items'
@@ -383,7 +384,7 @@ function MobileMoreSheet({
                 <button
                   key={language.code}
                   type="button"
-                  onClick={() => changeLanguage(language.code)}
+                  onClick={() => chooseInterfaceLanguage(language.code)}
                   className="flex w-full items-center justify-between ps-14 pe-4 min-h-[44px] text-start text-[15px] text-neutral-700 active:bg-black/[0.03]"
                 >
                   <span>{language.nativeName}</span>
