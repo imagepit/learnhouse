@@ -67,7 +67,7 @@ from src.services.ai.tools.base import ActionTier, ToolContext, ToolSpec
 from src.services.audit.answers import humanize_task_answer, judge0_language_name
 from src.services.courses.activities.assignments import (
     _is_assignment_past_due,
-    compute_assignment_grade,
+    saved_assignment_grade,
 )
 from src.services.demo.guards import hide_other_visitors, is_demo_org
 
@@ -367,12 +367,7 @@ def grade_of(assignment: Assignment, max_points: int, sub: AssignmentUserSubmiss
     """The final grade as the learner sees it, or None when there is none."""
     if sub is None or sub.submission_status != AssignmentUserSubmissionStatus.GRADED or assignment.ungraded:
         return None
-    computed = compute_assignment_grade(
-        int(sub.grade or 0),
-        max_points,
-        assignment.grading_type,
-        pass_threshold_percentage=assignment.pass_threshold_percentage,
-    )
+    computed = saved_assignment_grade(sub, assignment, max_points)
     return {
         "display": computed["display_grade"],
         "points": computed["points_summary"],

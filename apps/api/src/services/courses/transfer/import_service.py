@@ -52,6 +52,7 @@ from src.security.features_utils.plan_check import get_org_plan
 from src.security.features_utils.plans import is_feature_enabled_for_plan
 from src.security.features_utils.usage import check_limits_with_usage, increase_feature_usage
 from src.services.ai.rag.queue import enqueue_course
+from src.services.courses.activities import code_blanks
 from src.security.auth import resolve_acting_user_id
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
@@ -536,6 +537,10 @@ async def analyze_import_package(
         )
 
 
+class _InvalidCodeBlanks(HTTPException):
+    """Reject a malformed task without changing other import error responses."""
+
+
 async def import_courses(
     request: Request,
     temp_id: str,
@@ -620,7 +625,7 @@ async def import_courses(
     successful = 0
     failed = 0
 
-    for course_uuid in options.course_uuids:
+    for index, course_uuid in enumerate(options.course_uuids):
         if course_uuid not in course_paths:
             results.append(ImportCourseResult(
                 original_uuid=course_uuid,
@@ -698,6 +703,12 @@ async def import_courses(
         except Exception as e:
             # Reset session to a clean state so the next iteration can work
             await db_session.rollback()
+            if len(options.course_uuids) == 1 and isinstance(e, _InvalidCodeBlanks):
+                shutil.rmtree(work_dir, ignore_errors=True)
+                raise
+            if index + 1 < len(options.course_uuids):
+                # Rollback expires ORM attributes needed by the next course.
+                await db_session.refresh(organization)
             results.append(ImportCourseResult(
                 original_uuid=course_uuid,
                 new_uuid="",
@@ -1512,11 +1523,13 @@ async def _import_assignment(
     )
     order = 0
     for _old_key, new_key, task in plan.tasks:
+        contents = task.get("contents") if isinstance(task.get("contents"), dict) else {}
+        if code_blanks.is_code_blanks(contents) and task.get("assignment_type") != AssignmentTaskTypeEnum.CODE:
+            raise _InvalidCodeBlanks(422, "Code blanks require a CODE task.")
         try:
             task_type = AssignmentTaskTypeEnum(task.get("assignment_type"))
         except ValueError:
             continue
-        contents = task.get("contents") if isinstance(task.get("contents"), dict) else {}
         questions = contents.get("questions")
         if isinstance(questions, list):
             for question in questions:
@@ -1527,6 +1540,12 @@ async def _import_assignment(
         max_grade = task.get("max_grade_value", 100)
         if not isinstance(max_grade, int) or max_grade < 0:
             max_grade = 100
+        if code_blanks.is_code_blanks(contents):
+            # Imported tasks start a new version history, even for identical courses.
+            try:
+                contents = code_blanks.validate_definition(contents, max_grade)
+            except HTTPException as exc:
+                raise _InvalidCodeBlanks(422, exc.detail) from exc
         reference_file = task.get("reference_file")
         if not (
             isinstance(reference_file, str)

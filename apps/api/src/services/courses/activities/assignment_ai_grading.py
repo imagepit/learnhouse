@@ -56,6 +56,7 @@ from src.security.rbac import AccessAction
 from src.services.ai.grading import material as mat
 from src.services.ai.grading.grader import grade_with_model, normalize
 from src.services.ai.llm import AINotConfiguredError, resolve_model_for_org
+from src.services.courses.activities.code_blanks import is_code_blanks
 from src.services.security.rate_limiting import enforce_ai_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -170,6 +171,10 @@ async def _task_submissions(db: AsyncSession, tasks: list, user_id: int) -> dict
             )
         )
     ).scalars().all()
+    # Both preparing an AI run and accepting a saved draft come through here.
+    # A changed task must not make a pending Judge0 submission AI-gradable.
+    if any(is_code_blanks(t.contents) for t in tasks) or any(is_code_blanks(r.task_submission) for r in rows):
+        raise HTTPException(status_code=400, detail="Assignments with code blanks require Judge0 or manual grading.")
     return {r.assignment_task_id: r for r in rows}
 
 

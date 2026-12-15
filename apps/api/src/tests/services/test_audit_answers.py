@@ -19,6 +19,53 @@ from src.services.courses.activities.assignments import (
 )
 
 
+def test_code_blanks_audit_uses_submitted_template_and_withholds_grading_data():
+    contents = {
+        "format": "code_blanks",
+        "template": "new template {{value}}",
+        "blanks": [{"id": "value", "answer": "PRIVATE_ANSWER"}],
+        "test_cases": [{"hidden": True, "stdin": "PRIVATE_INPUT", "expectedStdout": "PRIVATE_OUTPUT"}],
+    }
+    submission = {
+        "format": "code_blanks",
+        "version": "original-version",
+        "snapshot": {"template": "const value = {{value}}", "language_id": 74},
+        "answers": [{"id": "value", "value": "student_answer"}],
+        "results": [{"stdout": "PRIVATE_OUTPUT"}],
+    }
+    result = humanize_task_answer("CODE", contents, submission)
+    assert result["items"][0]["prompt"] == "value"
+    assert result["items"][0]["answer_text"] == "student_answer"
+    assert result["items"][0]["expected_text"] is None
+    assert result["code"]["source_code"] == "const value = student_answer"
+    assert result["code"]["version"] == "original-version"
+    assert "PRIVATE_" not in str(result)
+
+
+def test_code_blanks_audit_with_legacy_submission_withholds_current_definition():
+    contents = {
+        "format": "code_blanks",
+        "template": "const value = {{value}}; // PRIVATE_CURRENT_TEMPLATE",
+        "blanks": [{"id": "value", "answer": "PRIVATE_ANSWER"}],
+        "test_cases": [{"hidden": True, "stdin": "PRIVATE_INPUT", "expectedStdout": "PRIVATE_OUTPUT"}],
+    }
+    submission = {
+        "source_code": "console.log('legacy code')",
+        "language_id": 74,
+        "results": [{"stdout": "PRIVATE_OUTPUT"}],
+    }
+
+    result = humanize_task_answer("CODE", contents, submission)
+
+    assert result["kind"] == "code"
+    assert result["items"] == []
+    assert result["correct_count"] is None
+    assert result["code"] == {
+        "version": "", "language": "TypeScript", "language_id": None, "source_code": "",
+    }
+    assert "PRIVATE_" not in str(result)
+
+
 def _quiz_contents(right="option_b", key=True):
     option_a = {"optionUUID": "option_a", "text": "Three"}
     option_b = {"optionUUID": "option_b", "text": "Four"}

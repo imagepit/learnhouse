@@ -844,6 +844,22 @@ async def test_learner_reads_own_graded_submission(registry, db, org, regular_us
     assert page["items"][0]["feedback"] == "Good work" and page["items"][0]["grade"]["passed"] is True
 
 
+async def test_submission_tools_keep_awarded_points_after_task_edit(
+    registry, db, org, regular_user, assignment, assignment_task, graded_submission,
+):
+    grade = {"display_grade": "85/100", "points_summary": "85/100 pts", "percentage": 85.0,
+             "grade": 85, "max_grade": 100, "passed": True, "passing_threshold": 50}
+    graded_submission.grade_snapshot = {"grade": grade, "versions": {assignment_task.assignment_task_uuid: "v1"}}
+    assignment_task.max_grade_value = 250
+    await db.commit()
+    ctx = ctx_for(db, org, regular_user)
+    params = {"assignment_uuid": assignment.assignment_uuid}
+    detail = ok(await call(registry, ctx, "get_submission", {**params, "user_uuid": regular_user.user_uuid}))
+    page = ok(await call(registry, ctx, "list_submissions", params))
+    assert detail["grade"] == page["items"][0]["grade"] == learners.grade_of(assignment, 250, graded_submission)
+    assert detail["grade"] == {"display": "85/100", "points": "85/100 pts", "percentage": 85.0, "passed": True}
+
+
 async def test_token_submission_views(registry, db, org, assignment_task, user_submission, task_submission):
     tok = token(org, assignments=ALL)
     page = ok(await call(registry, ctx_for(db, org, tok), "list_submissions", {"assignment_uuid": "assignment_test"}))

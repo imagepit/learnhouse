@@ -23,6 +23,7 @@ import { BTN_PRIMARY, BTN_SECONDARY, Chip } from '../../../_components/assignmen
 import { TEXTAREA, buttonClass } from '@components/Dashboard/Shared/DashKit/DashKit'
 import { TASK_TYPE_META } from '../../_components/Tasks'
 import { AIGradePanel, aiGradingEnabled } from '../../_components/AIGrading'
+import { hasCodeBlankTasks } from '@components/Objects/Activities/Assignment/assignmentUI'
 import { AIChip } from '@components/Objects/AI/AIBrand'
 
 function pctToLetterGrade(pct: number): string {
@@ -234,7 +235,8 @@ function EvaluateAssignment({
 
     // Banner numbers derived from the live per-task rows in the same response
     // (see buildLiveGrade) so the header can't contradict the chips below it.
-    const liveGrade = gradePreview ? buildLiveGrade(gradePreview) : null;
+    const gradePending = gradePreview?.finalized === false;
+    const liveGrade = gradePreview && !gradePending ? buildLiveGrade(gradePreview) : null;
 
     // Build a uuid → per-task breakdown map from the backend's `tasks` array
     // so we can render "85%" badges next to each task header. Memoizing with
@@ -448,6 +450,8 @@ function EvaluateAssignment({
                                         <span>{liveGrade.percentage_display}</span>
                                     </div>
                                 </>
+                            ) : gradePending ? (
+                                <p role='status' className='mt-1.5 text-sm text-amber-800'>{t('code_blanks.waiting_for_grade')}</p>
                             ) : (
                                 <div className='mt-2 space-y-2'>
                                     <div className='h-9 w-24 rounded-lg bg-neutral-200/60 animate-pulse' />
@@ -457,7 +461,7 @@ function EvaluateAssignment({
                         </div>
                     )}
 
-                    {!isUngraded && aiGradingEnabled(assignments?.assignment_object) && access_token && (
+                    {!isUngraded && !hasCodeBlankTasks(assignments?.assignment_tasks) && aiGradingEnabled(assignments?.assignment_object) && access_token && (
                         <AIGradePanel
                             key={`ai-${user_id}`}
                             userId={user_id}

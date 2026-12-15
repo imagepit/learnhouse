@@ -426,6 +426,46 @@ async def _submit_single(
     return result
 
 
+async def _verify_typescript_language(judge0_cfg, language_id: int) -> None:
+    async with httpx.AsyncClient(timeout=5, headers=_judge0_headers(judge0_cfg)) as client:
+        response = await client.get(f"{judge0_cfg.api_url.rstrip('/')}/languages/{language_id}")
+        response.raise_for_status()
+        language = response.json()
+        if (language.get("id") != language_id or language.get("is_archived")
+                or not re.match(r"^TypeScript\b", language.get("name", ""), re.IGNORECASE)):
+            raise ValueError("Judge0 language does not support TypeScript")
+
+
+async def _submit_queued(judge0_cfg, language_id: int, source_code: str, stdin: str) -> dict:
+    """Run through the Judge0 worker pool and return only the grading verdict and stdout."""
+    url = f"{judge0_cfg.api_url.rstrip('/')}/submissions"
+    payload = {
+        "language_id": language_id,
+        "source_code": _b64encode(source_code),
+        "stdin": _b64encode(stdin),
+    }
+    async with asyncio.timeout(JUDGE0_TIMEOUT), httpx.AsyncClient(
+        headers=_judge0_headers(judge0_cfg)
+    ) as client:
+        response = await client.post(url, params={"base64_encoded": "true", "wait": "false"}, json=payload)
+        response.raise_for_status()
+        token = response.json().get("token")
+        if not isinstance(token, str) or not re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", token, re.IGNORECASE
+        ):
+            raise ValueError("Judge0 returned an invalid submission token")
+        while True:
+            response = await client.get(
+                f"{url}/{token}", params={"base64_encoded": "true", "fields": "status,stdout"}
+            )
+            response.raise_for_status()
+            result = response.json()
+            if (result.get("status") or {}).get("id") not in (1, 2):
+                result["stdout"] = _b64decode(result.get("stdout"))
+                return result
+            await asyncio.sleep(0.4)
+
+
 @router.post(
     "/execute",
     summary="Execute a code snippet",

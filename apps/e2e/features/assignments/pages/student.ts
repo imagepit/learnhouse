@@ -126,14 +126,16 @@ export class AssignmentPage {
   }
 
   /** Submit the whole assignment and confirm the dialog. */
-  async submitForGrading(): Promise<void> {
+  async submitForGrading(submitTimeout?: number): Promise<void> {
     await this.body().getByRole('button', { name: /^Submit for grading\b/ }).first().click()
     const confirm = this.page.getByRole('button', { name: 'Submit Assignment', exact: true })
     await expect(confirm).toBeVisible({ timeout: 10_000 })
     await confirm.click()
     // The confirmation can disappear while the assignment bar is still saving or grading.
     await expect(confirm).toBeHidden({ timeout: 15_000 })
-    await expect(this.page.getByRole('status').filter({ hasText: /^Submitting…$/ })).toHaveCount(0)
+    await expect(this.page.getByRole('status').filter({ hasText: /^Submitting…$/ })).toHaveCount(0, {
+      timeout: submitTimeout,
+    })
   }
 
   /**

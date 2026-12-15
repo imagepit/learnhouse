@@ -2,8 +2,8 @@
  * Page object for the teacher's assignment dashboard: the submissions subpage
  * and the "Evaluate" grading modal. Selectors verified live against the UI:
  *   - Submissions subpage: /dash/assignments/{bareUuid}?subpage=submissions
- *   - Stats: "Total/Late/Submitted/Graded" with counts.
- *   - Status filter buttons: "All N", "Late N", "Submitted N", "Graded N".
+ *   - Stats cards: "Total/To grade/Late/Graded".
+ *   - Status tabs: "All N", "Late N", "Submitted N", "Graded N".
  *   - Search: placeholder "Search by name or email...".
  *   - Each row has an "Evaluate" control opening the grading modal.
  *   - Modal: per-task "Full"/"Half"/"Zero" + a "Grade" apply control, a
@@ -28,7 +28,11 @@ export class TeacherSubmissionsPage {
 
   /** Read a stat count by its label (Total/Late/Submitted/Graded). */
   async statCount(label: 'Total' | 'Late' | 'Submitted' | 'Graded'): Promise<number> {
-    // Each stat is a label paragraph followed by a count paragraph.
+    if (label === 'Submitted') {
+      const tab = this.page.getByRole('tab', { name: /^Submitted\s+\d+$/ })
+      const text = await tab.textContent()
+      return Number(text?.match(/\d+\s*$/)?.[0] ?? 0)
+    }
     const value = this.page
       .locator('p', { hasText: new RegExp(`^${label}$`) })
       .first()
@@ -39,7 +43,7 @@ export class TeacherSubmissionsPage {
 
   /** Click a status filter button (e.g. "Submitted"). */
   async filter(status: 'All' | 'Late' | 'Submitted' | 'Graded'): Promise<void> {
-    await this.page.getByRole('button', { name: new RegExp(`^${status}\\s*\\d*$`) }).first().click()
+    await this.page.getByRole('tab', { name: new RegExp(`^${status}\\s*\\d*$`) }).click()
     await this.page.waitForTimeout(600)
   }
 
@@ -68,7 +72,7 @@ export class TeacherSubmissionsPage {
 
   /** Open the grading modal for the first (or only) submission row. */
   async evaluateFirst(): Promise<GradingModal> {
-    await this.page.getByText('Evaluate', { exact: true }).first().click()
+    await this.page.getByRole('button', { name: 'Evaluate', exact: true }).first().click()
     const dialog = this.page.getByRole('dialog', { name: /Evaluate @/ })
     await expect(dialog).toBeVisible({ timeout: 15_000 })
     return new GradingModal(this.page, dialog)
@@ -83,7 +87,7 @@ export class AssignmentEditorPage {
     await this.page.goto(
       `${BASE_URL}/dash/assignments/${bareAssignmentUuid}?subpage=editor`,
     )
-    await expect(this.page.getByRole('button', { name: 'Add Task' })).toBeVisible({
+    await expect(this.page.getByRole('button', { name: 'Add Task', exact: true }).first()).toBeVisible({
       timeout: 20_000,
     })
   }
@@ -147,7 +151,7 @@ export class AssignmentEditorPage {
   async addTask(
     type: 'Quiz' | 'File submission' | 'Form' | 'Code' | 'Short answer' | 'Number answer',
   ): Promise<void> {
-    await this.page.getByRole('button', { name: 'Add Task' }).click()
+    await this.page.getByRole('button', { name: 'Add Task', exact: true }).first().click()
     const dialog = this.page.getByRole('dialog', { name: 'Add an Assignment Task' })
     await expect(dialog).toBeVisible({ timeout: 15_000 })
     await dialog.getByRole('button', { name: new RegExp(`^${type}`) }).click()
@@ -162,17 +166,13 @@ export class GradingModal {
   private async applyTaskGrade(): Promise<void> {
     // The per-task grade is PUT when "Grade" is clicked; wait for that request
     // so it persists BEFORE we finalize (otherwise finalize sums a stale grade).
-    await Promise.all([
-      this.page
-        .waitForResponse(
-          (r) => r.url().includes('/submissions') && ['PUT', 'POST'].includes(r.request().method()),
-          { timeout: 10_000 },
-        )
-        .catch(() => null),
+    const [saved] = await Promise.all([
+      this.page.waitForResponse(
+        (r) => r.request().method() === 'PUT' && /\/tasks\/[^/]+\/submissions$/.test(new URL(r.url()).pathname),
+      ),
       this.dialog.getByText('Grade', { exact: true }).first().click(),
     ])
-    await this.page.waitForLoadState('networkidle').catch(() => {})
-    await this.page.waitForTimeout(400)
+    expect(saved.ok()).toBe(true)
   }
 
   /** Set the first task's grade using the Full / Half / Zero shortcut, then apply. */
@@ -188,7 +188,7 @@ export class GradingModal {
   }
 
   async setOverallFeedback(text: string): Promise<void> {
-    await this.dialog.getByRole('textbox', { name: /Write a comment/ }).fill(text)
+    await this.dialog.getByRole('textbox', { name: /Overall feedback/ }).fill(text)
   }
 
   async setFinalGrade(): Promise<void> {
@@ -198,9 +198,17 @@ export class GradingModal {
   }
 
   async finalizeAndComplete(): Promise<void> {
-    await this.dialog.getByRole('button', { name: 'Finalize & Complete' }).click()
-    await this.page.waitForLoadState('networkidle').catch(() => {})
-    await this.page.waitForTimeout(800)
+    const [grade, done] = await Promise.all([
+      this.page.waitForResponse(
+        (r) => r.request().method() === 'POST' && /\/submissions\/\d+\/grade$/.test(new URL(r.url()).pathname),
+      ),
+      this.page.waitForResponse(
+        (r) => r.request().method() === 'POST' && /\/submissions\/\d+\/done$/.test(new URL(r.url()).pathname),
+      ),
+      this.dialog.getByRole('button', { name: 'Finalize & Complete' }).click(),
+    ])
+    expect(grade.ok()).toBe(true)
+    expect(done.ok()).toBe(true)
   }
 
   async reject(): Promise<void> {

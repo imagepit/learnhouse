@@ -27,7 +27,7 @@ import { AIChip } from '@components/Objects/AI/AIBrand'
 import { navControlClass } from '@components/Pages/Activity/ActivityNavBar'
 import ConfirmationModal from '@components/Objects/StyledElements/ConfirmationModal/ConfirmationModal'
 import Modal from '@components/Objects/StyledElements/Modal/Modal'
-import { ASSIGNMENT_SUBMIT_EVENT, getSequentialQuizQuestions } from '@components/Objects/Activities/Assignment/assignmentUI'
+import { ASSIGNMENT_SUBMIT_EVENT, getSequentialQuizQuestions, hasCodeBlankTasks } from '@components/Objects/Activities/Assignment/assignmentUI'
 import { isAssignmentPastDue } from '@components/Objects/Activities/Assignment/AssignmentStudentActivity'
 import { queryKeys } from '@/lib/query/keys'
 import { useContentLanguage } from '@/hooks/useContentLanguage'
@@ -59,9 +59,10 @@ export default function AssignmentTools(props: {
   const queryClient = useQueryClient();
   const dirtyTasks = useAssignmentDirtyTasks();
   const contentLang = useContentLanguage()
-  const taskQueryUuid = contentLang.ready && !props.submitFromEventOnly ? props.assignment?.assignment_uuid : undefined
+  const taskQueryUuid = contentLang.ready ? props.assignment?.assignment_uuid : undefined
   const { data: tasks, isPending: assignmentTasksPending } = useAssignmentTasksQuery(taskQueryUuid, contentLang.lang)
   const usesSequentialSubmit = getSequentialQuizQuestions(tasks).length > 1
+  const hasCodeBlanks = hasCodeBlankTasks(tasks)
   const [gradeData, setGradeData] = React.useState<any>(null);
   const [isGradeModalOpen, setIsGradeModalOpen] = React.useState(false);
   const { width: windowWidth, height: windowHeight } = useWindowSize();
@@ -75,7 +76,7 @@ export default function AssignmentTools(props: {
     if (props.assignment) {
       if (isSubmitting) return
       if (!dirtyTasks.canSubmit()) {
-        toast.error(t('assignments.quiz.complete_before_submit'))
+        toast.error(t(hasCodeBlanks ? 'code_blanks.complete_before_submit' : 'assignments.quiz.complete_before_submit'))
         return
       }
       setIsSubmitting(true)
@@ -112,7 +113,12 @@ export default function AssignmentTools(props: {
           queryClient.invalidateQueries({ queryKey: queryKeys.assignments.mine(org?.id) })
         }
         else {
-          toast.error(t('assignments.failed_submit_assignment'))
+          if (hasCodeBlanks && (res.status === 409 || res.status === 422)) {
+            queryClient.invalidateQueries({ queryKey: queryKeys.assignments.tasks(props.assignment?.assignment_uuid) })
+            toast.error(t('code_blanks.complete_before_submit'))
+          } else {
+            toast.error(t('assignments.failed_submit_assignment'))
+          }
         }
       } catch {
         toast.error(t('assignments.failed_submit_assignment'))

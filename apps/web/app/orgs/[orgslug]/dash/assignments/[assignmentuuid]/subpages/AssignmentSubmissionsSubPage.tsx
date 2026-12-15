@@ -34,6 +34,7 @@ import { Chip, type ChipTone } from '../../_components/assignmentUi';
 import { Button, EmptyState, SearchInput, SegmentedControl, StatCard, buttonClass } from '@components/Dashboard/Shared/DashKit/DashKit';
 import { useLHAnalytics, AnalyticsEvent } from '@services/analytics';
 import { BulkAIGradeButton } from '../_components/AIGrading';
+import { hasCodeBlankTasks } from '@components/Objects/Activities/Assignment/assignmentUI';
 import { AIChip } from '@components/Objects/AI/AIBrand';
 
 type SortField =
@@ -272,7 +273,7 @@ function AssignmentSubmissionsSubPage({ assignment_uuid }: { assignment_uuid: st
                     </div>
                 </div>
 
-                {toGrade > 0 && (
+                {toGrade > 0 && !hasCodeBlankTasks(assignmentCtx?.assignment_tasks) && (
                     <div className="flex flex-wrap items-center justify-end gap-2 -mt-1">
                         <BulkAIGradeButton
                             assignment={assignmentCtx?.assignment_object}
