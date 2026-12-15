@@ -24,6 +24,7 @@ from markdown_it import MarkdownIt
 from markdown_it.rules_inline import image as parse_image
 
 import outline_image_import as images
+import outline_exec_pair
 import outline_quiz_import
 
 
@@ -193,7 +194,7 @@ def inline_positions(token, lines, line_starts, consumed):
     return positions
 
 
-def activity_content(markdown):
+def activity_content(markdown, *, examples=None):
     markdown = markdown.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "\ufffd")
     lines = markdown.split("\n")
     line_starts = [0]
@@ -209,6 +210,7 @@ def activity_content(markdown):
             nodes.append({"type": "blockRichMarkdown", "attrs": {"source": source}})
 
     tokens = MARKDOWN.parse(markdown)
+    original = outline_exec_pair.read_examples(markdown, tokens)
     for index, token in enumerate(tokens):
         if token.type != "inline":
             continue
@@ -231,6 +233,25 @@ def activity_content(markdown):
             nodes.append(image_node(child))
             cursor = positions[end - 1] + 1
     append_source(len(markdown))
+    if "lh-exec" in markdown:
+        after = {}
+        for node in nodes:
+            if node["type"] != "blockRichMarkdown":
+                continue
+            source = node["attrs"]["source"]
+            try:
+                pairs = outline_exec_pair.read_examples(source)
+            except outline_exec_pair.ExecPairError as error:
+                raise outline_exec_pair.ExecPairError(f"example split by H2 or image: {error}") from None
+            if pairs.keys() & after.keys():
+                raise outline_exec_pair.ExecPairError("duplicate example ID after splitting")
+            if pairs and len(source.encode("utf-16-le")) // 2 > 100_000:
+                raise outline_exec_pair.ExecPairError("RichMarkdown block with an example exceeds 100,000 characters")
+            after.update(pairs)
+        if after != original:
+            raise outline_exec_pair.ExecPairError("example split by H2 or image")
+    if examples is not None:
+        examples.update(original)
     return {"type": "doc", "content": nodes or [{"type": "paragraph"}]}
 
 
@@ -345,6 +366,8 @@ def read_course(outline, registry_id):
 
     groups = {}
     document_ids = set()
+    example_documents = {}
+    invalid_examples = []
     for kind in CHAPTER_NAMES:
         registered = {}
         for row in registry["documents"]:
@@ -363,7 +386,22 @@ def read_course(outline, registry_id):
             docs = [outline.document(registered[key]) for key in order]
             if any(doc["collectionId"] != root["collectionId"] for doc in docs):
                 raise CourseImportError("A registered Outline chapter is outside the course collection")
-            groups[kind] = [Lesson(doc, activity_content(doc["text"])) for doc in docs]
+            lessons = []
+            for key, doc in zip(order, docs, strict=True):
+                examples = {}
+                try:
+                    content = activity_content(doc["text"], examples=examples)
+                except outline_exec_pair.ExecPairError as error:
+                    invalid_examples.append(f"{kind}/{key} ({doc['id']}): {error}")
+                    continue
+                for example_id in examples:
+                    previous = example_documents.setdefault(example_id, f"{kind}/{key}")
+                    if previous != f"{kind}/{key}":
+                        invalid_examples.append(f"{kind}/{key} ({doc['id']}): duplicate example ID {example_id} in {previous}")
+                lessons.append(Lesson(doc, content))
+            groups[kind] = lessons
+    if invalid_examples:
+        raise CourseImportError("Invalid lesson examples:\n" + "\n".join(invalid_examples))
     if not groups:
         raise CourseImportError("The Outline course has no registered text or practice chapters")
     return SourceCourse(root["title"], binding, edition["id"], groups)

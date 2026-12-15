@@ -26,7 +26,8 @@ import { useOrg } from '@components/Contexts/OrgContext'
 import { useCourse } from '@components/Contexts/CourseContext'
 import { uploadSqliteDb } from '@services/blocks/CodePlayground/sqlite'
 import { getAPIUrl } from '@services/config/config'
-import { LOCAL_PYTHON_LANGUAGE_ID, localJudge0ErrorKey, requestLocalJudge0Key, runLocalPython } from '@services/code/localJudge0'
+import { isLocalLanguage, localResultStatus } from '@services/code/localJudge0'
+import { useLocalRuntime } from '@services/code/useLocalRuntime'
 import { cn } from '@/lib/utils'
 import EditorBlockFrame from '../../Blocks/ui/EditorBlockFrame'
 import { BlockPopover, Segmented } from '../../Blocks/ui/BlockChrome'
@@ -204,7 +205,6 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
   const [mode, setMode] = useState<'run' | 'tests' | null>(null)
   const [results, setResults] = useState<TestResult[] | null>(null)
   const [runError, setRunError] = useState<RunError | null>(null)
-  const [localRunError, setLocalRunError] = useState<string | null>(null)
   const [isLocalResult, setIsLocalResult] = useState(false)
   const [problem, setProblem] = useState<RunProblem | null>(null)
   const [tab, setTab] = useState<Tab>('instructions')
@@ -220,8 +220,10 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
 
   const hasTests = tests.length > 0 || (!isAuthor && studentTests.length > 0)
   const primaryKind: 'run' | 'tests' = hasTests ? 'tests' : 'run'
-  const canRunLocal = !isAuthor && languageId === LOCAL_PYTHON_LANGUAGE_ID && files.length === 0 &&
+  const canRunLocal = !isAuthor && isLocalLanguage(languageId) && files.length === 0 &&
     (tests.length === 0 || tests.some((test) => !test.hidden))
+
+  const localRuntime = useLocalRuntime(canRunLocal ? languageId : null)
 
   // Timed challenge (learners).
   const [challengeStarted, setChallengeStarted] = useState(false)
@@ -248,7 +250,6 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
       const blocked = checkRun(code, batch, files, kind === 'run' ? stdin : '')
       setTab('output')
       setIsLocalResult(false)
-      setLocalRunError(null)
       if (blocked) {
         setProblem(blocked)
         setRunError(null)
@@ -299,31 +300,27 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
   )
 
   async function runLocalCode() {
-    if (!canRunLocal || !token || running || (timedMode && (!challengeStarted || challengeExpired))) return
+    if (!canRunLocal || localRuntime.status !== 'ready' || !token || running || (timedMode && (!challengeStarted || challengeExpired))) return
 
     const batch = [...tests.filter((test) => !test.hidden), ...studentTests]
-    const blocked = checkRun(code, batch, files)
+    const input = batch.length === 0 ? stdin : ''
+    const blocked = checkRun(code, batch, files, input)
     setTab('output')
     setIsLocalResult(true)
-    setLocalRunError(null)
     setRunError(null)
     setResults(null)
     setProblem(blocked)
     if (blocked) return
 
     try {
-      const key = requestLocalJudge0Key(t('local_judge0.key_prompt'))
-      if (!key) return
       setMode(batch.length > 0 ? 'tests' : 'run')
       setElapsedMs(0)
       setRunning(true)
-      const output = await runLocalPython({ code, tests: batch, outputLabel: t('editor.blocks.code_playground.tab_output'), key })
-      if (!mounted.current) return
+      const output = await localRuntime.run({ code, stdin: input, tests: batch, outputLabel: t('editor.blocks.code_playground.tab_output') })
+      if (!output || !mounted.current) return
       setResults(output)
       parsedErrorsRef.current = parseErrors(output[0]?.stderr ?? null, output[0]?.compile_output ?? null)
       cmViewRef.current?.dispatch({})
-    } catch (error) {
-      if (mounted.current) setLocalRunError(t(localJudge0ErrorKey(error)))
     } finally {
       if (mounted.current) setRunning(false)
     }
@@ -335,7 +332,6 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
     setRunError(null)
     setProblem(null)
     setIsLocalResult(false)
-    setLocalRunError(null)
   }, [starterCode])
 
   useEffect(() => {
@@ -568,7 +564,7 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
           {(running || results) && (
             <div
               className={cn('h-full transition-all', running ? 'bg-sky-400 duration-100' : results?.some((r) => r.status?.id === 5) ? 'bg-rose-500 duration-300' : allPassed ? 'bg-emerald-400 duration-300' : 'bg-neutral-500 duration-300')}
-              style={{ width: running ? `${Math.min(100, (elapsedMs / timeLimitMs) * 100)}%` : '100%' }}
+              style={{ width: running && !isLocalResult ? `${Math.min(100, (elapsedMs / timeLimitMs) * 100)}%` : '100%' }}
             />
           )}
         </div>
@@ -594,19 +590,27 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
               <Play size={13} /> {t('editor.blocks_v2.code.run', 'Run')}
             </button>
           )}
-          {canRunLocal && (
+          {canRunLocal && localRuntime.status !== 'checking' && (
             <button
               type="button"
-              onClick={runLocalCode}
+              onClick={localRuntime.status === 'ready' ? runLocalCode : () => localRuntime.connect(t('local_judge0.key_prompt'))}
               disabled={running || !token || challengeExpired}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-neutral-300 transition-colors hover:bg-white/10 disabled:opacity-50"
             >
-              <Play size={13} /> {t('local_judge0.run')}
+              <Play size={13} /> {t(localRuntime.status === 'ready' ? 'local_judge0.run' : 'local_judge0.connect')}
             </button>
+          )}
+          {canRunLocal && (localRuntime.status === 'checking' || localRuntime.status === 'ready') && (
+            <button type="button" onClick={localRuntime.disconnect} className="text-xs text-neutral-300 hover:text-white">
+              {t('local_judge0.disconnect')}
+            </button>
+          )}
+          {canRunLocal && localRuntime.status !== 'idle' && (
+            <span role="status" className="text-xs text-neutral-300">{t(`local_judge0.${localRuntime.status}`)}</span>
           )}
           <kbd className="hidden font-sans text-[10px] text-neutral-500 sm:inline">{typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl'}+Enter</kbd>
           <div className="ms-auto flex items-center gap-2">
-            {running && <span className="font-mono text-[11px] text-neutral-400">{(elapsedMs / 1000).toFixed(1)}s / {Math.round(timeLimitMs / 1000)}s</span>}
+            {running && <span className="font-mono text-[11px] text-neutral-400">{(elapsedMs / 1000).toFixed(1)}s{!isLocalResult && ` / ${Math.round(timeLimitMs / 1000)}s`}</span>}
             {!running && allPassed && (
               <span className="flex items-center gap-1 text-[12px] font-semibold text-emerald-400"><CheckCircle size={13} weight="fill" />{t('editor.blocks.code_playground.all_passed', 'All passed')}</span>
             )}
@@ -730,7 +734,11 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
         {tab === 'output' && (
           <>
             {isLocalResult && <p className="px-4 pt-3 text-sm text-neutral-600">{t('local_judge0.practice')}</p>}
-            {localRunError && <p role="alert" className="px-4 py-3 text-sm text-rose-700">{localRunError}</p>}
+            {isLocalResult && results?.filter(result => !result.passed).map(result => (
+              <p key={result.id} className="px-4 py-1 text-sm text-rose-700">
+                {result.label} · {t(`local_judge0.${localResultStatus(result)}`)}
+              </p>
+            ))}
             <OutputPanel
               isAuthor={isAuthor}
               mode={mode}
@@ -741,7 +749,7 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
               isSql={isSql}
               stdin={stdin}
               setStdin={setStdin}
-              showStdin={!isLocalResult}
+              showStdin={!isLocalResult || !hasTests}
             />
           </>
         )}

@@ -1,7 +1,8 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
 import { sleep } from 'bun'
 import { Window } from 'happy-dom'
-import { runLocalPython } from '../services/code/localJudge0'
+import { checkLocalRuntime, runLocalCode, runLocalPython } from '../services/code/localJudge0'
+import { LIMITS } from '../components/Objects/Editor/Extensions/CodePlayground/playground/runner'
 
 const key = 'f'.repeat(48)
 const submission = '017f61e8-74aa-4d6f-82de-db1782601241'
@@ -60,6 +61,91 @@ test('rejects a token that could change the destination', async () => {
   expect(request).toHaveBeenCalledTimes(1)
 })
 
+const typeScript = { id: 74, name: 'TypeScript (3.7.4)', is_archived: false }
+
+test('verifies language metadata and runs one typed sample before declaring TypeScript ready', async () => {
+  const request = spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(typeScript))
+    .mockResolvedValueOnce(Response.json({ token: submission }))
+    .mockResolvedValueOnce(Response.json({ status: { id: 3, description: 'Accepted' }, stdout: btoa('42\n') }))
+
+  expect(await checkLocalRuntime(74, key)).toBe('ready')
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    '/languages/74', '/submissions', `/submissions/${submission}`,
+  ])
+  const body = JSON.parse(request.mock.calls[1][1].body)
+  expect(body).toEqual({ language_id: 74, source_code: expect.any(String), stdin: '' })
+  expect(atob(body.source_code)).toContain(': number')
+})
+
+test.each([
+  [new Response(null, { status: 404 }), 'unsupported'],
+  [Response.json({ ...typeScript, id: 71 }), 'unsupported'],
+  [Response.json({ ...typeScript, name: 'JavaScript (Node.js)' }), 'unsupported'],
+  [Response.json({ ...typeScript, is_archived: true }), 'unsupported'],
+  [new Response(null, { status: 401 }), 'auth'],
+  [new Response(null, { status: 403 }), 'auth'],
+  [new Response(null, { status: 503 }), 'disconnected'],
+])('rejects an unavailable or conflicting language before submitting a sample (%#)', async (response, status) => {
+  const request = spyOn(globalThis, 'fetch').mockResolvedValueOnce(response)
+  expect(await checkLocalRuntime(74, key)).toBe(status)
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+test.each([
+  [{ id: 3, description: 'Accepted' }, { stdout: btoa('41') }, 'mismatch'],
+  [{ id: 6, description: 'Compilation Error' }, {}, 'compile_error'],
+  [{ id: 6, description: 'Compilation Error' }, { compile_output: btoa('Compilation time limit exceeded.') }, 'timeout'],
+  [{ id: 5, description: 'Time Limit Exceeded' }, {}, 'timeout'],
+  [{ id: 11, description: 'Runtime Error (NZEC)' }, {}, 'runtime_error'],
+  [{ id: 13, description: 'Internal Error' }, {}, 'disconnected'],
+])('distinguishes a failed sample from a successful API response (%#)', async (status, output, expected) => {
+  spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(typeScript))
+    .mockResolvedValueOnce(Response.json({ token: submission }))
+    .mockResolvedValueOnce(Response.json({ status, ...output }))
+  expect(await checkLocalRuntime(74, key)).toBe(expected)
+})
+
+test('separates a refused connection from a request that times out', async () => {
+  spyOn(globalThis, 'fetch')
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockImplementationOnce((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+  expect(await checkLocalRuntime(74, key)).toBe('disconnected')
+  spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.timeout(10))
+  expect(await checkLocalRuntime(74, key)).toBe('timeout')
+})
+
+test('does not contact the PC for languages outside the allowlist', async () => {
+  const request = spyOn(globalThis, 'fetch')
+  expect(await checkLocalRuntime(63, key)).toBe('unsupported')
+  await expect(runLocalCode(63, { code: '', tests: [], outputLabel: 'Output', key }))
+    .rejects.toMatchObject({ reason: 'unsupported' })
+  expect(request).toHaveBeenCalledTimes(0)
+})
+
+test('sends TypeScript and public stdin as UTF-8 without sending the expected output', async () => {
+  const request = spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(typeScript))
+    .mockResolvedValueOnce(Response.json({ token: submission }))
+    .mockResolvedValueOnce(Response.json({ status: { id: 3, description: 'Accepted' }, stdout: Buffer.from('答え\n').toString('base64') }))
+  const code = 'const answer: string = "答え"; console.log(answer);'
+  const [result] = await runLocalCode(74, {
+    code,
+    tests: [{ id: 'public', label: 'example', stdin: '入力', expectedStdout: '答え' }],
+    outputLabel: 'Output',
+    key,
+  })
+  expect(result).toMatchObject({ passed: true, actual_stdout: '答え\n' })
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    language_id: 74,
+    source_code: Buffer.from(code).toString('base64'),
+    stdin: Buffer.from('入力').toString('base64'),
+  })
+})
+
 const publicTest = { id: 'example', label: 'Example', stdin: '21', expectedStdout: '42' }
 const hiddenTest = { id: 'private', label: 'Private', stdin: 'secret input', expectedStdout: 'secret output', hidden: true }
 const starterCode = 'print(int(input()) * 2)'
@@ -91,7 +177,7 @@ const { default: CodePlaygroundComponent } = await import('@components/Objects/E
 
 const i18n = createInstance()
 await i18n.init({ lng: 'en', resources: { en: { translation: { local_judge0: {
-  run: 'Run on this PC', run_tests: 'Run Tests', practice: 'Local practice',
+  connect: 'Connect', run: 'Run on this PC', run_tests: 'Run Tests', practice: 'Local practice',
 } } } } })
 
 async function mount(component, verify) {
@@ -130,15 +216,28 @@ function assignmentTask(overrides = {}, children = null) {
           el(AssignmentDirtyTasksProvider, null, el(TaskCodeObject, { view: 'student', assignmentTaskUUID: taskUuid }), children))))))
 }
 
+function localResponse(url, init) {
+  if (url.pathname === '/languages/71') return Response.json({ id: 71, name: 'Python (3.8.1)' })
+  if (url.pathname === '/languages/74') return Response.json(typeScript)
+  return init.method === 'POST'
+    ? Response.json({ token: submission })
+    : Response.json({ status: { id: 3, description: 'Accepted' }, stdout: btoa('42') })
+}
+
+async function connectPython(host, request) {
+  await act(async () => findButton(host, 'Connect').click())
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    language_id: 71, source_code: btoa('print(42)'), stdin: '',
+  })
+  request.mockClear()
+}
+
 test('runs only permitted Python assignment tests locally and leaves practice results out of submission', async () => {
   sessionStorage.setItem('learnhouse.localJudge0.key', key)
   const request = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), browser.location.href)
-    if (url.host === '127.0.0.1:2358') {
-      return init.method === 'POST'
-        ? Response.json({ token: submission })
-        : Response.json({ status: { id: 3, description: 'Accepted' }, stdout: btoa('42') })
-    }
+    if (url.host === '127.0.0.1:2358') return localResponse(url, init)
     if (url.pathname.endsWith('/code/execute-batch')) return Response.json({ results: [] })
     if (url.pathname.endsWith(`/tasks/${taskUuid}/submissions`)) return Response.json({ task_submission: {} })
     throw new Error(`Unexpected request to ${url.pathname}`)
@@ -160,15 +259,16 @@ test('runs only permitted Python assignment tests locally and leaves practice re
     expect(editor).toBeTruthy()
     const revisedCode = `${starterCode}\n# revised`
     await act(async () => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: revisedCode } }))
+    await connectPython(host, request)
     await act(async () => findButton(host, 'Run Tests').click())
     expect(host.textContent).toContain('Local practice')
-    expect(request).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
       language_id: 71, source_code: btoa(revisedCode), stdin: btoa(publicTest.stdin),
     })
 
     await act(async () => expect(await dirtyTasks.flushAll()).toBe(true))
-    const writes = request.mock.calls.slice(2)
+    const writes = request.mock.calls.slice(3)
     expect(writes.length).toBeGreaterThan(0)
     for (const [url, init] of writes) {
       expect(String(url)).toEndWith(`/tasks/${taskUuid}/submissions`)
@@ -183,6 +283,7 @@ test('runs only permitted Python assignment tests locally and leaves practice re
   ]) {
     request.mockClear()
     await mount(assignmentTask(overrides), async host => {
+      expect(findButton(host, 'Connect')).toBeUndefined()
       const run = findButton(host, 'Run Tests')
       if (overrides.allow_student_run === false) expect(run).toBeUndefined()
       else await act(async () => run.click())
@@ -194,27 +295,79 @@ test('runs only permitted Python assignment tests locally and leaves practice re
   }
 })
 
-test('keeps playground local practice out of history and excludes hidden tests and multifile code', async () => {
-  sessionStorage.setItem('learnhouse.localJudge0.key', key)
-  const request = spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ token: submission }))
-    .mockResolvedValueOnce(Response.json({ status: { id: 3, description: 'Accepted' }, stdout: btoa('42') }))
-  const playground = attrs => el(CourseContext.Provider, { value: {} },
+function playground(attrs) {
+  return el(CourseContext.Provider, { value: {} },
     el(EditorProviderContext.Provider, { value: { isEditable: false } },
       el(ReactNodeViewContentProvider, { content: null }, el(CodePlaygroundComponent, {
         node: { attrs: { languageId: 71, starterCode, testCases: [publicTest, hiddenTest], ...attrs } },
         extension: { options: { activity: { activity_uuid: 'activity_local' } } },
       }))))
+}
+
+function mockPlaygroundRunner() {
+  sessionStorage.setItem('learnhouse.localJudge0.key', key)
+  return spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+    localResponse(new URL(String(input)), init))
+}
+
+async function enterStdin(host, value) {
+  await act(async () => findButton(host, 'Output').click())
+  const field = host.querySelector('textarea[aria-label="Input for Run (stdin)"]')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(browser.HTMLTextAreaElement.prototype, 'value').set.call(field, value)
+    field.dispatchEvent(new browser.Event('input', { bubbles: true }))
+  })
+}
+
+test('sends typed stdin for standalone Python and TypeScript playground runs', async () => {
+  const request = mockPlaygroundRunner()
+  for (const [languageId, code] of [
+    [71, starterCode],
+    [74, "console.log(require('node:fs').readFileSync(0, 'utf8'))"],
+  ]) {
+    await mount(playground({ languageId, starterCode: code, testCases: [] }), async host => {
+      await enterStdin(host, '21\n')
+      await act(async () => findButton(host, 'Connect').click())
+      request.mockClear()
+      await act(async () => findButton(host, 'Run on this PC').click())
+      const posts = request.mock.calls.filter(([, init]) => init?.method === 'POST')
+      expect(posts).toHaveLength(1)
+      const body = JSON.parse(posts[0][1].body)
+      expect(body.language_id).toBe(languageId)
+      expect(atob(body.stdin)).toBe('21\n')
+      expect(host.querySelector('textarea[aria-label="Input for Run (stdin)"]').value).toBe('21\n')
+    })
+  }
+})
+
+test('rejects oversized playground stdin before contacting the local runner', async () => {
+  const request = mockPlaygroundRunner()
+  await mount(playground({ testCases: [] }), async host => {
+    await connectPython(host, request)
+    await enterStdin(host, 'x'.repeat(LIMITS.stdinChars + 1))
+    await act(async () => findButton(host, 'Run on this PC').click())
+    expect(request).not.toHaveBeenCalled()
+    expect(host.querySelector('[role="alert"]').textContent).toContain('An input is longer')
+  })
+})
+
+test('keeps playground local practice out of history and excludes hidden tests and multifile code', async () => {
+  const request = mockPlaygroundRunner()
 
   await mount(playground({}), async host => {
+    await enterStdin(host, 'ignored for tests')
+    await connectPython(host, request)
     await act(async () => findButton(host, 'Run on this PC').click())
     expect(host.textContent).toContain('Local practice')
-    expect(request).toHaveBeenCalledTimes(2)
+    expect(request).toHaveBeenCalledTimes(3)
     expect(request.mock.calls.every(([url]) => new URL(String(url)).host === '127.0.0.1:2358')).toBe(true)
-    expect(JSON.parse(request.mock.calls[0][1].body).stdin).toBe(btoa(publicTest.stdin))
+    expect(JSON.parse(request.mock.calls[1][1].body).stdin).toBe(btoa(publicTest.stdin))
   })
 
   for (const attrs of [{ languageId: 63 }, { testCases: [hiddenTest] }, { additionalFiles: [{ name: 'extra.py', content: '' }] }]) {
-    await mount(playground(attrs), host => expect(findButton(host, 'Run on this PC')).toBeUndefined())
+    await mount(playground(attrs), host => {
+      expect(findButton(host, 'Connect')).toBeUndefined()
+      expect(findButton(host, 'Run on this PC')).toBeUndefined()
+    })
   }
 })

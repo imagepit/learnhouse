@@ -46,7 +46,7 @@ async function createCourse(token: string, orgId: number, name: string): Promise
 
 export interface TaskSpec {
   title: string
-  assignment_type: 'QUIZ' | 'SHORT_ANSWER' | 'NUMBER_ANSWER' | 'FORM' | 'FILE_SUBMISSION'
+  assignment_type: 'QUIZ' | 'SHORT_ANSWER' | 'NUMBER_ANSWER' | 'FORM' | 'FILE_SUBMISSION' | 'CODE'
   contents: Record<string, unknown>
   description?: string
   hint?: string
@@ -266,6 +266,23 @@ export const SubmissionData = {
 
 /** Convenience task-content builders matching the frontend contents schema. */
 export const TaskContents = {
+  // IMAGEPIT: Model a CODE exercise with private grading and optional local practice.
+  code: (languageId: number, starterCode: string, opts: {
+    local?: boolean
+    allowRun?: boolean
+    requirePass?: boolean
+    publicTest?: { stdin: string; expectedStdout: string }
+  }) => ({
+    language_id: languageId,
+    starter_code: starterCode,
+    run_on_student_pc: opts.local ?? true,
+    allow_student_run: opts.allowRun ?? true,
+    require_passing_to_submit: opts.requirePass ?? false,
+    test_cases: [
+      ...(opts.publicTest ? [{ id: 'public', label: 'Public example', ...opts.publicTest, hidden: false, weight: 1 }] : []),
+      { id: 'hidden', label: 'Hidden test', stdin: 'private input', expectedStdout: 'private output', hidden: true, weight: 1 },
+    ],
+  }),
   quiz: (rightOption = 'a') => ({
     questions: [
       {

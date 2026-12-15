@@ -826,3 +826,102 @@
   content: "⟵";
   font-size: var(--ip-font-size-code);
 }
+.lh-rich-markdown .lh-exec-example {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.lh-rich-markdown .lh-exec-header,
+.lh-rich-markdown .lh-exec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lh-rich-markdown .lh-exec-header span,
+.lh-rich-markdown .lh-exec-status {
+  color: #475569;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.lh-rich-markdown .lh-exec-example label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.lh-rich-markdown .lh-exec-example textarea,
+.lh-rich-markdown .lh-exec-example pre.lh-exec-output {
+  width: 100%;
+  max-height: 24rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid #94a3b8;
+  border-radius: 0.375rem;
+  background: #fff;
+  color: #0f172a;
+  font: 0.875rem/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.lh-rich-markdown .lh-exec-example textarea {
+  resize: vertical;
+}
+
+.lh-rich-markdown .lh-exec-example textarea[readonly] {
+  background: #f1f5f9;
+}
+
+.lh-rich-markdown .lh-exec-actions button {
+  min-height: 2.75rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid #64748b;
+  border-radius: 0.375rem;
+  background: #fff;
+  text-align: start;
+}
+
+.lh-rich-markdown .lh-exec-actions button:disabled {
+  color: #475569;
+  background: #e2e8f0;
+}
+
+.lh-rich-markdown .lh-exec-actions button:focus-visible,
+.lh-rich-markdown .lh-exec-example textarea:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.lh-rich-markdown .lh-exec-example p {
+  margin: 0;
+}
+
+.lh-rich-markdown .lh-exec-status[data-ready="true"] {
+  color: #166534;
+}
+
+.lh-rich-markdown .lh-exec-recorded,
+.lh-rich-markdown .lh-exec-local {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  padding: 0.625rem;
+  border-inline-start: 3px solid #475569;
+  background: #e2e8f0;
+}
+
+.lh-rich-markdown .lh-exec-local {
+  border-inline-start-color: #1d4ed8;
+  background: #dbeafe;
+}

@@ -34,6 +34,13 @@ def node_types(content):
     return [node["type"] for node in content["content"]]
 
 
+def example_fence(example_id, *, source='console.log("確認")', output="確認\n"):
+    value = {"id": example_id, "language": "typescript", "source": source, "stdin": "",
+             "runtimeVersion": "TypeScript 5.9.3", "output": output}
+    signed = importer.outline_exec_pair.read_pair(json.dumps(value, ensure_ascii=False), verify=False)
+    return "\n```lh-exec\n" + json.dumps(signed, ensure_ascii=False) + "\n```\n"
+
+
 def catalog_image(tree, activity, attachment, key):
     return {"course_uuid": tree["course_uuid"], "activity_uuid": activity["activity_uuid"],
             "attachment_id": attachment, "object_key": key, "content_type": "image/png"}
@@ -168,7 +175,7 @@ class LearnHouseAPI:
         return {"success": True}
 
 
-class ImportTest(unittest.TestCase):
+class TestImport(unittest.TestCase):
     def setUp(self):
         self.outline_api = OutlineAPI()
         self.learnhouse_api = LearnHouseAPI()
@@ -220,6 +227,70 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(list(source.groups), ["text", "practice"])
         self.assertEqual([item.document["id"] for item in source.groups["text"]],
                          [self.outline_api.first, self.outline_api.second])
+
+    def test_exec_examples_stay_intact_across_headings_images_and_reimport(self):
+        outline = self.outline_api
+        first = example_fence("advance-type-normal", source='// ## 行\r\n// ![画像](https://example.net/img.png)\nconsole.log("確認")')
+        second = example_fence("advance-type-empty", output="")
+        third = example_fence("async-unrecorded", output=None)
+        outline.docs[outline.first]["text"] = f"## 型\n{first}\n![設定]({outline.ref_url})\n\n## 完了\n{second}"
+        outline.docs[outline.second]["text"] = f"## 非同期\n{third}\n```ts\nconsole.log(1)\n```\n"
+        source = self.source()
+        tree, chapters, activities = self.import_source(source, None)
+        writes = len(self.learnhouse_api.writes)
+        again, _, saved = self.import_source(self.source(), self.api.find_course(source.binding))
+        self.assertEqual(again, tree)
+        self.assertEqual(saved, activities)
+        self.assertEqual(len(self.learnhouse_api.writes), writes)
+        self.assertEqual(len(importer.outline_metadata(activities[outline.first])["images"]), 1)
+        self.assertEqual([row["activity_uuid"] for row in chapters["text"]["activities"]],
+                         [activities[doc]["activity_uuid"] for doc in (outline.first, outline.second)])
+        pairs = []
+        for doc in (outline.first, outline.second):
+            for block in activities[doc]["content"]["content"]:
+                if block["type"] == "blockRichMarkdown":
+                    pairs.extend(importer.outline_exec_pair.read_examples(block["attrs"]["source"]).values())
+        self.assertEqual([pair["output"] for pair in pairs], ["確認\n", "", None])
+        self.assertEqual([pair["id"] for pair in pairs], ["advance-type-normal", "advance-type-empty", "async-unrecorded"])
+        self.assertIn("// ## 行\n// ![画像]", pairs[0]["source"])
+
+    def test_exec_example_preflight_reports_bad_chapters_before_any_writes(self):
+        outline = self.outline_api
+        sample = example_fence("types")
+        outline.docs[outline.first]["text"] = sample.replace("確認", "変更", 1)
+        outline.docs[outline.second]["text"] = example_fence("async").strip().removesuffix("```")
+        env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
+               "LEARNHOUSE_ORG_ID": "1", "OUTLINE_API_TOKEN": "mock"}
+        for options in (["--dry-run"], ["--out", "/unused-lh44-receipt"]):
+            stderr = io.StringIO()
+            with (patch.dict(os.environ, env), patch.object(importer, "Api", side_effect=[self.learnhouse_api, outline]),
+                  patch("sys.argv", ["import", outline.registry, *options]), contextlib.redirect_stderr(stderr),
+                  self.assertRaises(SystemExit) as exit):
+                importer.main()
+            self.assertEqual(exit.exception.code, 1)
+            self.assertIn(f"text/first ({outline.first}): lh-exec line 2: types: SHA-256", stderr.getvalue())
+            self.assertIn(f"text/second ({outline.second}): lh-exec line 1: missing closing fence", stderr.getvalue())
+            self.assertEqual(self.learnhouse_api.writes, [])
+
+    def test_exec_example_rejects_split_duplicate_and_missing_fields(self):
+        fixture = self.outline_api
+        sample = example_fence("types")
+        # Moving the image out must not turn its Markdown tail into an example.
+        moved_image = sample.replace("```lh-exec", f"![画像]({fixture.ref_url})```lh-exec")
+        with self.assertRaisesRegex(ValueError, "split by H2 or image"):
+            importer.activity_content(moved_image)
+        # A heading inserted inside the fence invalidates the whole pair.
+        split_h2 = sample.replace("```lh-exec\n", "```lh-exec\n## H2\n")
+        with self.assertRaisesRegex(ValueError, "invalid JSON"):
+            importer.activity_content(split_h2)
+        with self.assertRaisesRegex(ValueError, "unexpected fields"):
+            importer.activity_content(sample.replace('"stdin": "", ', ""))
+        with self.assertRaisesRegex(ValueError, "duplicate example ID"):
+            importer.activity_content(sample + sample)
+        fixture.docs[fixture.first]["text"] = sample
+        fixture.docs[fixture.second]["text"] = sample
+        with self.assertRaisesRegex(importer.CourseImportError, "duplicate example ID types in text/first"):
+            self.source()
 
     def quiz_source(self):
         return importer.read_quizzes(importer.Outline(self.outline_api), self.outline_api.registry)

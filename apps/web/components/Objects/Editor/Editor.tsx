@@ -723,7 +723,7 @@ function Editor(props: EditorProps) {
                   <CollabHeaderControls
                     session={props.collab}
                     activityUuid={props.activity.activity_uuid}
-                    previewHref={`/course/${course_uuid}/activity/${activity_uuid}`}
+                    previewHref={`/course/${course_uuid}/activity/${activity_uuid}?preview=editor`}
                     onViewAs={() => setShowViewAs(true)}
                     versioning={versioningControls}
                     onOpenHistory={() => setShowVersionHistory(true)}
@@ -749,7 +749,7 @@ function Editor(props: EditorProps) {
                       lastSavedAt: autosave.lastSavedAt,
                       onRetry: autosave.status === 'conflict' ? () => setShowConflictModal(true) : autosave.flush,
                     }}
-                    previewHref={`/course/${course_uuid}/activity/${activity_uuid}`}
+                    previewHref={`/course/${course_uuid}/activity/${activity_uuid}?preview=editor`}
                     onViewAs={() => setShowViewAs(true)}
                     canName={!props.readOnly}
                     versioning={versioningControls}
