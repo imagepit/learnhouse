@@ -303,7 +303,8 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
     if (!canRunLocal || localRuntime.status !== 'ready' || !token || running || (timedMode && (!challengeStarted || challengeExpired))) return
 
     const batch = [...tests.filter((test) => !test.hidden), ...studentTests]
-    const blocked = checkRun(code, batch, files)
+    const input = batch.length === 0 ? stdin : ''
+    const blocked = checkRun(code, batch, files, input)
     setTab('output')
     setIsLocalResult(true)
     setRunError(null)
@@ -315,7 +316,7 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
       setMode(batch.length > 0 ? 'tests' : 'run')
       setElapsedMs(0)
       setRunning(true)
-      const output = await localRuntime.run({ code, tests: batch, outputLabel: t('editor.blocks.code_playground.tab_output') })
+      const output = await localRuntime.run({ code, stdin: input, tests: batch, outputLabel: t('editor.blocks.code_playground.tab_output') })
       if (!output || !mounted.current) return
       setResults(output)
       parsedErrorsRef.current = parseErrors(output[0]?.stderr ?? null, output[0]?.compile_output ?? null)
@@ -748,7 +749,7 @@ const CodePlaygroundComponent: React.FC<any> = (props) => {
               isSql={isSql}
               stdin={stdin}
               setStdin={setStdin}
-              showStdin={!isLocalResult}
+              showStdin={!isLocalResult || !hasTests}
             />
           </>
         )}

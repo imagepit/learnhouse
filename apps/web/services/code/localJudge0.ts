@@ -27,6 +27,7 @@ const keyName = 'learnhouse.localJudge0.key'
 type PublicTest = { id: string; label: string; stdin: string; expectedStdout: string }
 export type LocalExecution = {
   code: string
+  stdin?: string
   tests: readonly PublicTest[]
   outputLabel: string
   key: string
@@ -118,14 +119,14 @@ async function request(path: string, key: string, signal: AbortSignal, body?: ob
 
 async function executeCase(
   languageId: LocalLanguageId,
-  { code, key, outputLabel }: LocalExecution,
+  { code, key, outputLabel, stdin = '' }: LocalExecution,
   signal: AbortSignal,
   test: PublicTest | null,
 ) {
   const { token } = await request('/submissions?base64_encoded=true&wait=false', key, signal, {
     language_id: languageId,
     source_code: encode(code),
-    stdin: encode(test?.stdin ?? ''),
+    stdin: encode(test ? test.stdin : stdin),
   })
   if (typeof token !== 'string' || !/^[0-9a-f-]{36}$/i.test(token)) {
     throw new LocalJudge0Error('response')

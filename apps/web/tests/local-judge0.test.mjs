@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from 'bun:test'
 import { sleep } from 'bun'
 import { Window } from 'happy-dom'
 import { checkLocalRuntime, runLocalCode, runLocalPython } from '../services/code/localJudge0'
+import { LIMITS } from '../components/Objects/Editor/Extensions/CodePlayground/playground/runner'
 
 const key = 'f'.repeat(48)
 const submission = '017f61e8-74aa-4d6f-82de-db1782601241'
@@ -217,6 +218,7 @@ function assignmentTask(overrides = {}, children = null) {
 
 function localResponse(url, init) {
   if (url.pathname === '/languages/71') return Response.json({ id: 71, name: 'Python (3.8.1)' })
+  if (url.pathname === '/languages/74') return Response.json(typeScript)
   return init.method === 'POST'
     ? Response.json({ token: submission })
     : Response.json({ status: { id: 3, description: 'Accepted' }, stdout: btoa('42') })
@@ -293,18 +295,67 @@ test('runs only permitted Python assignment tests locally and leaves practice re
   }
 })
 
-test('keeps playground local practice out of history and excludes hidden tests and multifile code', async () => {
-  sessionStorage.setItem('learnhouse.localJudge0.key', key)
-  const request = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
-    localResponse(new URL(String(input)), init))
-  const playground = attrs => el(CourseContext.Provider, { value: {} },
+function playground(attrs) {
+  return el(CourseContext.Provider, { value: {} },
     el(EditorProviderContext.Provider, { value: { isEditable: false } },
       el(ReactNodeViewContentProvider, { content: null }, el(CodePlaygroundComponent, {
         node: { attrs: { languageId: 71, starterCode, testCases: [publicTest, hiddenTest], ...attrs } },
         extension: { options: { activity: { activity_uuid: 'activity_local' } } },
       }))))
+}
+
+function mockPlaygroundRunner() {
+  sessionStorage.setItem('learnhouse.localJudge0.key', key)
+  return spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+    localResponse(new URL(String(input)), init))
+}
+
+async function enterStdin(host, value) {
+  await act(async () => findButton(host, 'Output').click())
+  const field = host.querySelector('textarea[aria-label="Input for Run (stdin)"]')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(browser.HTMLTextAreaElement.prototype, 'value').set.call(field, value)
+    field.dispatchEvent(new browser.Event('input', { bubbles: true }))
+  })
+}
+
+test('sends typed stdin for standalone Python and TypeScript playground runs', async () => {
+  const request = mockPlaygroundRunner()
+  for (const [languageId, code] of [
+    [71, starterCode],
+    [74, "console.log(require('node:fs').readFileSync(0, 'utf8'))"],
+  ]) {
+    await mount(playground({ languageId, starterCode: code, testCases: [] }), async host => {
+      await enterStdin(host, '21\n')
+      await act(async () => findButton(host, 'Connect').click())
+      request.mockClear()
+      await act(async () => findButton(host, 'Run on this PC').click())
+      const posts = request.mock.calls.filter(([, init]) => init?.method === 'POST')
+      expect(posts).toHaveLength(1)
+      const body = JSON.parse(posts[0][1].body)
+      expect(body.language_id).toBe(languageId)
+      expect(atob(body.stdin)).toBe('21\n')
+      expect(host.querySelector('textarea[aria-label="Input for Run (stdin)"]').value).toBe('21\n')
+    })
+  }
+})
+
+test('rejects oversized playground stdin before contacting the local runner', async () => {
+  const request = mockPlaygroundRunner()
+  await mount(playground({ testCases: [] }), async host => {
+    await connectPython(host, request)
+    await enterStdin(host, 'x'.repeat(LIMITS.stdinChars + 1))
+    await act(async () => findButton(host, 'Run on this PC').click())
+    expect(request).not.toHaveBeenCalled()
+    expect(host.querySelector('[role="alert"]').textContent).toContain('An input is longer')
+  })
+})
+
+test('keeps playground local practice out of history and excludes hidden tests and multifile code', async () => {
+  const request = mockPlaygroundRunner()
 
   await mount(playground({}), async host => {
+    await enterStdin(host, 'ignored for tests')
     await connectPython(host, request)
     await act(async () => findButton(host, 'Run on this PC').click())
     expect(host.textContent).toContain('Local practice')

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { test, expect } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Window } from 'happy-dom'
 import { render } from 'pele'
 import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdown/RichMarkdown'
 import { highlightAnnotated } from '../components/Objects/RichMarkdown/vendor/highlight'
@@ -79,6 +80,20 @@ test('only enables standalone executable fences when the lesson opts in', () => 
   expect(renderMarkdown(fence.split('\n').map(line => '> ' + line).join('\n'), true)).not.toContain('lh-exec-example')
   expect(renderMarkdown(fence + '\n\n' + fence, true)).not.toContain('lh-exec-example')
   expect(renderMarkdown('```typescript\nconsole.log(1)\n```', true)).toContain('ui-code-block')
+})
+
+test('keeps identical quoted and parameterized fences inert beside a standalone example', () => {
+  const quoted = fence.split('\n').map(line => '> ' + line).join('\n')
+  const withMeta = fence.replace('lh-exec', 'lh-exec other')
+  const source = [quoted, ':::note\nExample\n:::', fence, withMeta].join('\n\n')
+  const html = renderToStaticMarkup(createElement(RichMarkdown, {
+    source, format: 'markdown', allowExecutableExamples: true,
+  }))
+  const { document } = new Window()
+  document.body.innerHTML = html
+  expect(document.querySelectorAll('.lh-exec-example')).toHaveLength(1)
+  expect(document.querySelector('blockquote .ui-code-block')).toBeTruthy()
+  expect(document.querySelector('.lh-exec-example + .ui-code-block')).toBeTruthy()
 })
 
 test('verifies canonical executable examples and invalidates changed recordings', async () => {
