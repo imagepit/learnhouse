@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { createInstance } from 'i18next'
-import { applyImagepitBaseLocale, applyImagepitLocale } from '../lib/imagepitI18n.ts'
 
 function readJson(relPath) {
   return JSON.parse(fs.readFileSync(new URL(relPath, import.meta.url), 'utf8'))
@@ -16,8 +15,7 @@ async function translations(lang) {
     defaultNS: 'common',
     resources: { [lang]: { common: readJson(`../locales/${lang}.json`) } },
   })
-  if (lang === 'en') applyImagepitBaseLocale(instance)
-  else await applyImagepitLocale(instance, lang)
+  instance.addResourceBundle(lang, 'common', readJson(`../locales/imagepit/${lang}.json`), true, true)
   return instance.t.bind(instance)
 }
 
