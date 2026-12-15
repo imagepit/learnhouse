@@ -42,7 +42,7 @@ test('teachers opt into multiline input per manual task and can restore single l
   try {
     const teacher = await admin.newPage()
     await new AssignmentEditorPage(teacher).open(s.bareAssignmentUuid)
-    const toggle = teacher.getByRole('switch', { name: 'Allow multiple lines' })
+    const toggle = teacher.getByRole('checkbox', { name: 'Allow multiple lines' })
     const path = `/assignments/${s.seeded.assignmentUuid}/tasks/${s.seeded.taskUuids[0]}`
     await expect(toggle).toBeVisible()
     for (const enabled of [true, false]) {

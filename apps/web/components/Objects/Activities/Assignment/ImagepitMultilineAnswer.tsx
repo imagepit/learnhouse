@@ -1,7 +1,6 @@
-import type { ComponentPropsWithoutRef } from 'react'
+import { useId, type ComponentPropsWithoutRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SettingRow } from '@/design'
-import { Switch } from '@components/ui/switch'
 import { cn } from '@/lib/utils'
 
 export function MultilineAnswerSetting({ checked, onChange }: {
@@ -9,12 +8,20 @@ export function MultilineAnswerSetting({ checked, onChange }: {
   onChange: (_checked: boolean) => void
 }) {
   const { t } = useTranslation()
-  const label = t('imagepit_multiline.label')
+  const id = useId()
   return (
     <SettingRow
-      title={label}
+      title={<label htmlFor={id}>{t('imagepit_multiline.label')}</label>}
       description={t('imagepit_multiline.description')}
-      control={<Switch aria-label={label} checked={checked} onCheckedChange={onChange} />}
+      control={
+        <input
+          id={id}
+          type="checkbox"
+          className="size-5 cursor-pointer accent-neutral-900"
+          checked={checked}
+          onChange={event => onChange(event.currentTarget.checked)}
+        />
+      }
     />
   )
 }
