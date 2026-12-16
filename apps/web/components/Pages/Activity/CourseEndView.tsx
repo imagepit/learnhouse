@@ -39,7 +39,7 @@ import ThumbnailImage from '@components/Objects/Thumbnails/ThumbnailImage';
 import { useMyPaths } from '@/hooks/queries/usePaths';
 import { coursePath } from '@/lib/seo/paths';
 import { Button, Panel, Skeleton, buttonClass } from '@/design';
-import { getCourseCompletion } from '@/lib/courses/imagepitCompletion';
+import { completionHeading, getCourseCompletion } from '@/lib/courses/imagepitCompletion';
 import { queryKeys } from '@/lib/query/keys';
 import CompanyContextChip from '@ee/components/Companies/CompanyContextChip'
 
@@ -478,7 +478,7 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
       <div className="mx-auto w-full max-w-2xl flex flex-col gap-5 pt-2 pb-10 sm:pt-10">
         {header(
           <span>{completion.source === 'legacy'
-            ? t('trail.courses.in_progress', 'In progress') : t('imagepit.completion.inProgress')}</span>,
+            ? t('trail.courses.in_progress', 'In progress') : t(`imagepit.completion.${completionHeading(completion)}`)}</span>,
           t('courses.completed_of', { completed: progress.done, total: progress.total }),
         )}
 
@@ -487,7 +487,7 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
             <div className="text-[26px] font-bold leading-none tracking-tight tabular-nums text-neutral-900">
               {progress.percent}%
             </div>
-            {completion.source === 'legacy' && showCertificateUI && (
+            {run && completion.source === 'legacy' && showCertificateUI && (
               <p className="flex items-center gap-1.5 text-xs text-neutral-500 text-end">
                 <Certificate size={14} className="shrink-0" />
                 <span>{t('courses.unlock_certificate_message')}</span>

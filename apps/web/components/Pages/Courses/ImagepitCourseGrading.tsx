@@ -10,7 +10,7 @@ import { getUriWithOrg } from '@services/config/config'
 import { getMyAssignments } from '@services/courses/assignments'
 import { queryKeys } from '@lib/query/keys'
 import { Button, Panel } from '@/design'
-import type { CourseCompletion } from '@/lib/courses/imagepitCompletion'
+import { completionHeading, type CourseCompletion } from '@/lib/courses/imagepitCompletion'
 import { courseAssignments, summarizeGrading, type GradingCourse } from './imagepitGrading'
 
 const gradedLimit = 50
@@ -38,13 +38,15 @@ export default function ImagepitCourseGrading({
     if (org?.id) void client.invalidateQueries({ queryKey: queryKeys.assignments.mine(org.id) })
   }
 
-  const { completed, reasons, source } = completion
-  const title = completed ? t('imagepit.completion.complete') : t('imagepit.completion.inProgress')
-  const showAssignments = reasons.some((reason) =>
+  const { source } = completion
+  const heading = completionHeading(completion)
+  const title = t(`imagepit.completion.${heading}`)
+  const reasons = completion.reasons.filter(reason => reason !== heading)
+  const showAssignments = heading === 'inProgress' && reasons.some((reason) =>
     reason === 'failed' || reason === 'retrying' || reason === 'not_submitted'
   )
   const activities = showAssignments ? courseAssignments(course) : []
-  const contactTeacher = reasons.includes('failed') || (source === 'configured' && reasons.includes('unavailable'))
+  const contactTeacher = reasons.includes('failed') || (source === 'configured' && heading === 'unavailable')
   const base = '/course/' + course.course_uuid.replace(/^course_/, '') + '/activity/'
 
   return (
@@ -56,6 +58,7 @@ export default function ImagepitCourseGrading({
             {t('imagepit.completion.refresh')}
           </Button>
         </div>
+        {source === 'unavailable' && <p role="alert">{t('imagepit.completion.loadError')}</p>}
         {reasons.length > 0 && (
           <ul className="mt-1 space-y-1 text-lh-body text-lh-fg-secondary" aria-live="polite">
             {reasons.map((reason) => <li key={reason}>{t(`imagepit.completion.${reason}`)}</li>)}

@@ -9,6 +9,14 @@ export type CourseCompletion = CompletionResult & { source: 'legacy' | 'configur
 
 const unavailable: CourseCompletion = { source: 'unavailable', completed: false, reasons: ['unavailable'] }
 
+export function completionHeading({ completed, reasons }: CourseCompletion) {
+  if (completed) return 'complete'
+  for (const reason of ['cancelled', 'paused', 'unavailable'] as const) {
+    if (reasons.includes(reason)) return reason
+  }
+  return 'inProgress'
+}
+
 /** Only a successful read without a policy can use the legacy lesson count. */
 export function getCourseCompletion(
   run: { completion?: unknown } | null | undefined,

@@ -321,6 +321,9 @@ class TestCompletion:
         cert = (await db.execute(select(PathCertificate))).scalars().one()
         assert cert.certificate_uuid.startswith("PATH-")
 
+        # Rechecking a purely legacy path keeps the original award and event.
+        path = (await db.execute(select(Path).where(Path.path_uuid == read.path_uuid))).scalars().one()
+        assert not await svc.check_path_completion(None, path, regular_user.id, db)
         view = await svc.get_path(None, read.path_uuid, regular_user, db)
         assert view.progress.completed and view.progress.percent == 100
         assert view.progress.certificate_uuid == cert.certificate_uuid
@@ -483,9 +486,10 @@ class TestCompletion:
         await check_course_completion_and_create_certificate(None, regular_user.id, a.id, db)
         assert (await db.execute(select(PathCertificate))).scalars().one()
 
+    @pytest.mark.parametrize("elective", [False, True])
     async def test_configured_course_rechecked_from_another_course(
         self, db, org, admin_user, regular_user, mock_request, course, chapter,
-        activity, assignment, assignment_task,
+        activity, assignment, assignment_task, elective,
     ):
         activity.activity_type = ActivityTypeEnum.TYPE_ASSIGNMENT
         activity.activity_sub_type = ActivitySubTypeEnum.SUBTYPE_ASSIGNMENT_ANY
@@ -522,7 +526,11 @@ class TestCompletion:
         await set_policy(db, course, [assignment.assignment_uuid])
 
         other = await _course(db, org, 2)
-        path = await _path(db, org, admin_user, [(course, True), (other, True)], certificate_enabled=True)
+        courses = [(course, not elective), (other, True)]
+        if elective:
+            # An unearned legacy elective must not mask a failed regrade.
+            courses.append((await _course(db, org, 3), False))
+        path = await _path(db, org, admin_user, courses, electives_required=int(elective), certificate_enabled=True)
         await svc.enroll_in_path(None, path.path_uuid, regular_user, db)
         required_submission = AssignmentUserSubmission(
             user_id=regular_user.id, assignment_id=assignment.id, grade=0,
@@ -563,6 +571,31 @@ class TestCompletion:
         assert await svc.get_path_certificate(None, certificate_uuid, db)
         enrollment = (await db.execute(select(PathEnrollment))).scalars().one()
         assert enrollment.completed_at
+
+        # A new lesson in the legacy course must not invalidate an earned path.
+        extra = Activity(
+            name="Later lesson", activity_type=ActivityTypeEnum.TYPE_DYNAMIC,
+            activity_sub_type=ActivitySubTypeEnum.SUBTYPE_DYNAMIC_PAGE, content={}, published=True,
+            org_id=org.id, course_id=other.id, activity_uuid="activity_later",
+            creation_date="2027-01-01", update_date="2027-01-01",
+        )
+        db.add(extra)
+        await db.flush()
+        db.add(ChapterActivity(order=2, chapter_id=chapter.id, activity_id=extra.id, course_id=other.id,
+                               org_id=org.id, creation_date="2027-01-01", update_date="2027-01-01"))
+        await db.commit()
+        assert await svc.get_path_certificate(None, certificate_uuid, db)
+        assert len(await svc.get_my_path_certificates(None, regular_user, db)) == 1
+        earned_at = enrollment.completed_at
+        await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
+        assert enrollment.completed_at == earned_at
+        view = await svc.get_path(None, path.path_uuid, regular_user, db)
+        assert view.progress.completed and view.progress.certificate_uuid == certificate_uuid
+        assert view.courses[1].progress == 50
+        if elective:
+            assert not view.courses[2].completed
+        learners = await svc.get_path_learners(None, path.path_uuid, admin_user, db)
+        assert learners[0].completed_at == earned_at and not learners[0].certificate_revoked
 
         required_submission.grade = 50
         await db.commit()

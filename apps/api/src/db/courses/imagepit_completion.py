@@ -17,6 +17,15 @@ class CourseCompletionRule(SQLModel, table=True):
     locked_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
 
 
+class PathLegacyCredit(SQLModel, table=True):
+    """Legacy courses already earned when a mixed path was completed."""
+    __tablename__ = "imagepit_path_legacy_credit"
+
+    path_id: int = Field(foreign_key="path.id", ondelete="CASCADE", primary_key=True)
+    user_id: int = Field(foreign_key="user.id", ondelete="CASCADE", primary_key=True)
+    course_id: int = Field(foreign_key="course.id", ondelete="CASCADE", primary_key=True)
+
+
 class CompletionSelection(BaseModel):
     required_assignment_uuids: list[str]
 

@@ -4,12 +4,102 @@ import { ADMIN_EMAIL, ADMIN_PASSWORD } from '../../../core/instance'
 import { uiLogin } from '../../../core/auth'
 import { req } from '../../../core/client'
 import {
-  completeActivity, coursePath, createChapter, createCourse, createDynamicActivity, enroll, getRun,
+  completeActivity, coursePath, createChapter, createCourse, createDynamicActivity, enroll, getRun, seedShortCourse,
 } from '../../learner/api'
 import { shortDoc } from '../../learner/content'
 import { getOrg, login, retryMe, saveTaskSubmission, submitAssignment, TaskContents } from '../api'
 
 test.use({ storageState: ADMIN_STATE, trace: 'off', video: 'off' })
+
+test('a background enrollment lock replaces the teacher draft with saved requirements', {
+  tag: '@imagepit',
+}, async ({ page }) => {
+  const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
+  const course = await createCourse(admin, await getOrg())
+  let locked = false
+  await page.route('**/courses/*/gradebook', route => route.fulfill({ json: {
+    chapters: [], learners: [],
+    assignments: ['Saved', 'Draft'].map(title => ({
+      title, assignment_uuid: title, max_grade: 100, chapter_id: null, ungraded: false,
+    })),
+    completion_policy: {
+      locked, required_assignment_uuids: ['Saved'], eligible_assignment_uuids: ['Saved', 'Draft'],
+    },
+  } }))
+  await page.goto('/dash/courses/course/' + course.course_uuid.replace(/^course_/, '') + '/gradebook')
+  const draft = page.getByRole('checkbox', { name: 'Draft', exact: true })
+  await draft.check()
+  locked = true
+  // Trigger SWR revalidation without remounting the form or submitting the draft.
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(draft).toBeDisabled({ timeout: 1000 })
+  }).toPass({ timeout: 12000 })
+  await expect(draft).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Saved', exact: true })).toBeChecked()
+})
+
+test.describe('learner completion status', () => {
+  test.use({ storageState: STUDENT_STATE })
+  const trailUrl = '**/trail/org/*/trail'
+
+  test('the learner can reload a failed trail with cached courses', { tag: '@imagepit' }, async ({ page }) => {
+    const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    const { course } = await seedShortCourse(admin, await getOrg(), { name: 'Cached course' })
+    let failed = false
+    await page.route(trailUrl, route => failed
+      ? route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+      : route.fulfill({ json: { runs: [{ course, steps: [], course_total_steps: 2 }] } }))
+    await page.goto('/trail')
+    await expect(page.getByText('Cached course', { exact: true }).first()).toBeVisible()
+    failed = true
+    const failure = page.waitForResponse(response => response.url().endsWith('/trail') && response.status() === 503)
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await failure
+    const reload = page.getByRole('button', { name: 'Reload completion status' })
+    await expect(reload).toBeVisible({ timeout: 16000 })
+    await expect(page.getByText('Cached course', { exact: true }).first()).toBeVisible()
+    failed = false
+    await reload.click()
+    await expect(reload).toHaveCount(0)
+    await expect(page.getByText('Cached course', { exact: true }).first()).toBeVisible()
+  })
+
+  test('paused and cancelled courses have no in-progress label', { tag: '@imagepit' }, async ({ page }) => {
+    const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    const { course } = await seedShortCourse(admin, await getOrg())
+    let reason = 'paused'
+    await page.route(trailUrl, route => route.fulfill({ json: { runs: [{
+      course, steps: [], completion: { completed: false, reasons: [reason, 'incomplete'] },
+    }] } }))
+    for (const label of ['Paused', 'Cancelled']) {
+      reason = label.toLowerCase()
+      for (const path of [coursePath(course.course_uuid), coursePath(course.course_uuid) + '/activity/end']) {
+        await page.goto(path)
+        await expect(page.getByRole('heading', { name: label, exact: true }).first()).toBeVisible()
+        await expect(page.getByText('In progress', { exact: true })).toHaveCount(0)
+        await expect(page.getByText('Lessons remaining', { exact: true })).toBeVisible()
+      }
+    }
+  })
+
+  test('certificate hints require a confirmed legacy enrollment', { tag: '@imagepit' }, async ({ page }) => {
+    const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    const { course } = await seedShortCourse(admin, await getOrg())
+    let enrolled = true
+    await page.route('**/certifications/course/*?org_id=*', route => route.fulfill({ json: [{ id: 1 }] }))
+    await page.route(trailUrl, route => route.fulfill({ json: {
+      runs: enrolled ? [{ course, steps: [], completion: null }] : [],
+    } }))
+    await page.goto(coursePath(course.course_uuid))
+    const hint = page.getByText('Finish every activity to earn a certificate.', { exact: true })
+    await expect(hint).toBeVisible()
+    enrolled = false
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Start Course' }).first()).toBeVisible()
+    await expect(hint).toHaveCount(0)
+  })
+})
 
 test('required work gates completion at 26 of 26 across grading, retry and a new session', {
   tag: '@imagepit',

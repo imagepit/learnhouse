@@ -3925,10 +3925,14 @@ async def update_assignment_submission(
         assignment_user_submission_object.grade is not None
         or assignment_user_submission_object.submission_status is not None
     )
+    update_snapshot = False
     if was_changed:
         await db_session.refresh(assignment_user_submission, with_for_update=True)
+        update_snapshot = await imagepit_completion.configured(db_session, course.id)
         snapshot = assignment_user_submission.grade_snapshot
-        if snapshot and snapshot["versions"]:
+        # A blank added after hand-in leaves an empty version map. Legacy
+        # updates never rewrite the snapshot, so protect it even in that case.
+        if snapshot and (not update_snapshot or snapshot["versions"]):
             raise HTTPException(409, "Use grading or retry to change a finalized code blank submission.")
 
     # Update only the fields that were passed in
@@ -3937,7 +3941,7 @@ async def update_assignment_submission(
             setattr(assignment_user_submission, var, value)
     assignment_user_submission.update_date = str(datetime.now())
 
-    if was_changed and await imagepit_completion.configured(db_session, course.id):
+    if update_snapshot:
         if assignment_user_submission.submission_status == AssignmentUserSubmissionStatus.GRADED:
             max_grade = (await db_session.execute(
                 select(func.coalesce(func.sum(AssignmentTask.max_grade_value), 0)).where(
@@ -4013,6 +4017,7 @@ async def delete_assignment_submission(
     # RBAC check
     await check_resource_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
 
+    await imagepit_completion.lock_enrollment(db_session, course.id)
     await db_session.refresh(assignment_user_submission, with_for_update=True)
 
     # Rejecting a submission means the student is no longer "done" with this

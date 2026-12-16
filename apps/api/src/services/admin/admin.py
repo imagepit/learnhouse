@@ -632,6 +632,7 @@ async def unenroll_user(
     if not trail_run:
         raise HTTPException(status_code=404, detail="Enrollment not found")
 
+    await lock_enrollment(db_session, course.id)
     # Delete associated trail steps scoped to this org
     steps = (await db_session.execute(
         select(TrailStep).where(
@@ -2813,6 +2814,7 @@ async def bulk_unenroll_users(
     not_enrolled = [uid for uid in user_ids if uid not in enrolled_ids]
 
     if unenrolled:
+        await lock_enrollment(db_session, course.id)
         await db_session.execute(
             sql_delete(TrailStep).where(
                 TrailStep.course_id == course.id,

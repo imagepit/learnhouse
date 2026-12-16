@@ -1,8 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { getCourseCompletion } from "../lib/courses/imagepitCompletion.ts";
+import { completionHeading, getCourseCompletion } from "../lib/courses/imagepitCompletion.ts";
 import { summarizeRuns } from "../components/Pages/Trail/trailStats.ts";
 
 describe("learner course completion", () => {
+  test("uses the enrollment status or read error before in-progress labels", () => {
+    const status = (...reasons) => getCourseCompletion({ completion: { completed: !reasons.length, reasons } }, true);
+    expect(completionHeading(status("incomplete", "paused"))).toBe("paused");
+    expect(completionHeading(status("cancelled", "pending"))).toBe("cancelled");
+    expect(completionHeading(status("failed", "unavailable"))).toBe("unavailable");
+    expect(completionHeading(getCourseCompletion(null, true, true))).toBe("unavailable");
+    expect(completionHeading(status("pending"))).toBe("inProgress");
+    expect(completionHeading(status())).toBe("complete");
+  });
+
   test("preserves every reason with all lessons done", () => {
     const reasons = ["incomplete", "not_submitted", "retrying", "pending", "failed", "unavailable", "paused", "cancelled"];
     const run = { completion: { completed: false, reasons } };

@@ -26,7 +26,7 @@ import { useContentLanguage } from '@/hooks/useContentLanguage'
 import { useTranslation } from 'react-i18next'
 import { useLHAnalytics, AnalyticsEvent } from '@services/analytics'
 import { withNextParam } from '@/lib/auth/nextParam'
-import type { CourseCompletion } from '@/lib/courses/imagepitCompletion'
+import { completionHeading, type CourseCompletion } from '@/lib/courses/imagepitCompletion'
 
 interface CourseRun {
   status: string
@@ -354,7 +354,7 @@ function CoursesActions({ courseuuid, orgslug, course, trailData, completion }: 
       </div>
     )
 
-  const certificateHint = completion.source === 'legacy' && showCertificate ? (
+  const certificateHint = isStarted && completion.source === 'legacy' && showCertificate ? (
     <div className="flex items-center gap-2 text-xs text-neutral-500">
       <Medal size={15} className={completion.completed ? 'text-amber-500' : 'text-neutral-400'} />
       {completion.completed
@@ -491,7 +491,7 @@ function CoursesActions({ courseuuid, orgslug, course, trailData, completion }: 
           {certificateHint}
           {completion.source === 'configured' && (
             <Chip tone={completion.completed ? 'emerald' : 'neutral'}>
-              {completion.completed ? t('imagepit.completion.complete') : t('imagepit.completion.inProgress')}
+              {t(`imagepit.completion.${completionHeading(completion)}`)}
             </Chip>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">

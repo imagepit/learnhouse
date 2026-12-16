@@ -16,10 +16,11 @@ from src.db.notifications import Notification, NotificationPreference
 from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.trail_steps import TrailStep
 from src.db.trails import Trail
-from src.db.users import PublicUser
+from src.db.users import APITokenUser, PublicUser
 from src.routers.courses.imagepit_gradebook import read_completion_policy, update_completion_policy
 from src.services.courses import chapters, imagepit_completion as completion
 from src.services.courses.activities import activities, assignments
+from src.tests.services.test_code_blanks import attempt, definition  # noqa: F401
 
 
 @pytest.fixture
@@ -93,6 +94,36 @@ async def test_existing_submissions_and_removed_enrollment_freeze_settings(
     await completion.lock_enrollment(db, course.id)
     await db.delete(user_submission)
     await db.commit()
+    assert (await completion.get_policy(db, course)).locked
+
+
+@pytest.mark.parametrize("actor", ["learner", "admin", "bulk"])
+async def test_last_pre_migration_withdrawal_keeps_requirements_frozen(
+    db, course, eligible, regular_user, mock_request, actor,
+):
+    from src.services.admin import admin
+    from src.services.trail import trail
+
+    uid = regular_user.id
+    history = Trail(org_id=course.org_id, user_id=uid)
+    db.add(history)
+    await db.flush()
+    db.add(TrailRun(trail_id=history.id, course_id=course.id, user_id=uid,
+                    org_id=course.org_id, creation_date="", update_date=""))
+    await db.commit()
+    assert await db.get(CourseCompletionRule, course.id) is None
+    assert (await completion.get_policy(db, course)).locked
+    token = APITokenUser(org_id=course.org_id, rights={"courses": {"action_update": True}})
+    if actor == "learner":
+        await trail.remove_course_from_trail(mock_request, PublicUser.model_validate(regular_user), course.course_uuid, db)
+    elif actor == "admin":
+        await admin.unenroll_user(token, uid, course.course_uuid, db)
+    else:
+        await admin.bulk_unenroll_users(token, course.course_uuid, [uid], db)
+    assert (await db.exec(select(TrailRun))).all() == []
+    with pytest.raises(HTTPException) as locked:
+        await completion.set_policy(db, course, [eligible])
+    assert locked.value.status_code == 409
     assert (await completion.get_policy(db, course)).locked
 
 
@@ -415,6 +446,38 @@ async def test_manual_grading_retry_and_rejection_update_completion(
     )
     assert kept_answer.id == answer.id
     assert completion_webhook.await_count == 3
+
+
+async def test_late_blank_does_not_allow_overwriting_a_saved_legacy_grade(
+    db, mock_request, regular_user, assignment, attempt,  # noqa: F811
+):
+    from src.db.courses.assignments import AssignmentTaskCreate, AssignmentTaskTypeEnum, AssignmentUserSubmissionCreate
+
+    assignment.auto_grading = False
+    await db.commit()
+    await attempt.edit(contents={"language_id": 174, "test_cases": []})
+    await attempt.save({"source_code": "console.log(42)", "language_id": 174})
+    submitted = await attempt.submit()
+    uuid = assignment.assignment_uuid
+    await assignments.create_assignment_task(
+        mock_request, uuid,
+        AssignmentTaskCreate(title="Later exercise", description="", hint="", assignment_type=AssignmentTaskTypeEnum.CODE,
+                             max_grade_value=100, contents=definition()),
+        attempt.instructor, db,
+    )
+    await attempt.finalize()
+    saved = await db.get(Submission, submitted.id, populate_existing=True)
+    assert saved.grade_snapshot["versions"] == {}
+    assert saved.grade == 0
+    with pytest.raises(HTTPException) as conflict:
+        await assignments.update_assignment_submission(
+            mock_request, regular_user.id, uuid,
+            AssignmentUserSubmissionCreate(assignment_id=assignment.id, submission_status=Status.GRADED, grade=80),
+            attempt.instructor, db,
+        )
+    assert conflict.value.status_code == 409
+    await db.refresh(saved)
+    assert saved.grade == (await attempt.grade())["grade"] == 0
 
 
 @pytest.mark.usefixtures("assignment_event_db")

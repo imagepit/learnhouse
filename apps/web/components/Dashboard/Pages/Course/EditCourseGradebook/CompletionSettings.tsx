@@ -18,7 +18,8 @@ export default function CompletionSettings({
   const required = policy.required_assignment_uuids
   const eligible = new Set(policy.eligible_assignment_uuids)
   const choices = new Set([...eligible, ...required])
-  const selected = draft ?? required
+  // A background refresh can lock the course before the teacher clicks save.
+  const selected = policy.locked ? required : draft ?? required
   const changed = selected.length !== required.length || selected.some(uuid => !required.includes(uuid))
   const canSave = changed && selected.every(uuid => eligible.has(uuid))
   const assignmentByUuid = new Map(assignments.map(assignment => [assignment.assignment_uuid, assignment]))
@@ -47,7 +48,9 @@ export default function CompletionSettings({
   return (
     <SectionCard title={t(`${label}.title`)} description={t(`${label}.description`)}>
       <div className="space-y-3 text-sm">
-        {policy.locked && <p role="status">{t(`${label}.locked`)}</p>}
+        {policy.locked && (
+          <p role="status">{t(`${label}.locked`)} {draft && t(`${label}.discarded`)}</p>
+        )}
         {eligible.size === 0 && <p className="text-lh-fg-muted">{t(`${label}.empty`)}</p>}
         {choices.size > 0 && (
           <fieldset disabled={policy.locked || saving} className="space-y-2">
@@ -86,8 +89,8 @@ export default function CompletionSettings({
             )}
           </div>
         )}
-        {feedback === 'saved' && <p role="status">{t(`${label}.saved`)}</p>}
-        {feedback === 'save_error' && <p role="alert" className="text-lh-danger">{t(`${label}.save_error`)}</p>}
+        {!policy.locked && feedback === 'saved' && <p role="status">{t(`${label}.saved`)}</p>}
+        {!policy.locked && feedback === 'save_error' && <p role="alert" className="text-lh-danger">{t(`${label}.save_error`)}</p>}
       </div>
     </SectionCard>
   )

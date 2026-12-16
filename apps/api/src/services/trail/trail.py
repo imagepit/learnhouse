@@ -681,6 +681,8 @@ async def remove_course_from_trail(
     trail_run = (await db_session.execute(statement)).scalars().first()
 
     if trail_run:
+        # Older enrollments may predate the persistent requirements lock.
+        await lock_enrollment(db_session, course.id)
         await db_session.delete(trail_run)
 
     # Delete all trail steps for this course in a single statement.

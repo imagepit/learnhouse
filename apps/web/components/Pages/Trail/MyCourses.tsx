@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/design'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BookOpen, DotsThree, SortAscending, Trash } from '@phosphor-icons/react'
 import { getUriWithOrg } from '@services/config/config'
@@ -125,6 +126,14 @@ export default function MyCourses({
         ) : undefined
       }
     >
+      {trailUnavailable && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-lh-body">
+          <span>{t('imagepit.completion.loadError')}</span>
+          <Button variant="secondary" size="md" onClick={onRefresh}>
+            {t('imagepit.completion.refresh')}
+          </Button>
+        </div>
+      )}
       {summaries.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
@@ -166,11 +175,7 @@ export default function MyCourses({
             </div>
           ))}
         </div>
-      ) : trailUnavailable && !summaries.length ? (
-        <button type="button" onClick={onRefresh} className={buttonClass('secondary', 'md')}>
-          {t('imagepit.completion.refresh')}
-        </button>
-      ) : summaries.length === 0 ? (
+      ) : trailUnavailable && !summaries.length ? null : summaries.length === 0 ? (
         <TrailEmpty
           icon={<BookOpen size={22} />}
           title={t('user.no_courses_in_progress')}
