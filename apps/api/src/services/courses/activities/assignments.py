@@ -66,7 +66,7 @@ from src.security.rbac import (
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.access import verify_activity_reader_access
 from src.services.courses.activities.activities import outline_quiz_binding
-from src.services.courses.activities import code_blanks
+from src.services.courses.activities import code_blanks, code_blanks_judge0
 from src.services.courses.activities.uploads.sub_file import upload_submission_file
 from src.services.courses.activities.uploads.tasks_ref_files import (
     upload_reference_file,
@@ -801,11 +801,6 @@ async def _grade_code_task_async(task, task_submission):
     leaves the submission pending rather than finalizing a bogus 0, so a
     Judge0 outage never zeroes a student out on correct work.
     """
-    # Deferred import to avoid a circular dependency at module load time
-    from src.routers.code_execution import (
-        _get_judge0_config, _submit_queued, _submit_single, _verify_typescript_language,
-    )
-
     if task_submission is None:
         return 0
 
@@ -844,27 +839,36 @@ async def _grade_code_task_async(task, task_submission):
     if task_max <= 0:
         return 0
 
-    try:
-        judge0_cfg = _get_judge0_config()
-        if is_blanks:
-            await _verify_typescript_language(judge0_cfg, language_id)
-    except HTTPException:
-        # Judge0 not configured, so we can't verify; leave the stored grade alone
-        logger.warning(
-            "Judge0 not configured; skipping server-side CODE grading for task %s",
-            getattr(task, "assignment_task_uuid", "?"),
-        )
-        return None
-    except Exception as exc:
-        logger.warning("Could not verify TypeScript on Judge0 (%s)", type(exc).__name__)
-        return None
+    if is_blanks:
+        try:
+            judge0_cfg = code_blanks_judge0.load_config(task.org_id, task.course_id)
+            await code_blanks_judge0._verify_typescript_language(judge0_cfg, language_id)
+        except Exception as exc:
+            logger.warning("Code blanks Judge0 unavailable (%s)", type(exc).__name__)
+            return None
+        submit = code_blanks_judge0._submit_queued
+    else:
+        # Deferred import to avoid a circular dependency at module load time.
+        from src.routers.code_execution import _get_judge0_config, _submit_single
+
+        try:
+            judge0_cfg = _get_judge0_config()
+        except HTTPException:
+            logger.warning(
+                "Judge0 not configured; skipping server-side CODE grading for task %s",
+                getattr(task, "assignment_task_uuid", "?"),
+            )
+            return None
+        except Exception as exc:
+            logger.warning("Could not load shared Judge0 configuration (%s)", type(exc).__name__)
+            return None
+        submit = _submit_single
 
     # Judge0 status ids that mean "this test never actually produced a verdict"
     # (infrastructure failure or not-yet-finished), as opposed to a genuine
     # wrong-answer/compile/runtime failure that is the student's fault:
     #   1 = In Queue, 2 = Processing, 13 = Internal Error, 14 = Exec Format Error
     JUDGE0_UNEXECUTED_STATUS_IDS = {1, 2, 13, 14}
-    submit = _submit_queued if is_blanks else _submit_single
 
     async def run_one(tc):
         stdin = tc.get("stdin") or ""
@@ -888,13 +892,14 @@ async def _grade_code_task_async(task, task_submission):
         if (type(status_id) is not int or status_id in JUDGE0_UNEXECUTED_STATUS_IDS
                 or (is_blanks and not 3 <= status_id <= 12)):
             logger.warning(
-                "Judge0 returned non-terminal/internal status %s during CODE "
-                "grading for task %s; treating as unexecuted",
-                status_id,
+                "Judge0 returned no usable verdict during CODE grading for task %s",
                 getattr(task, "assignment_task_uuid", "?"),
             )
             return (tc, None)
-        actual = _normalize_code_output(r.get("stdout"))
+        stdout = r.get("stdout")
+        if is_blanks and stdout is not None and not isinstance(stdout, str):
+            return (tc, None)
+        actual = _normalize_code_output(stdout)
         passed = status_id == 3 and actual == _normalize_code_output(expected)
         return (tc, passed)
 
@@ -4284,6 +4289,18 @@ async def _apply_grade_and_finalize(
         if (ts := task_submissions_by_task_id.get(task.id)) is not None
         and code_blanks.is_code_blanks(ts.task_submission)
     }
+    versioned_tasks = current_versions.keys() | snapshots.keys()
+    # A pending task needs a teacher's score even if Judge0 has recovered.
+    # Check the entire attempt before verifying any task, including siblings.
+    for task in assignment_tasks:
+        if task.assignment_task_uuid not in versioned_tasks:
+            continue
+        ts = task_submissions_by_task_id.get(task.id)
+        if ts is not None and not ts.manually_graded and (ts.task_submission or {}).get("grading_pending_reason"):
+            if auto_graded:
+                return {"finalized": False, "reason": "code_unverifiable"}
+            raise HTTPException(409, "Manually score the pending code blank tasks before finalizing.")
+
     regrading = auto_graded and assignment_user_submission.submission_status == AssignmentUserSubmissionStatus.GRADED
     if regrading:
         saved = assignment_user_submission.grade_snapshot
@@ -4317,8 +4334,8 @@ async def _apply_grade_and_finalize(
     # grader returns None. In that case we must NOT finalize an auto-graded
     # submission; doing so would stamp a bogus 0 on a learner whose code may be
     # correct. We track it here and leave the submission SUBMITTED (pending) for
-    # a later re-grade instead. Manual grading (auto_graded=False) is unaffected:
-    # the teacher is deliberately grading, so we keep existing per-task grades.
+    # a later re-grade instead. For code blanks, an unverified task requires a
+    # manual score before the attempt can be finalized.
     code_unverifiable = False
     manual_required = False
     for task in assignment_tasks:
@@ -4326,7 +4343,7 @@ async def _apply_grade_and_finalize(
         if ts is not None and ts.manually_graded:
             continue
         task_uuid = task.assignment_task_uuid
-        versioned = task_uuid in current_versions or task_uuid in snapshots
+        versioned = task_uuid in versioned_tasks
         if regrading and versioned:
             continue
         different_version = versioned and current_versions.get(task_uuid) != snapshots.get(task_uuid)
@@ -4362,8 +4379,8 @@ async def _apply_grade_and_finalize(
     # Auto-grade + an unverifiable CODE task → don't finalize. Persist any
     # re-verified sibling grades, keep the submission SUBMITTED, and skip the
     # GRADED transition + graded webhook so completion/cert stay withheld until
-    # the CODE task can actually be graded (Judge0 recovers, or a teacher grades
-    # it manually). Returns finalized=False so callers know it stayed pending.
+    # a grade is available. Returns finalized=False so callers know it stayed
+    # pending.
     if auto_graded and code_unverifiable:
         db_session.add(assignment_user_submission)
         await db_session.commit()
@@ -4377,6 +4394,9 @@ async def _apply_grade_and_finalize(
         return {"finalized": False, "reason": "code_unverifiable"}
 
     if manual_required:
+        # Persist newly deferred tasks so another finalization request cannot
+        # resend them, even when the first grading request came from a teacher.
+        await db_session.commit()
         raise HTTPException(409, "Manually score the pending code blank tasks before finalizing.")
 
     raw_grade = 0

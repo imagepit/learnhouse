@@ -107,6 +107,9 @@ spec:
           volumeMounts:
             - name: content
               mountPath: /app/api/content
+            - name: code-blanks
+              mountPath: /run/secrets/learnhouse-code-blanks
+              readOnly: true
           startupProbe:
             httpGet:
               path: /api/v1/health
@@ -134,3 +137,8 @@ spec:
         - name: content
           persistentVolumeClaim:
             claimName: learnhouse-content
+        - name: code-blanks
+          secret:
+            secretName: learnhouse-code-blanks
+            optional: true
+            defaultMode: 0400

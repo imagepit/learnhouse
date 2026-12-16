@@ -1,23 +1,46 @@
 import type { Page } from '@playwright/test'
 import { apiGet, req } from '../../../core/client'
-import { test, expect } from '../../../core/fixtures'
+import { test as base, expect } from '../../../core/fixtures'
 import { ADMIN_STATE, STUDENT_STATE } from '../../../core/sharedAuth'
-import { getMySubmission, getUserGrade, login, saveTaskSubmission, submitAssignment, TaskContents } from '../api'
+import { getMySubmission, getUserGrade, login, saveTaskSubmission, submitAssignment, TaskContents, type TaskSpec } from '../api'
+import { allowCourses, assertIsolatedRuntime, dbQuery, gradingConnections, guardContext, setGradingConnected } from '../code-blanks-runtime'
+import { chapterTask } from '../load/code-blanks-load'
 import { AssignmentPage } from '../pages/student'
 import { AssignmentEditorPage, TeacherSubmissionsPage } from '../pages/teacher'
-import { setupScenario } from '../scenario'
+import { setupScenario, type Scenario } from '../scenario'
+
+const tag = '@imagepit'
+const offlineTemplate = 'const value: {{type}} = "example"\nconsole.log({{output}})'
+const liveGrading = process.env.E2E_CODE_BLANKS_LIVE === '1'
+if (liveGrading) assertIsolatedRuntime()
+const typescriptId = 74
+const localEndpoint = 'http://127.0.0.1:2358'
+const practiceKey = 'a'.repeat(48)
+
+const test = base.extend<{ isolatedGrading: void }>({
+  isolatedGrading: [async ({ context }, use) => {
+    if (!liveGrading) {
+      await use()
+      return
+    }
+    assertIsolatedRuntime()
+    await guardContext(context)
+    allowCourses([])
+    try {
+      await use()
+    } finally {
+      allowCourses([])
+    }
+  }, { auto: true }],
+})
 
 test.use({
   storageState: ADMIN_STATE,
   channel: process.env.E2E_CHROME === '1' ? 'chrome' : undefined,
+  serviceWorkers: 'block',
   trace: 'off',
   video: 'off',
 })
-
-const tag = '@imagepit'
-const offlineTemplate = 'const value: {{type}} = "example"\nconsole.log({{output}})'
-const unavailableLanguageId = Number(process.env.E2E_CODE_BLANKS_OUTAGE_LANGUAGE_ID ?? 9999)
-const gradingLanguageId = Number(process.env.E2E_CODE_BLANKS_LANGUAGE_ID)
 
 async function readTask(assignmentUuid: string, token: string) {
   const tasks = await apiGet(`/assignments/${assignmentUuid}/tasks`, token)
@@ -36,15 +59,45 @@ function blank(page: Page, id: string) {
   return page.getByRole('textbox', { name: `Blank ${id}`, exact: true })
 }
 
+type PracticeTest = { stdin: string; expectedStdout: string }
+type PracticeSubmission = { language_id: number; source_code: string; stdin: string }
+
+async function mockPractice(page: Page, tests: PracticeTest[]) {
+  const sent: PracticeSubmission[] = []
+  const job = '00000000-0000-4000-8000-000000000045'
+  // This page route fulfills the loopback protocol entirely in Playwright.
+  await page.route(`${localEndpoint}/**`, async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === `/languages/${typescriptId}` && request.method() === 'GET') {
+      return route.fulfill({ json: { id: typescriptId, name: 'TypeScript (5.9.3)' } })
+    }
+    if (path === '/submissions' && request.method() === 'POST') {
+      sent.push(request.postDataJSON())
+      return route.fulfill({ status: 201, json: { token: job } })
+    }
+    if (path === `/submissions/${job}` && request.method() === 'GET') {
+      const output = sent.length === 1 ? '42' : tests[sent.length - 2]?.expectedStdout
+      return route.fulfill({ json: {
+        status: { id: 3, description: 'Accepted' },
+        stdout: Buffer.from(`${output ?? ''}\n`).toString('base64'),
+      } })
+    }
+    await route.abort()
+  })
+  return sent
+}
+
 test('code blanks can be authored, restored, submitted offline, manually graded and retried', { tag }, async ({ browser, page: teacher }, testInfo) => {
   const scenario = await setupScenario('code-blanks', {
     courseName: 'TypeScript syntax', assignmentTitle: 'Code blanks',
     tasks: [], autoGrading: true, showCorrectAnswers: true, allowRetries: true, antiCopyPaste: true,
   })
   const { assignmentUuid } = scenario.seeded
-  const student = await browser.newContext({ storageState: STUDENT_STATE })
-  const learner = await student.newPage()
+  const student = await browser.newContext({ storageState: STUDENT_STATE, serviceWorkers: 'block' })
   try {
+    if (liveGrading) await guardContext(student)
+    const learner = await student.newPage()
     const editor = new AssignmentEditorPage(teacher)
     await editor.open(scenario.bareAssignmentUuid)
     await editor.addTask('Code')
@@ -59,7 +112,8 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     expect(saved.ok()).toBe(true)
     await expect(title).toHaveValue(taskTitle)
     await teacher.getByRole('combobox', { name: 'Code task format' }).selectOption('code_blanks')
-    await teacher.getByRole('spinbutton', { name: /Official grading language ID/ }).fill(String(unavailableLanguageId))
+    const languageId = liveGrading ? typescriptId : Number(process.env.E2E_CODE_BLANKS_OUTAGE_LANGUAGE_ID ?? 9999)
+    await teacher.getByRole('spinbutton', { name: /Official grading language ID/ }).fill(String(languageId))
     await teacher.getByRole('textbox', { name: 'Code template' }).fill(offlineTemplate)
     await teacher.getByRole('combobox', { name: 'Scoring method' }).first().selectOption('exact')
     await teacher.getByRole('textbox', { name: 'Reference answer for type' }).fill('unknown')
@@ -100,30 +154,14 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     await expect(learner.getByText('1 of 1 answered', { exact: true }).first()).toBeVisible()
     await learner.screenshot({ path: testInfo.outputPath('code-blanks-draft.png'), fullPage: true })
     await output.fill('String(value)')
-    const sent: Array<{ language_id: number; source_code: string; stdin: string }> = []
-    const job = '00000000-0000-4000-8000-000000000045'
-    await learner.route('http://127.0.0.1:2358/**', async (route) => {
-      const path = new URL(route.request().url()).pathname
-      if (path === '/languages/74') return route.fulfill({ json: { id: 74, name: 'TypeScript (5.9.3)' } })
-      if (path === '/submissions') {
-        sent.push(route.request().postDataJSON())
-        return route.fulfill({ status: 201, json: { token: job } })
-      }
-      if (path === `/submissions/${job}`) {
-        return route.fulfill({ json: {
-          status: { id: 3, description: 'Accepted' },
-          stdout: btoa(sent.length === 1 ? '42\n' : 'example\n'),
-        } })
-      }
-      await route.abort()
-    })
-    await activity.connectLocal('a'.repeat(48))
+    const sent = await mockPractice(learner, [{ stdin: '', expectedStdout: 'example' }])
+    await activity.connectLocal(practiceKey)
     await expect(learner.getByText('Local language runtime is ready.')).toBeVisible()
     await activity.runCodeTests()
     await activity.expectLocalOutput('example')
     expect(sent).toHaveLength(2)
     expect(sent[1]).toEqual({
-      language_id: 74,
+      language_id: typescriptId,
       source_code: btoa('const value: unknown = "example"\nconsole.log(String(value))'),
       stdin: '',
     })
@@ -191,70 +229,232 @@ test('an instruction-writing short answer waits for the instructor', { tag }, as
   expect((await getUserGrade(assignmentUuid, scenario.studentId, scenario.adminToken)).grade).toBe(100)
 })
 
-test.describe('dedicated Judge0', () => {
-  test.use({ storageState: STUDENT_STATE })
-  test.skip(!Number.isInteger(gradingLanguageId) || gradingLanguageId <= 0,
-    'An isolated grading server and its TypeScript language ID must be configured.')
+async function seedChapter(chapter: 10 | 12, label: string, task: TaskSpec, practice = false) {
+  const contents = { ...task.contents, language_id: typescriptId, run_on_student_pc: practice, allow_student_run: practice }
+  return setupScenario(label, {
+    courseName: `Chapter ${chapter} ${label}`,
+    assignmentTitle: task.title,
+    tasks: [{ ...task, contents }],
+    autoGrading: true,
+    allowRetries: true,
+  })
+}
 
-  test('official TypeScript grading checks both input types and both async paths', { tag }, async ({ page }, testInfo) => {
-    const scenario = await setupScenario('code-blanks-judge0', {
-      courseName: 'TypeScript on the grading server', assignmentTitle: 'Narrowing and errors',
-      autoGrading: true,
-      tasks: [
-        {
-          title: 'Narrow unknown values', assignment_type: 'CODE', contents: {
-            format: 'code_blanks', language_id: gradingLanguageId,
-            template: `const value: {{type}} = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-if ({{operator}} value === "string") console.log(value.toUpperCase());
-else if (typeof value === "number") console.log(value * 2);`,
-            blanks: [{ id: 'type', mode: 'exact', answer: 'unknown' }, { id: 'operator', mode: 'behavior' }],
-            test_cases: [
-              { id: 'text', stdin: '"hello"', expectedStdout: 'HELLO' },
-              { id: 'numeric', stdin: '21', expectedStdout: '42', hidden: true },
-            ],
-          },
-        },
-        {
-          title: 'Handle an async failure', assignment_type: 'CODE', contents: {
-            format: 'code_blanks', language_id: gradingLanguageId,
-            template: `const mode = require("node:fs").readFileSync(0, "utf8").trim();
-async function run() {
-  {{first}} {
-    const value = {{promise}} (mode === "ok" ? Promise.resolve("done") : Promise.reject(new Error("unpublished diagnostic")));
-    console.log(value);
-  } {{failure}} {
-    console.log("failed");
+async function openActivity(page: Page, scenario: Scenario) {
+  const activity = new AssignmentPage(page)
+  await activity.open(scenario.bareCourseUuid, scenario.bareActivityUuid)
+  return activity
+}
+
+async function fillBlanks(page: Page, answers: Record<string, string>) {
+  for (const [id, value] of Object.entries(answers)) {
+    await blank(page, id).fill(value)
   }
 }
-run();`,
-            blanks: [
-              { id: 'first', mode: 'exact', answer: 'try' },
-              { id: 'promise', mode: 'exact', answer: 'await' },
-              { id: 'failure', mode: 'behavior' },
-            ],
-            test_cases: [
-              { id: 'success', stdin: 'ok', expectedStdout: 'done' },
-              { id: 'failure', stdin: 'fail', expectedStdout: 'failed', hidden: true },
-            ],
-          },
-        },
-      ],
+
+function readStoredGrade(scenario: Scenario) {
+  const { seeded: { activityId }, studentId } = scenario
+  if (!Number.isSafeInteger(activityId) || activityId <= 0 || !Number.isSafeInteger(studentId) || studentId <= 0) {
+    throw new Error('Invalid seeded activity or student ID')
+  }
+  const row = dbQuery(`
+    SELECT submission.submission_status, submission.attempt_number, submission.grade,
+           task_submission.grade, task_submission.manually_graded::int,
+           COALESCE(task_submission.task_submission->>'grading_pending_reason', '-'),
+           COALESCE(submission.grade_snapshot->'grade'->>'grade', '-'),
+           COALESCE(submission.grade_snapshot->'grade'->>'max_grade', '-')
+      FROM assignmentusersubmission AS submission
+      JOIN assignment ON assignment.id = submission.assignment_id
+      JOIN assignmenttask AS task ON task.assignment_id = assignment.id
+      JOIN assignmenttasksubmission AS task_submission
+        ON task_submission.assignment_task_id = task.id AND task_submission.user_id = submission.user_id
+     WHERE assignment.activity_id = ${activityId} AND submission.user_id = ${studentId}
+  `)
+  const fields = row.trim().split('\t')
+  expect(fields).toHaveLength(8)
+  const [status, attempt, grade, taskGrade, manuallyGraded, pendingReason, snapshotGrade, snapshotMax] = fields
+  return { status, attempt, grade, taskGrade, manuallyGraded, pendingReason, snapshotGrade, snapshotMax }
+}
+
+async function expectStoredGrade(activity: AssignmentPage, scenario: Scenario, grade: number, attempt: number, manual = false) {
+  await activity.expectGraded(grade)
+  expect(readStoredGrade(scenario)).toMatchObject({
+    status: 'GRADED',
+    attempt: String(attempt),
+    grade: String(grade),
+    taskGrade: String(grade),
+    manuallyGraded: manual ? '1' : '0',
+    snapshotGrade: String(grade),
+    snapshotMax: '100',
+    ...(!manual && { pendingReason: '-' }),
+  })
+}
+
+async function expectPending(page: Page, scenario: Scenario, attempt = 1) {
+  await expect(page.getByText(/grading server could not run the tests/)).toBeVisible()
+  const grade = readStoredGrade(scenario)
+  expect(grade).toMatchObject({
+    status: 'SUBMITTED', attempt: String(attempt), manuallyGraded: '0',
+    pendingReason: 'judge0_unavailable', snapshotGrade: '-',
+  })
+  return grade
+}
+
+test.describe('dedicated Judge0', () => {
+  test.skip(!liveGrading, 'Set E2E_CODE_BLANKS_LIVE=1 to run against the isolated grading runtime.')
+  test.use({ storageState: STUDENT_STATE })
+
+  for (const chapter of [10, 12] as const) {
+    test(`chapter ${chapter} grades an executed wrong answer at 0 and a retry at 100 across reloads`, { tag }, async ({ page }, testInfo) => {
+      test.setTimeout(300_000)
+      const { task, wrong, correct } = chapterTask(chapter)
+      const scenario = await seedChapter(chapter, 'grading', task)
+      allowCourses([scenario.seeded])
+
+      const activity = await openActivity(page, scenario)
+      await expect(blank(page, Object.keys(correct)[0])).toBeEditable()
+      await expect(activity.localConnect()).toHaveCount(0)
+      const beforeWrong = gradingConnections()
+      await fillBlanks(page, wrong)
+      await activity.submitForGrading(110_000)
+      await expectStoredGrade(activity, scenario, 0, 1)
+      expect(gradingConnections()).toBeGreaterThan(beforeWrong)
+      await page.reload()
+      await expectStoredGrade(activity, scenario, 0, 1)
+      await page.screenshot({ path: testInfo.outputPath(`chapter-${chapter}-first.png`) })
+
+      await activity.retry()
+      for (const id of Object.keys(correct)) {
+        await expect(blank(page, id)).toBeEditable()
+        await expect(blank(page, id)).toHaveValue('')
+      }
+      const beforeCorrect = gradingConnections()
+      await fillBlanks(page, correct)
+      await activity.submitForGrading(110_000)
+      await expectStoredGrade(activity, scenario, 100, 2)
+      expect(gradingConnections()).toBeGreaterThan(beforeCorrect)
+      await page.reload()
+      await expectStoredGrade(activity, scenario, 100, 2)
+      await page.screenshot({ path: testInfo.outputPath(`chapter-${chapter}-retry.png`) })
     })
-    const activity = new AssignmentPage(page)
-    await activity.open(scenario.bareCourseUuid, scenario.bareActivityUuid)
-    for (const [id, value] of Object.entries({
-      type: ' unknown ', operator: 'typeof', first: 'try', promise: 'await', failure: 'catch',
-    })) {
-      await blank(page, id).fill(value)
+  }
+
+  test('out-of-scope submissions and public PC practice make zero grading connections', { tag }, async ({ page }) => {
+    const { task, correct } = chapterTask(10)
+    const practice = await seedChapter(10, 'practice', task, true)
+    const excluded = await seedChapter(10, 'outside the grading allowlist', task)
+    allowCourses([practice.seeded])
+
+    const beforeExcluded = gradingConnections()
+    const excludedActivity = await openActivity(page, excluded)
+    await fillBlanks(page, correct)
+    await excludedActivity.submitForGrading()
+    await expectPending(page, excluded)
+    expect(gradingConnections()).toBe(beforeExcluded)
+
+    const beforePractice = gradingConnections()
+    const cases = task.contents.test_cases as Array<PracticeTest & { hidden?: boolean }>
+    const publicCases = cases.filter(({ hidden }) => !hidden)
+    expect(publicCases.length).toBeGreaterThan(0)
+    expect(publicCases.length).toBeLessThan(cases.length)
+    const sent = await mockPractice(page, publicCases)
+    const activity = await openActivity(page, practice)
+    const studentToken = await login(practice.student.email, practice.student.password)
+    const submissionPath = `/assignments/${practice.seeded.assignmentUuid}/submissions/me`
+    await fillBlanks(page, correct)
+    expect(await apiGet(submissionPath, studentToken)).toEqual([])
+
+    await activity.connectLocal(practiceKey)
+    await expect(page.getByText('Local language runtime is ready.', { exact: true })).toBeVisible()
+    expect(sent).toHaveLength(1)
+    await activity.runCodeTests()
+    await expect(page.getByText('Local practice results', { exact: true })).toBeVisible()
+
+    const source = String(task.contents.template).replace(/\{\{([A-Za-z][A-Za-z0-9_]*)\}\}/g, (_, id: string) => correct[id])
+    expect(sent.slice(1)).toEqual(publicCases.map(({ stdin }) => ({
+      language_id: typescriptId,
+      source_code: Buffer.from(source).toString('base64'),
+      stdin: Buffer.from(stdin).toString('base64'),
+    })))
+    expect(await apiGet(submissionPath, studentToken)).toEqual([])
+    expect(gradingConnections()).toBe(beforePractice)
+  })
+
+  test('recovery preserves pending work for manual finalization and auto-grades fresh work', { tag }, async ({ page, browser }, testInfo) => {
+    test.setTimeout(240_000)
+    const { task, correct } = chapterTask(12)
+    const pending = await seedChapter(12, 'outage', task)
+    const fresh = await seedChapter(12, 'after recovery', task)
+    allowCourses([pending.seeded, fresh.seeded])
+
+    const activity = await openActivity(page, pending)
+    await fillBlanks(page, correct)
+    const beforeOutage = gradingConnections()
+    setGradingConnected(false)
+    try {
+      await activity.submitForGrading(60_000)
+      await expectPending(page, pending)
+      expect(gradingConnections()).toBe(beforeOutage)
+    } finally {
+      setGradingConnected(true)
     }
-    // Submission waits for Judge0 to compile and run all four cases.
-    await activity.submitForGrading(60_000)
-    const token = await login(scenario.student.email, scenario.student.password)
-    await expect.poll(() => getMySubmission(scenario.seeded.assignmentUuid, token), { timeout: 60_000 })
-      .toMatchObject({ submission_status: 'GRADED', grade: 200 })
-    const grade = await getUserGrade(scenario.seeded.assignmentUuid, scenario.studentId, token)
-    expect(grade.percentage).toBe(100)
-    expect(JSON.stringify(grade)).not.toContain('unpublished diagnostic')
-    await page.screenshot({ path: testInfo.outputPath('code-blanks-judge0.png'), fullPage: true })
+
+    await page.reload()
+    const pendingGrade = await expectPending(page, pending)
+    expect(gradingConnections()).toBe(beforeOutage)
+
+    const teacherContext = await browser.newContext({ storageState: ADMIN_STATE, serviceWorkers: 'block' })
+    const manualGrade = 37
+    try {
+      await guardContext(teacherContext)
+      const teacher = await teacherContext.newPage()
+      const submissions = new TeacherSubmissionsPage(teacher)
+      await submissions.open(pending.bareAssignmentUuid)
+      const modal = await submissions.evaluateFirst()
+      const finalize = teacher.getByRole('button', { name: 'Finalize & Complete' })
+      const [rejected] = await Promise.all([
+        teacher.waitForResponse(response => response.request().method() === 'POST' &&
+          new URL(response.url()).pathname.endsWith(`/assignments/${pending.seeded.assignmentUuid}/submissions/${pending.studentId}/grade`)),
+        finalize.click(),
+      ])
+      expect(rejected.status()).toBe(409)
+      await expect(finalize).toBeEnabled()
+      expect(await expectPending(page, pending)).toEqual(pendingGrade)
+      expect(gradingConnections()).toBe(beforeOutage)
+
+      await modal.gradeFirstTaskNumeric(manualGrade)
+      expect(readStoredGrade(pending)).toMatchObject({
+        status: 'SUBMITTED', attempt: '1', taskGrade: String(manualGrade), manuallyGraded: '1',
+      })
+      await modal.finalizeAndComplete()
+      expect(gradingConnections()).toBe(beforeOutage)
+    } finally {
+      await teacherContext.close()
+    }
+
+    await page.reload()
+    await expectStoredGrade(activity, pending, manualGrade, 1, true)
+    await page.screenshot({ path: testInfo.outputPath('recovered-manual.png') })
+    expect(gradingConnections()).toBe(beforeOutage)
+
+    const freshActivity = await openActivity(page, fresh)
+    await fillBlanks(page, correct)
+    await freshActivity.submitForGrading(80_000)
+    await expectStoredGrade(freshActivity, fresh, 100, 1)
+    expect(gradingConnections()).toBeGreaterThan(beforeOutage)
+
+    // Roll back the course allowlist without restarting the application.
+    allowCourses([])
+    const beforeRollback = gradingConnections()
+    await freshActivity.retry()
+    await expect(blank(page, Object.keys(correct)[0])).toHaveValue('')
+    await fillBlanks(page, correct)
+    await freshActivity.submitForGrading()
+    await expectPending(page, fresh, 2)
+    await page.reload()
+    await expectPending(page, fresh, 2)
+    await page.screenshot({ path: testInfo.outputPath('rolled-back-pending.png') })
+    expect(gradingConnections()).toBe(beforeRollback)
+    expect(readStoredGrade(pending)).toMatchObject({ status: 'GRADED', grade: String(manualGrade) })
   })
 })
