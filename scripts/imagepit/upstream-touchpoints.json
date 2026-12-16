@@ -748,6 +748,18 @@
       "feature": "必須課題によるコース修了",
       "category": "挙動の変更",
       "reason": "設定コースの修了バッジから証明書取得の断定を外す"
+    },
+    {
+      "path": "apps/api/src/db/notifications.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "本人の修了通知の種別とコースへのリンクを登録"
+    },
+    {
+      "path": "apps/web/tests/notifications-format.test.mjs",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "独自翻訳を含めて通知種別と文言の対応を確認"
     }
   ],
   "added": [

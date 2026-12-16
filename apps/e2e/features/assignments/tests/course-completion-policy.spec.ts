@@ -71,6 +71,12 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
   await first.answer('expected')
   await last.answer('wrong')
 
+  async function checkInbox(expected: number) {
+    const result = await req('GET', `/notifications?org_id=${org.id}&type=imagepit_course_completed`, token)
+    const notices = result.items.filter((item: { data: { course_uuid: string } }) => item.data.course_uuid === uuid)
+    expect(notices).toHaveLength(expected)
+  }
+
   async function checkRun(reason?: string) {
     const run = await getRun(token, uuid)
     expect(run.status).toBe(reason ? 'STATUS_IN_PROGRESS' : 'STATUS_COMPLETED')
@@ -102,6 +108,7 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
     await teacher.reload()
     await expect(row).toContainText('Retry required')
     await expect(row.getByRole('cell', { name: '0/100', exact: true })).toBeVisible()
+    await checkInbox(0)
     await retryMe(token, last.id)
     await page.reload()
     await expect(page.getByText('Retry in progress', { exact: true })).toBeVisible()
@@ -109,6 +116,7 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
     await checkRun('pending')
     await last.grade()
     await checkRun()
+    await checkInbox(1)
     await teacher.reload()
     await expect(row).toContainText('Completed')
     await expect(row.getByRole('cell', { name: '100/100', exact: true })).toHaveCount(2)
@@ -123,6 +131,7 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
     await page.goto(end)
     await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Retry required', { exact: true })).toHaveCount(0)
+    await checkInbox(1)
   } finally {
     await fresh.close()
   }

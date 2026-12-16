@@ -1,4 +1,12 @@
 {
+  "notifications": {
+    "types": {
+      "imagepit_course_completed": "コース修了"
+    },
+    "copy": {
+      "imagepit_course_completed": "「{{course}}」を修了しました"
+    }
+  },
   "imagepit": {
     "completion": {
       "complete": "修了",

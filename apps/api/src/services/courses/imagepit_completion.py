@@ -27,6 +27,8 @@ from src.db.users import User
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
 from src.services.audit.audit import record_audit_event
+from src.services.notifications.emit import emit
+from src.services.notifications.events import course_path
 from src.services.webhooks.dispatch import dispatch_webhooks
 
 logger = logging.getLogger(__name__)
@@ -289,6 +291,13 @@ async def _notify(db: AsyncSession, course_id: int, user_id: int) -> None:
         (track, dict(event_name=name, user_id=user_id, properties={"course_uuid": course.course_uuid})),
         (record_audit_event, dict(event_type=UserAuditEventType.COURSE_COMPLETED, user_id=user_id,
                                   target_uuid=course.course_uuid, metadata={"course_name": course.name})),
+        # The committed transition is the deduplication boundary. A later re-pass
+        # must produce a new inbox entry even if the previous entry is unread.
+        (emit, dict(
+            db=db, type_="imagepit_course_completed", user_ids=[user_id], push=False,
+            title="You completed a course", body=course.name, params={"course": course.name},
+            path=course_path(course.course_uuid), data={"course_uuid": course.course_uuid},
+        )),
         (dispatch_webhooks, dict(event_name=name, data={
             "user": {"user_uuid": user.user_uuid, "email": user.email, "username": user.username},
             "course": {"course_uuid": course.course_uuid, "name": course.name},

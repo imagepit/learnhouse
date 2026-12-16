@@ -1,4 +1,12 @@
 {
+  "notifications": {
+    "types": {
+      "imagepit_course_completed": "Course completion"
+    },
+    "copy": {
+      "imagepit_course_completed": "You completed {{course}}"
+    }
+  },
   "imagepit": {
     "completion": {
       "complete": "Completed",

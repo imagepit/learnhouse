@@ -12,6 +12,7 @@ from src.db.courses.assignments import (
 )
 from src.db.courses.chapters import ChapterUpdateOrder
 from src.db.courses.imagepit_completion import CompletionSelection, CourseCompletionRule
+from src.db.notifications import Notification, NotificationPreference
 from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.trail_steps import TrailStep
 from src.db.trails import Trail
@@ -144,6 +145,47 @@ async def test_current_attempt_and_saved_grade_control_completion(
     sub.submission_status = Status.GRADED
     await db.flush()
     assert (await decision(db, enrolled)).completed
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_completion_notifies_only_the_learner_on_each_promotion(
+    db, course, enrolled, graded_submission, enabled, monkeypatch,
+):
+    from unittest.mock import Mock
+
+    for name in ("track", "record_audit_event", "dispatch_webhooks"):
+        monkeypatch.setattr(completion, name, AsyncMock())
+    push = Mock()
+    monkeypatch.setattr("src.services.notifications.push.schedule_push", push)
+    user_id = enrolled[1]
+    db.add(NotificationPreference(user_id=user_id, channels={"courses": {"in_app": enabled}}))
+    graded_submission.grade = 0
+    await db.commit()
+
+    async def inbox():
+        return (await db.exec(select(Notification).where(Notification.type == "imagepit_course_completed"))).all()
+
+    assert not await completion.commit_completion(db, *enrolled)
+    assert not await inbox()
+    for count in [1, 2]:
+        graded_submission.grade = 90
+        assert await completion.sync_completion(db, *enrolled)
+        assert len(await inbox()) == (count - 1 if enabled else 0)
+        await completion.commit_with_events(db)
+        assert await completion.commit_completion(db, *enrolled)
+        rows = await inbox()
+        assert len(rows) == (count if enabled else 0)
+        for row in rows:
+            assert (row.user_id, row.org_id, row.audience, row.category) == (user_id, course.org_id, "personal", "courses")
+            assert row.data == {
+                "course_uuid": course.course_uuid,
+                "params": {"course": course.name},
+                "path": "/course/" + course.course_uuid.removeprefix("course_"),
+            }
+        graded_submission.grade = 0
+        assert not await completion.commit_completion(db, *enrolled)
+    assert len(await inbox()) == (2 if enabled else 0)
+    push.assert_not_called()
 
 
 async def test_status_and_events_follow_committed_transitions_only(
