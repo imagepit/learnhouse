@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from uuid import uuid4
@@ -337,6 +337,7 @@ class Outline:
 class Lesson:
     document: dict
     content: dict
+    following_assignment_id: int | None = None
 
 
 @dataclass
@@ -651,6 +652,63 @@ def target_index(tree):
     return by_kind, by_document
 
 
+def link_paragraph(markdown, label, href):
+    lines = markdown.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    tokens = MARKDOWN.parse(markdown)
+    matches = [
+        token.map[0] for i, token in enumerate(tokens)
+        if token.type == "inline" and token.level == 1 and tokens[i - 1].type == "paragraph_open"
+        and token.content == label and token.map[1] == token.map[0] + 1
+        and len(token.children) == 1 and token.children[0].type == "text"
+        and lines[token.map[0]].strip() == label
+    ]
+    if len(matches) != 1:
+        raise CourseImportError(f"Expected one standalone assignment label: {label}")
+    lines[matches[0]] = f"[{label}]({href})"
+    return "\n".join(lines)
+
+
+def assignment_link_fields(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise CourseImportError("Duplicate assignment link field")
+    return dict(pairs)
+
+
+def bind_assignments(source, current, links):
+    if not current or not isinstance(links, list) or not links:
+        raise CourseImportError("Assignment links require an existing course and a non-empty JSON array")
+    chapters, _ = target_index(current)
+    practice = chapters.get("practice")
+    if not practice or not source.groups.get("practice"):
+        raise CourseImportError("Missing LearnHouse practice chapter")
+    lessons = indexed(source.groups["practice"], lambda lesson: lesson.document["id"], "practice documents")
+    activities = indexed((a for ch in current["chapters"] for a in ch["activities"]),
+                         lambda a: a["activity_uuid"], "activity UUIDs")
+    course = images.uuid_value(current["course_uuid"], "course_").removeprefix("course_")
+    used = set()
+    for link in links:
+        if not isinstance(link, dict) or set(link) != {"document_id", "activity_uuid", "label"}:
+            raise CourseImportError("Expected document_id, activity_uuid and label in each assignment link")
+        doc = images.uuid_value(link["document_id"])
+        uuid = images.uuid_value(link["activity_uuid"], "activity_")
+        label = link["label"]
+        if not isinstance(label, str) or not label.strip() or re.search(r"[\[\]\\\r\n]", label):
+            raise CourseImportError("Expected a single plain-text assignment label")
+        lesson = lessons.get(doc)
+        if not lesson or lesson.following_assignment_id is not None or uuid in used:
+            raise CourseImportError(f"Missing practice document or duplicate assignment link: {doc}")
+        target = activities.get(uuid)
+        if (not target or target not in practice["activities"] or target["course_id"] != current["id"]
+                or target["activity_type"] != "TYPE_ASSIGNMENT" or outline_metadata(target)
+                or (target.get("extra_metadata") or {}).get("outlineQuiz")):
+            raise CourseImportError(f"Expected a manual assignment in this course's practice chapter: {uuid}")
+        used.add(uuid)
+        href = f"/course/{course}/activity/{uuid.removeprefix('activity_')}"
+        content = activity_content(link_paragraph(lesson.document["text"], label, href))
+        lessons[doc] = Lesson(lesson.document, content, target["id"])
+    return replace(source, groups={**source.groups, "practice": list(lessons.values())})
+
+
 def dry_run_counts(source, tree):
     by_kind, by_document = target_index(tree)
     lessons = [lesson for group in source.groups.values() for lesson in group]
@@ -681,13 +739,15 @@ def import_course(api, source, current, images_by_document):
                 chapter["id"], lesson, images_by_document[document_id], by_document.get(document_id),
             )
             ordered[chapter["id"]].append(activity["id"])
+            if lesson.following_assignment_id is not None:
+                ordered[chapter["id"]].append(lesson.following_assignment_id)
             saved_activities[document_id] = activity
             added |= document_id not in by_document
 
     # The order endpoint unlinks omitted entries. Include the whole current tree.
     chapters = api.tree(course_uuid)["chapters"]
     by_id = {row["id"]: row for row in chapters}
-    imported_ids = {row["id"] for row in saved_activities.values()}
+    imported_ids = {activity_id for ids in ordered.values() for activity_id in ids}
     if imported_ids - {row["id"] for chapter in chapters for row in chapter["activities"]}:
         raise CourseImportError("LearnHouse did not return all imported activities in the editable course tree")
     desired = [by_id[chapter_id] for chapter_id in ordered]
@@ -916,6 +976,7 @@ def main():
     parser.add_argument("--apply", action="store_true", help="Write activity metadata when migrating the old catalog")
     parser.add_argument("--dry-run", action="store_true", help="Only count proposed changes and image references")
     probes = parser.add_mutually_exclusive_group()
+    probes.add_argument("--assignment-links", type=Path, help="JSON links from practice documents to existing assignments")
     probes.add_argument("--quizzes-only", action="store_true", help="Add confirmation quizzes to the existing course")
     probes.add_argument("--migrate-image-catalog", type=Path, help="Verify or migrate an exported legacy catalog.json")
     probes.add_argument("--check-r2-object", metavar="KEY", help="Check HEAD and ranged GET on an existing outline-originals object")
@@ -989,6 +1050,10 @@ def main():
             return
         source = read_course(outline, registry_id)
         current = api.find_course(source.binding)
+        if args.assignment_links:
+            links = json.loads(args.assignment_links.read_text(encoding="utf-8"),
+                               object_pairs_hook=assignment_link_fields)
+            source = bind_assignments(source, current, links)
         if args.dry_run:
             print(json.dumps(dry_run_counts(source, current)))
             return
