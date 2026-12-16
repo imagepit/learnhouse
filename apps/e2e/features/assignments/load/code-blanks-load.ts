@@ -152,16 +152,33 @@ async function prepare(page: Page, seeded: SeededAssignment, answers: Record<str
   await page.getByRole('button', { name: 'Submit Assignment', exact: true }).waitFor({ state: 'visible' })
 }
 
-async function submit(page: Page, assignmentUuid: string, timeout: number): Promise<Submission> {
+// Clicking at once is insufficient: draft saves can delay individual POSTs.
+// Hold each browser's original request until every learner has reached it.
+export function submissionBarrier(size: number, timeoutMs = 25_000) {
+  let arrived = 0
+  let release: (ready: boolean) => void
+  const ready = new Promise<boolean>(resolve => { release = resolve })
+  const timer = setTimeout(() => release(false), timeoutMs)
+  return () => {
+    if (++arrived === size) {
+      clearTimeout(timer)
+      release(true)
+    }
+    return ready
+  }
+}
+
+async function submit(page: Page, assignmentUuid: string, timeout: number, join: () => Promise<boolean>): Promise<Submission> {
   const pathname = `/api/v1/assignments/${assignmentUuid}/submissions`
   const isSubmission = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === pathname
   const observed: Submission = { posts: 0 }
-  const onRequest = (request: Request) => {
-    if (!isSubmission(request)) return
-    observed.posts++
-    observed.startedAt ??= performance.now()
-  }
-  page.on('request', onRequest)
+  await page.route(url => url.pathname === pathname, async route => {
+    if (!isSubmission(route.request())) return route.fallback()
+    if (++observed.posts !== 1 || !await join()) return route.abort('failed')
+    observed.startedAt = performance.now()
+    // Delegate to the context's same-origin and redirect checks.
+    return route.fallback()
+  })
   const clickedAt = performance.now()
   try {
     const [reply, click] = await Promise.allSettled([
@@ -186,8 +203,6 @@ async function submit(page: Page, assignmentUuid: string, timeout: number): Prom
     }
   } catch {
     // Keep partial measurements and let the batch fail after all learners settle.
-  } finally {
-    page.off('request', onRequest)
   }
   return observed
 }
@@ -236,7 +251,8 @@ async function runTrial(admin: string, org: SeededAssignment['org'], learners: L
     const connectionsBefore = gradingConnections()
     // The POST waits for the case executions and the grading commit. Join all
     // responses and read the stored results before allowing the next course.
-    const observations = await Promise.all(pages.map(page => submit(page, seeded.assignmentUuid, cases * 30_000 + 30_000)))
+    const join = submissionBarrier(pages.length)
+    const observations = await Promise.all(pages.map(page => submit(page, seeded.assignmentUuid, cases * 30_000 + 30_000, join)))
     const tcpConnections = gradingConnections() - connectionsBefore
 
     stage = 'DB reconciliation'

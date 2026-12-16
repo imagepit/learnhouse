@@ -312,6 +312,18 @@ if (import.meta.main && process.argv[2] === '--runtime-fixture') {
     isolatedProcess('loginContext')
   })
 
+  test('only a complete group releases submissions and a late arrival cannot reopen it', async () => {
+    const { submissionBarrier } = await import('./load/code-blanks-load')
+    const join = submissionBarrier(3)
+    const first = join()
+    const second = join()
+    assert.equal(await Promise.race([first, second, Promise.resolve('waiting')]), 'waiting')
+    assert.deepEqual(await Promise.all([first, second, join()]), [true, true, true])
+    const incomplete = submissionBarrier(2, 10)
+    assert.equal(await incomplete(), false)
+    assert.equal(await incomplete(), false)
+  })
+
   test('assertIsolatedRuntime blocks writes before installing the guard when identity checks fail', () => {
     isolatedProcess('assertIsolatedRuntime')
   })
