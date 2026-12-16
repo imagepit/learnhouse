@@ -1,6 +1,11 @@
 'use client'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
+import { focusManager } from '@tanstack/react-query'
+import { useLHSession } from '@components/Contexts/LHSessionContext'
+import { useTrail } from '@/hooks/queries/useTrail'
 import { getUriWithOrg } from '@services/config/config'
+import { findCompletionRun } from '@/lib/courses/completion'
+import { getCourseCompletion } from '@/lib/courses/imagepitCompletion'
 
 // One model of "where the learner is in the course", shared by the progress
 // indicator, its outline popover and the phone bottom bar, so they always
@@ -27,14 +32,32 @@ export type ProgressChapter = {
 
 const cleanActivity = (uuid?: string) => uuid?.replace('activity_', '') ?? ''
 
+export function useCourseTrail(orgId?: number) {
+  const session = useLHSession()
+  const signedIn = !!session?.data?.tokens?.access_token
+  const trail = useTrail(orgId)
+  const { refetch } = trail
+
+  useEffect(() => {
+    if (!orgId || !signedIn) return
+    const refresh = () => { void refetch({ cancelRefetch: false }) }
+    refresh()
+    return focusManager.subscribe((focused) => { if (focused) refresh() })
+  }, [orgId, signedIn, refetch])
+
+  return { ...trail, data: signedIn ? trail.data : undefined, isError: signedIn && trail.isError }
+}
+
 export function useCourseProgress({
   course,
   trailData,
+  trailUnavailable,
   orgslug,
   currentActivityId,
 }: {
   course: any
   trailData?: any
+  trailUnavailable?: boolean
   orgslug: string
   currentActivityId?: string
 }) {
@@ -43,9 +66,7 @@ export function useCourseProgress({
     const base = getUriWithOrg(orgslug, '') + `/course/${courseUuid}`
     const currentId = cleanActivity(currentActivityId)
 
-    const run = (Array.isArray(trailData?.runs) ? trailData.runs : []).find(
-      (r: any) => String(r?.course?.course_uuid ?? '').replace('course_', '') === courseUuid
-    )
+    const run = findCompletionRun(trailData, courseUuid)
     const doneIds = new Set<number>(
       (Array.isArray(run?.steps) ? run.steps : []).filter((s: any) => s?.complete === true).map((s: any) => s.activity_id)
     )
@@ -90,6 +111,7 @@ export function useCourseProgress({
 
     const completedCount = flat.filter((a) => a.done).length
     const total = flat.length
+    const completion = getCourseCompletion(run, total > 0 && completedCount === total, trailUnavailable)
     const prev = currentIndex > 0 ? flat[currentIndex - 1] : null
     const next = currentIndex >= 0 && currentIndex < total - 1 ? flat[currentIndex + 1] : null
 
@@ -103,13 +125,14 @@ export function useCourseProgress({
       completedCount,
       total,
       percent: total > 0 ? (completedCount / total) * 100 : 0,
-      isCourseCompleted: total > 0 && completedCount === total,
+      completion,
+      isCourseCompleted: completion.completed,
       prev,
       next,
       isLast: currentIndex >= 0 && currentIndex === total - 1,
       endHref: `${base}/activity/end`,
     }
-  }, [course, trailData, orgslug, currentActivityId])
+  }, [course, trailData, trailUnavailable, orgslug, currentActivityId])
 }
 
 export type CourseProgressModel = ReturnType<typeof useCourseProgress>

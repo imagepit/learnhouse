@@ -3,15 +3,18 @@ import pytest
 from sqlalchemy import text
 from sqlmodel import select
 
+from src.db.courses.activities import ActivityTypeEnum
 from src.db.courses.assignments import AssignmentUserSubmission, AssignmentUserSubmissionStatus, GradingTypeEnum
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
 from src.db.trail_runs import StatusEnum, TrailRun
+from src.db.trail_steps import TrailStep
 from src.db.trails import Trail
 from src.db.users import PublicUser
 from src.security.rbac import AccessAction, check_resource_access
 from src.services.courses.course_gradebook import get_course_gradebook, read_course_gradebook
+from src.services.courses.imagepit_completion import set_policy
 
 
 async def enroll_learner(db, course, learner, status=StatusEnum.STATUS_IN_PROGRESS):
@@ -40,6 +43,9 @@ async def test_gradebook_only_includes_enrolled_members_and_preserves_zero(
     pending = gradebook.learners[0].results[0]
     assert pending.status == AssignmentUserSubmissionStatus.SUBMITTED
     assert pending.display_grade is None
+    assert gradebook.completion_policy.required_assignment_uuids == []
+    assert gradebook.completion_policy.locked
+    assert gradebook.learners[0].completion is None
 
     user_submission.submission_status = AssignmentUserSubmissionStatus.GRADED
     await db.commit()
@@ -50,6 +56,64 @@ async def test_gradebook_only_includes_enrolled_members_and_preserves_zero(
     await db.commit()
     gradebook = await read_course_gradebook(course, db)
     assert gradebook.learners[0].results[0].display_grade == "Fail (0/100)"
+
+
+async def test_gradebook_completion_policy_and_current_attempt(
+    db, course, activity, assignment, assignment_task, regular_user,
+):
+    activity.activity_type = ActivityTypeEnum.TYPE_ASSIGNMENT
+    await db.commit()
+    gradebook = await read_course_gradebook(course, db)
+    assert gradebook.learners == []
+    assert gradebook.completion_policy.model_dump() == {
+        "required_assignment_uuids": [],
+        "eligible_assignment_uuids": [assignment.assignment_uuid],
+        "locked": False,
+    }
+    policy = await set_policy(db, course, [assignment.assignment_uuid])
+    gradebook = await read_course_gradebook(course, db)
+    assert gradebook.learners == []
+    assert gradebook.completion_policy == policy
+
+    await enroll_learner(db, course, regular_user)
+    await db.flush()
+    run = (await db.exec(select(TrailRun).where(TrailRun.user_id == regular_user.id))).one()
+    db.add(TrailStep(
+        complete=True, teacher_verified=False, grade="", trailrun_id=run.id,
+        trail_id=run.trail_id, activity_id=activity.id, course_id=course.id,
+        org_id=course.org_id, user_id=regular_user.id, creation_date="", update_date="",
+    ))
+    # A previously passed attempt cannot satisfy the requirement after a retry.
+    await db.execute(text(
+        "CREATE TEMP TABLE assignmentusersubmission AS SELECT * FROM main.assignmentusersubmission"
+    ))
+    previous = AssignmentUserSubmission(
+        user_id=regular_user.id, assignment_id=assignment.id, grade=80, attempt_number=1,
+        submission_status=AssignmentUserSubmissionStatus.GRADED,
+        assignmentusersubmission_uuid="aus_previous", creation_date="", update_date="",
+    )
+    current = AssignmentUserSubmission.model_validate(previous, update={
+        "id": 2, "attempt_number": 2, "grade": 0, "assignmentusersubmission_uuid": "aus_current",
+    })
+    previous.id = 1
+    db.add_all([previous, current])
+    for status, points, expected_grade, reasons in (
+        (AssignmentUserSubmissionStatus.PENDING, 0, None, ["retrying"]),
+        (AssignmentUserSubmissionStatus.SUBMITTED, 0, None, ["pending"]),
+        (AssignmentUserSubmissionStatus.GRADED, 0, "0/100", ["failed"]),
+        (AssignmentUserSubmissionStatus.GRADED, 80, "80/100", []),
+    ):
+        current.submission_status = status
+        current.grade = points
+        await db.commit()
+
+        gradebook = await read_course_gradebook(course, db)
+        assert gradebook.completion_policy.locked
+        [learner] = gradebook.learners
+        assert learner.completion.model_dump() == {"completed": not reasons, "reasons": reasons}
+        [result] = learner.results
+        assert result.status == status
+        assert result.display_grade == expected_grade
 
 
 async def test_gradebook_excludes_cancelled_enrollments(db, course, regular_user, admin_user):

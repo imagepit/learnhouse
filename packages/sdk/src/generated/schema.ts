@@ -4250,6 +4250,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{course_uuid}/gradebook/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Completion Policy */
+        get: operations["read_completion_policy_api_v1_courses__course_uuid__gradebook_completion_get"];
+        /** Update Completion Policy */
+        put: operations["update_completion_policy_api_v1_courses__course_uuid__gradebook_completion_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/{course_uuid}/gradebook/report-cohorts": {
         parameters: {
             query?: never;
@@ -18722,6 +18740,27 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** CompletionPolicy */
+        CompletionPolicy: {
+            /** Required Assignment Uuids */
+            required_assignment_uuids: string[];
+            /** Eligible Assignment Uuids */
+            eligible_assignment_uuids: string[];
+            /** Locked */
+            locked: boolean;
+        };
+        /** CompletionResult */
+        CompletionResult: {
+            /** Completed */
+            completed: boolean;
+            /** Reasons */
+            reasons: ("incomplete" | "not_submitted" | "retrying" | "pending" | "failed" | "unavailable" | "paused" | "cancelled")[];
+        };
+        /** CompletionSelection */
+        CompletionSelection: {
+            /** Required Assignment Uuids */
+            required_assignment_uuids: string[];
+        };
         /** ContributionSummary */
         ContributionSummary: {
             /**
@@ -18983,6 +19022,7 @@ export interface components {
             assignments: components["schemas"]["GradebookAssignment"][];
             /** Learners */
             learners: components["schemas"]["GradebookLearner"][];
+            completion_policy: components["schemas"]["CompletionPolicy"];
         };
         /** CourseOrgConfig */
         CourseOrgConfig: {
@@ -21895,6 +21935,7 @@ export interface components {
             username: string;
             /** Results */
             results: components["schemas"]["GradebookResult"][];
+            completion?: components["schemas"]["CompletionResult"] | null;
         };
         /** GradebookResult */
         GradebookResult: {
@@ -27482,6 +27523,7 @@ export interface components {
         };
         /** TrailRunRead */
         TrailRunRead: {
+            completion?: components["schemas"]["CompletionResult"] | null;
             /** Id */
             id?: number | null;
             /** Data */
@@ -40386,6 +40428,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CourseGradebook"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_completion_policy_api_v1_courses__course_uuid__gradebook_completion_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletionPolicy"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_completion_policy_api_v1_courses__course_uuid__gradebook_completion_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletionSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletionPolicy"];
                 };
             };
             /** @description Validation Error */

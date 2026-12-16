@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { findCourseRun, getCourseEndProgress } from "../components/Pages/Activity/courseEndProgress.ts";
+import { getTrailCourseCompletion } from "../lib/courses/completion.ts";
 
 const activity = (id, extra = {}) => ({ id, activity_uuid: `activity_a${id}`, name: `Lesson ${id}`, ...extra });
 const course = {
@@ -52,6 +53,17 @@ describe("course-end progress", () => {
     expect(p.percent).toBe(100);
     expect(p.next).toBeNull();
     expect(p.completedAt?.getDate()).toBe(3);
+  });
+
+  test("a failed required assignment leaves the lesson count at 100%", () => {
+    const finishedLessons = trail([step(1), step(2), step(3), step(4)]);
+    finishedLessons.runs[0].completion = { completed: false, reasons: ["failed"] };
+    expect(getCourseEndProgress(course, finishedLessons)).toMatchObject({
+      completed: true, done: 4, total: 4, percent: 100, next: null,
+    });
+    expect(getTrailCourseCompletion(finishedLessons, course)).toMatchObject({
+      completed: false, reasons: ["failed"],
+    });
   });
 
   test("no trail and no chapters", () => {

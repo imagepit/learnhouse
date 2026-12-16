@@ -18,6 +18,11 @@ from src.services.courses.certifications import (
     is_course_fully_completed,
     sync_trailrun_status,
 )
+from src.services.courses.imagepit_completion import (
+    commit_completion,
+    completion_results,
+    lock_enrollment,
+)
 from src.services.analytics.analytics import track
 from src.services.analytics import events as analytics_events
 from src.services.audit.audit import record_audit_event
@@ -43,6 +48,9 @@ async def _build_trail_read(
 
     trail_run_ids = [tr.id for tr in trail_runs_raw]
     course_ids = list({tr.course_id for tr in trail_runs_raw})
+    completion = await completion_results(
+        db_session, ((run.course_id, run.user_id) for run in trail_runs_raw)
+    )
 
     # Batch fetch all courses needed
     course_map: dict[int, Course] = {}
@@ -93,6 +101,7 @@ async def _build_trail_read(
             course=course.model_dump() if course else {},
             steps=[],
             course_total_steps=course_total_steps_map.get(tr.course_id, 0) if with_course_info else 0,
+            completion=completion.get((tr.course_id, tr.user_id)),
         )
 
         # Attach steps with course data (expunge to avoid dirty-tracking the data override)
@@ -367,6 +376,10 @@ async def add_activity_to_trail(
     trailrun = (await db_session.execute(statement)).scalars().first()
 
     if not trailrun:
+        await lock_enrollment(db_session, course.id)
+        trailrun = (await db_session.execute(statement)).scalars().first()
+
+    if not trailrun:
         trailrun = TrailRun(
             trail_id=trail.id if trail.id is not None else 0,
             course_id=course.id if course.id is not None else 0,
@@ -376,9 +389,7 @@ async def add_activity_to_trail(
             update_date=str(datetime.now()),
         )
         db_session.add(trailrun)
-        # No refresh: the insert returns the id and the session keeps the rest
-        # loaded across the commit (expire_on_commit=False).
-        await db_session.commit()
+        await db_session.flush()
 
     statement = select(TrailStep).where(
         TrailStep.trailrun_id == trailrun.id, TrailStep.activity_id == activity.id, TrailStep.user_id == user.id
@@ -401,7 +412,8 @@ async def add_activity_to_trail(
             update_date=str(datetime.now()),
         )
         db_session.add(trailstep)
-        await db_session.commit()
+
+    completion = await commit_completion(db_session, course.id, user.id, request)
 
     # Only track on first completion to avoid duplicates on re-visits
     if is_new_completion:
@@ -436,24 +448,11 @@ async def add_activity_to_trail(
             },
         )
 
-    # Fire COURSE_COMPLETED when this specific activity completion pushed the
-    # course over the finish line. Two conditions:
-    #   1. This call actually added a new TrailStep (is_new_completion), so
-    #      it represents a real transition, not a re-visit of an already-done
-    #      activity.
-    #   2. All activities in the course now have completed TrailSteps.
-    #
-    # We intentionally do NOT use ``check_course_completion_and_create_certificate``'s
-    # return value here because it only reports True when a new certificate
-    # row is created; courses without a configured certification would never
-    # fire this webhook otherwise. See that function's docstring for context.
     course_was_completed = False
-    if is_new_completion and course and course.id:
+    if completion is None and is_new_completion:
         course_was_completed = await is_course_fully_completed(user.id, course.id, db_session)
 
-    # Always run the certificate side effect when the course is complete,
-    # regardless of whether a cert is configured (the function no-ops if none).
-    if course_was_completed and course and course.id:
+    if completion is not None or course_was_completed:
         try:
             await check_course_completion_and_create_certificate(
                 request, user.id, course.id, db_session
@@ -462,9 +461,7 @@ async def add_activity_to_trail(
             # Certificate creation must not block the webhook dispatch.
             pass
 
-        # Flip the enrollment row to COMPLETED so analytics/enrollment counts
-        # match reality. Kept OUTSIDE the certificate try/except above so a
-        # cert failure never leaves a completed course stuck "in progress".
+    if course_was_completed:
         await sync_trailrun_status(user.id, course.id, db_session)
 
     if is_new_completion and course.id:
@@ -545,12 +542,12 @@ async def remove_activity_from_trail(
 
     if trail_step:
         await db_session.delete(trail_step)
-        await db_session.commit()
-        # Completion may have been lost, so demote the enrollment back to
-        # in-progress so counts stay accurate.
-        if course.id:
+        completion = await commit_completion(db_session, course.id, user.id, request)
+        if completion is None:
             await sync_trailrun_status(user.id, course.id, db_session)
-            notify_ee_learner_progress(user.id, course.id)
+        else:
+            await check_course_completion_and_create_certificate(request, user.id, course.id, db_session)
+        notify_ee_learner_progress(user.id, course.id)
 
     # Get updated trail data
     statement = select(TrailRun).where(TrailRun.trail_id == trail.id, TrailRun.user_id == user.id)
@@ -601,23 +598,26 @@ async def add_course_to_trail(
         course.org_id, user.id, request, user, db_session
     )
 
+    await lock_enrollment(db_session, course.id)
     statement = select(TrailRun).where(
-        TrailRun.trail_id == trail.id, TrailRun.course_id == course.id, TrailRun.user_id == user.id
+        TrailRun.course_id == course.id, TrailRun.user_id == user.id
     )
     trail_run = (await db_session.execute(statement)).scalars().first()
 
-    if not trail_run:
-        trail_run = TrailRun(
-            trail_id=trail.id if trail.id is not None else 0,
-            course_id=course.id if course.id is not None else 0,
-            org_id=course.org_id,
-            user_id=user.id,
-            creation_date=str(datetime.now()),
-            update_date=str(datetime.now()),
+    if trail_run:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="TrailRun already exists"
         )
-        db_session.add(trail_run)
-        await db_session.commit()
-        await db_session.refresh(trail_run)
+    trail_run = TrailRun(
+        trail_id=trail.id if trail.id is not None else 0,
+        course_id=course.id if course.id is not None else 0,
+        org_id=course.org_id,
+        user_id=user.id,
+        creation_date=str(datetime.now()),
+        update_date=str(datetime.now()),
+    )
+    db_session.add(trail_run)
+    await db_session.commit()
 
     # Track course enrollment
     await track(
@@ -693,7 +693,9 @@ async def remove_course_from_trail(
             TrailStep.user_id == user.id,
         )
     )
-    await db_session.commit()
+    completion = await commit_completion(db_session, course.id, user.id, request)
+    if completion is not None:
+        await check_course_completion_and_create_certificate(request, user.id, course.id, db_session)
     notify_ee_learner_progress(user.id, course.id)
 
     # Only a real enrollment that was removed counts as leaving the course.

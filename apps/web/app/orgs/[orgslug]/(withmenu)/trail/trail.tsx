@@ -12,7 +12,7 @@ import MyAssignments from '@components/Pages/Trail/MyAssignments'
 import { getMyAssignments } from '@services/courses/assignments'
 import { activityByDay, learningStreak, summarizeRuns } from '@components/Pages/Trail/trailStats'
 import { useNextActivities } from '@components/Pages/Trail/useNextActivity'
-import { useTrail } from '@/hooks/queries/useTrail'
+import { useCourseTrail } from '@components/Pages/Courses/courseProgress'
 import React, { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
@@ -41,10 +41,10 @@ function Trail(params: any) {
   const playsEnabled = features?.playgrounds?.enabled === true
 
   // Only fetch trail data if courses feature is enabled; shares cache with course/activity pages
-  const { data: trail } = useTrail(isCoursesEnabled ? orgID : undefined)
+  const { data: trail, isError: trailUnavailable, refetch } = useCourseTrail(isCoursesEnabled ? orgID : undefined)
   useTrackView(AnalyticsEvent.TrailViewed, { runs_count: trail?.runs?.length ?? 0 }, !!trail)
 
-  const summaries = useMemo(() => summarizeRuns(trail), [trail])
+  const summaries = useMemo(() => summarizeRuns(trail, trailUnavailable), [trail, trailUnavailable])
   const byDay = useMemo(() => activityByDay(trail), [trail])
   const streak = useMemo(() => learningStreak(byDay), [byDay])
 
@@ -128,7 +128,9 @@ function Trail(params: any) {
             accessToken={access_token}
             summaries={summaries}
             nextByCourse={nextByCourse}
-            loading={!trail}
+            trailUnavailable={trailUnavailable}
+            onRefresh={() => void refetch()}
+            loading={!trail && !trailUnavailable}
           />
 
           {(showAssignments || (trail && summaries.length > 0)) && (

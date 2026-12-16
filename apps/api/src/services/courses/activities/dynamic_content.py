@@ -64,6 +64,7 @@ class RenderContext:
     enrolled_on: date | None = None
     days_enrolled: int | None = None
     progress_completed: int = 0
+    completion_override: bool | None = None
     progress_total: int = 0
     completed_activity_uuids: frozenset[str] = frozenset()
     # Certificates, assignments and communities: what the learner did elsewhere in LearnHouse.
@@ -91,6 +92,8 @@ class RenderContext:
 
     @property
     def course_completed(self) -> bool:
+        if self.completion_override is not None:
+            return self.completion_override
         return self.progress_total > 0 and self.progress_completed >= self.progress_total
 
 

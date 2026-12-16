@@ -242,6 +242,14 @@ async def test_summary_brings_learning_together(
     assert summary["recent"][0]["metadata"] == {"course_name": "Test Course"}
     assert "ip" not in summary["recent"][0]
 
+    # Losing a required link must not turn a full progress bar into completion.
+    from src.db.courses.imagepit_completion import CourseCompletionRule
+    db.add(CourseCompletionRule(course_id=course.id, required_assignment_uuids=["missing"]))
+    await db.commit()
+    updated = await get_member_summary(org.id, uid, admin_user, db)
+    item = next(row for row in updated["courses"] if row["course_uuid"] == course.course_uuid)
+    assert item["progress"] == 100 and item["completed"] is False
+
     assert summary["security"]["mfa_enabled"] is True
     assert summary["security"]["mfa_enabled_at"] == "2026-01-01"
     assert summary["security"]["can_reset_mfa"] is True

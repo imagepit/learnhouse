@@ -13791,6 +13791,98 @@
         }
       }
     },
+    "/api/v1/courses/{course_uuid}/gradebook/completion": {
+      "get": {
+        "tags": [
+          "courses"
+        ],
+        "summary": "Read Completion Policy",
+        "operationId": "read_completion_policy_api_v1_courses__course_uuid__gradebook_completion_get",
+        "parameters": [
+          {
+            "name": "course_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Course Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionPolicy"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "courses"
+        ],
+        "summary": "Update Completion Policy",
+        "operationId": "update_completion_policy_api_v1_courses__course_uuid__gradebook_completion_put",
+        "parameters": [
+          {
+            "name": "course_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Course Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletionSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionPolicy"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/courses/{course_uuid}/gradebook/report-cohorts": {
       "get": {
         "tags": [
@@ -58855,6 +58947,82 @@
         "type": "object",
         "title": "CommunityUpdate"
       },
+      "CompletionPolicy": {
+        "properties": {
+          "required_assignment_uuids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required Assignment Uuids"
+          },
+          "eligible_assignment_uuids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Eligible Assignment Uuids"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "required_assignment_uuids",
+          "eligible_assignment_uuids",
+          "locked"
+        ],
+        "title": "CompletionPolicy"
+      },
+      "CompletionResult": {
+        "properties": {
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "incomplete",
+                "not_submitted",
+                "retrying",
+                "pending",
+                "failed",
+                "unavailable",
+                "paused",
+                "cancelled"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "completed",
+          "reasons"
+        ],
+        "title": "CompletionResult"
+      },
+      "CompletionSelection": {
+        "properties": {
+          "required_assignment_uuids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required Assignment Uuids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "required_assignment_uuids"
+        ],
+        "title": "CompletionSelection"
+      },
       "ContributionSummary": {
         "properties": {
           "pending_suggestions": {
@@ -59490,13 +59658,17 @@
             },
             "type": "array",
             "title": "Learners"
+          },
+          "completion_policy": {
+            "$ref": "#/components/schemas/CompletionPolicy"
           }
         },
         "type": "object",
         "required": [
           "chapters",
           "assignments",
-          "learners"
+          "learners",
+          "completion_policy"
         ],
         "title": "CourseGradebook"
       },
@@ -66520,6 +66692,16 @@
             },
             "type": "array",
             "title": "Results"
+          },
+          "completion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompletionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -80092,6 +80274,16 @@
       },
       "TrailRunRead": {
         "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompletionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "anyOf": [
               {

@@ -519,3 +519,18 @@ def test_new_specs_follow_conventions():
     for name in ("list_course_learners", "get_learner_progress", "get_course_stats"):
         assert registry.get(name).toolset == "teaching"
     assert registry.get("get_course_stats").feature is None
+
+
+async def test_required_work_controls_roster_report_and_stats(registry, db, org, admin_user, setup, course):
+    from src.db.courses.imagepit_completion import CourseCompletionRule
+
+    db.add(CourseCompletionRule(course_id=course.id, required_assignment_uuids=["missing"]))
+    await db.commit()
+    ctx = ctx_for(db, org, admin_user)
+    args = {"course_uuid": course.course_uuid}
+    roster = ok(await call(registry, ctx, "list_course_learners", args))
+    report = ok(await call(registry, ctx, "get_learner_progress", {**args, "user_uuid": "user_regular"}))
+    stats = ok(await call(registry, ctx, "get_course_stats", args))
+    assert roster["summary"]["completed"] == 0
+    assert report["summary"]["courses_completed"] == 0
+    assert stats["summary"]["completion_rate"] == 0

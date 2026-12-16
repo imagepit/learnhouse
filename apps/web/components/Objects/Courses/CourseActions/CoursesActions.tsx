@@ -26,6 +26,7 @@ import { useContentLanguage } from '@/hooks/useContentLanguage'
 import { useTranslation } from 'react-i18next'
 import { useLHAnalytics, AnalyticsEvent } from '@services/analytics'
 import { withNextParam } from '@/lib/auth/nextParam'
+import type { CourseCompletion } from '@/lib/courses/imagepitCompletion'
 
 interface CourseRun {
   status: string
@@ -62,9 +63,10 @@ interface CourseActionsProps {
     org_id: number
   }
   trailData?: any
+  completion: CourseCompletion
 }
 
-function CoursesActions({ courseuuid, orgslug, course, trailData }: CourseActionsProps) {
+function CoursesActions({ courseuuid, orgslug, course, trailData, completion }: CourseActionsProps) {
   const { t } = useTranslation()
   const router = useRouter()
   const session = useLHSession() as any
@@ -267,7 +269,6 @@ function CoursesActions({ courseuuid, orgslug, course, trailData }: CourseAction
   const run = isStarted || null
   const completedActivities = (run?.steps ?? []).filter((step: any) => step.complete).length
   const progressPercentage = totalActivities > 0 ? Math.round((completedActivities / totalActivities) * 100) : 0
-  const isCourseCompleted = totalActivities > 0 && completedActivities >= totalActivities
 
   const openProgress = () => {
     track(AnalyticsEvent.CourseProgressViewed, {
@@ -353,10 +354,10 @@ function CoursesActions({ courseuuid, orgslug, course, trailData }: CourseAction
       </div>
     )
 
-  const certificateHint = showCertificate ? (
+  const certificateHint = completion.source === 'legacy' && showCertificate ? (
     <div className="flex items-center gap-2 text-xs text-neutral-500">
-      <Medal size={15} className={isCourseCompleted ? 'text-amber-500' : 'text-neutral-400'} />
-      {isCourseCompleted
+      <Medal size={15} className={completion.completed ? 'text-amber-500' : 'text-neutral-400'} />
+      {completion.completed
         ? t('courses.course_completed_exclamation')
         : t('learner.course.certificate_hint', 'Finish every activity to earn a certificate.')}
     </div>
@@ -485,9 +486,14 @@ function CoursesActions({ courseuuid, orgslug, course, trailData }: CourseAction
         </Button>
       )}
 
-      {(certificateHint || isStarted || course.open_to_contributors) && (
+      {(certificateHint || completion.source === 'configured' || isStarted || course.open_to_contributors) && (
         <div className="mt-4 pt-4 border-t border-neutral-100 space-y-3">
           {certificateHint}
+          {completion.source === 'configured' && (
+            <Chip tone={completion.completed ? 'emerald' : 'neutral'}>
+              {completion.completed ? t('imagepit.completion.complete') : t('imagepit.completion.inProgress')}
+            </Chip>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             {renderContributor()}
             {isStarted && leaveButton}

@@ -46,6 +46,7 @@ from src.db.user_organizations import UserOrganization
 from src.security.rbac import AccessAction
 from src.services.ai.tools import refs, results
 from src.services.ai.tools.base import ActionTier, ToolContext, ToolSpec
+from src.services.courses.imagepit_completion import completion_results
 from src.services.ai.tools.learners import (
     OPEN_BUCKETS,
     AssignmentWork,
@@ -207,12 +208,13 @@ async def _course_view(ctx: ToolContext, p: GetCourseStatsParams, course: Course
     last_steps = await last_step_by_user(ctx, course.id, enrolled) if enrolled else {}
     with_cert, earned = await certificate_state(ctx, [course.id], enrolled)
 
+    decisions = await completion_results(ctx.db_session, ((course.id, uid) for uid in enrolled))
     percents, completed, not_started, active_7 = [], 0, 0, 0
     week_ago = datetime.now() - timedelta(days=7)
     for run in runs:
         n = len(done.get(run.user_id, ()))
         percents.append(round(n / len(ids) * 100, 1) if ids else 0.0)
-        if is_complete(run, n, len(ids)):
+        if is_complete(run, n, len(ids), decisions):
             completed += 1
         elif n == 0:
             not_started += 1

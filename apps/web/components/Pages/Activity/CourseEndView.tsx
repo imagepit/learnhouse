@@ -16,7 +16,7 @@ import {
 } from '@phosphor-icons/react';
 import Link from 'next/link';
 // IMAGEPIT: Show learner grading independently of course progress.
-import ImagepitCourseGrading from '@components/Pages/Courses/ImagepitCourseGrading';
+import ImagepitCourseGrading, { AssignmentGradingSummary } from '@components/Pages/Courses/ImagepitCourseGrading';
 import { getUriWithOrg, getAbsoluteUriWithOrg } from '@services/config/config';
 import { getCourseThumbnailMediaDirectory } from '@services/media/media';
 import { useWindowSize } from 'usehooks-ts';
@@ -32,12 +32,15 @@ import {
   CERTIFICATE_CAPTURE_WIDTH,
 } from '@services/courses/certificateDownload';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import { courseEndFlags, getCourseEndConfig, resolveCourseEndButton, resolveSecondaryButton, type CourseEndButton } from './courseEndConfig';
 import { findCourseRun, getCourseEndProgress } from './courseEndProgress';
 import ThumbnailImage from '@components/Objects/Thumbnails/ThumbnailImage';
 import { useMyPaths } from '@/hooks/queries/usePaths';
 import { coursePath } from '@/lib/seo/paths';
-import { Panel, Skeleton, buttonClass } from '@/design';
+import { Button, Panel, Skeleton, buttonClass } from '@/design';
+import { getCourseCompletion } from '@/lib/courses/imagepitCompletion';
+import { queryKeys } from '@/lib/query/keys';
 import CompanyContextChip from '@ee/components/Companies/CompanyContextChip'
 
 interface CourseEndViewProps {
@@ -47,6 +50,9 @@ interface CourseEndViewProps {
   thumbnailImage: string;
   course: any;
   trailData: any;
+  trailUnavailable: boolean;
+  refreshingTrail: boolean;
+  refreshTrail: () => void;
 }
 
 // The API stores "2026-11-04 22:54:15.878736"; Safari needs the "T".
@@ -62,15 +68,15 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
   courseUuid,
   thumbnailImage,
   course,
-  trailData
+  trailData,
+  trailUnavailable,
+  refreshingTrail,
+  refreshTrail,
 }) => {
   const { t, i18n } = useTranslation();
   const { width, height } = useWindowSize();
   const org = useOrg() as any;
   const session = useLHSession() as any;
-  const [userCertificate, setUserCertificate] = useState<any>(null);
-  const [isLoadingCertificate, setIsLoadingCertificate] = useState(false);
-  const [certificateError, setCertificateError] = useState<string | null>(null);
   // Offscreen, fixed-width render of the certificate used as the PDF source.
   // The visible copy is fluid (narrower on mobile), so capturing it directly
   // would make the exported file depend on the viewer's screen.
@@ -88,6 +94,10 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
 
   const courseHref = getUriWithOrg(orgslug, coursePath({ slug: course?.slug, course_uuid: courseUuid }));
   const cleanCourseUuid = courseUuid.replace('course_', '');
+  const run = findCourseRun(trailData, courseUuid);
+  const progress = useMemo(() => getCourseEndProgress(course, trailData), [course, trailData]);
+  const completion = getCourseCompletion(run, progress.completed, trailUnavailable);
+  const isCourseCompleted = completion.completed;
 
   // Certificate copy is hidden only when this course definitively has no
   // certification. While the answer is loading (or if the request failed)
@@ -99,6 +109,25 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
     isLoading: isLoadingCertificationStatus,
   } = useCourseCertification(courseUuid);
   const showCertificateUI = certificationEnabled || certificationUnknown;
+
+  const contentLang = useContentLanguage();
+  const token = session?.data?.tokens?.access_token;
+  const canFetchCertificate = isCourseCompleted && contentLang.ready && !!org?.id && !!token
+    && !isLoadingCertificationStatus && showCertificateUI;
+  const certificate = useQuery({
+    queryKey: [...queryKeys.certifications.byCourse(`course_${cleanCourseUuid}`), org?.id, session?.data?.user?.id, contentLang.lang],
+    queryFn: async () => {
+      const result = await getUserCertificates(`course_${cleanCourseUuid}`, org.id, token, contentLang.lang || undefined);
+      if (!result.success) throw new Error('Certificate request failed');
+      return result.data?.[0] ?? null;
+    },
+    enabled: canFetchCertificate,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+  });
+  const isLoadingCertificate = canFetchCertificate && (certificate.isPending || certificate.isFetching);
+  const userCertificate = canFetchCertificate && !isLoadingCertificate && !certificate.isError ? certificate.data : null;
+  const certificateError = certificate.isError ? t('certificate.failed_load_certificates') : null;
 
   // Recipient's display name for the certificate (full name -> username ->
   // session user). Empty when unknown so the "Presented to" line is skipped.
@@ -116,58 +145,6 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
   const verifyPath = `/certificates/${certificateUuid}/verify`;
   // Absolute: encoded in the QR code on the certificate PDF, scanned outside the app
   const qrCodeLink = getAbsoluteUriWithOrg(orgslug, verifyPath);
-
-  // Done / total, per chapter, the first unfinished activity and when the
-  // last one was finished: all from the structure + trail already loaded.
-  const progress = useMemo(() => getCourseEndProgress(course, trailData), [course, trailData]);
-  const isCourseCompleted = !!trailData && progress.completed;
-
-  // Course name on the certificate in the learner's content language (published translation).
-  const contentLang = useContentLanguage();
-
-  // Fetch user certificate when course is completed
-  useEffect(() => {
-    const fetchUserCertificate = async () => {
-      if (!isCourseCompleted || !contentLang.ready) return;
-
-      // Nothing to fetch until we know the course certifies at all, and
-      // nothing to fetch ever if it does not.
-      if (isLoadingCertificationStatus || !showCertificateUI) return;
-
-      if (!session?.data?.tokens?.access_token) {
-        setCertificateError(t('auth.authenticate_to_contribute')); // Reusing an auth error key
-        return;
-      }
-
-      if (!org?.id) {
-        return; // Wait for org to be available
-      }
-
-      setIsLoadingCertificate(true);
-      setCertificateError(null);
-      try {
-        const result = await getUserCertificates(
-          `course_${cleanCourseUuid}`,
-          org.id,
-          session.data.tokens.access_token,
-          contentLang.lang || undefined
-        );
-
-        if (result.success && result.data && result.data.length > 0) {
-          setUserCertificate(result.data[0]);
-        } else {
-          setCertificateError(t('certificate.no_certificate'));
-        }
-      } catch (error) {
-        console.error('Error fetching user certificate:', error);
-        setCertificateError(t('certificate.failed_load_certificates'));
-      } finally {
-        setIsLoadingCertificate(false);
-      }
-    };
-
-    fetchUserCertificate();
-  }, [isCourseCompleted, cleanCourseUuid, session?.data?.tokens?.access_token, org?.id, isLoadingCertificationStatus, showCertificateUI, contentLang.lang, contentLang.ready]);
 
   // The PDF is rasterised from a hidden, fixed-width render of the same
   // <CertificatePreview> the learner sees (see `certificateCaptureRef`), so
@@ -234,14 +211,15 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
 
   // "Completed on …": the certificate's award date, else the last finished activity.
   const completedOn = useMemo(() => {
-    const date = parseApiDate(userCertificate?.certificate_user?.created_at) || progress.completedAt;
+    const date = parseApiDate(userCertificate?.certificate_user?.created_at)
+      || (completion.source === 'legacy' ? progress.completedAt : null);
     if (!date) return null;
     try {
       return new Intl.DateTimeFormat(i18n.language || undefined, { dateStyle: 'long' }).format(date);
     } catch {
       return date.toLocaleDateString();
     }
-  }, [userCertificate, progress.completedAt, i18n.language]);
+  }, [userCertificate, completion.source, progress.completedAt, i18n.language]);
 
   // Next course in a learning path that contains this one (Paths orgs only).
   const pathsEnabled = org?.config?.config?.resolved_features?.paths?.enabled === true;
@@ -369,12 +347,18 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
           {header(
             <>
               <CheckCircle size={14} weight="fill" className="shrink-0" />
-              <span className="truncate" dir="auto">{courseEndTitle || t('courses.end.completed', 'Course completed')}</span>
+              <span className="truncate" dir="auto">{courseEndTitle || (completion.source === 'configured'
+                ? t('imagepit.completion.complete') : t('courses.end.completed', 'Course completed'))}</span>
             </>,
             completedOn ? t('courses.end.completed_on', { defaultValue: 'Completed on {{date}}', date: completedOn }) : null,
           )}
 
-          <ImagepitCourseGrading course={course} orgslug={orgslug} />
+          <AssignmentGradingSummary
+            course={course}
+            orgslug={orgslug}
+            pendingOnly={completion.source === 'configured'}
+            onRefresh={refreshTrail}
+          />
 
           {courseEndMessage && (
             <blockquote className="border-s-2 border-neutral-200 ps-4 text-sm leading-relaxed text-neutral-600 whitespace-pre-line break-words">
@@ -447,7 +431,7 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
                   <Certificate size={18} />
                 </span>
                 <p className="text-sm text-neutral-600">
-                  {certificateError || t('certificate.no_certificate_available')}
+                  {certificateError || t('certificate.no_certificate')}
                 </p>
               </Panel>
             )
@@ -456,6 +440,19 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-1">
             <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:order-2 sm:ms-auto min-w-0">
               {onward}
+              {completion.source === 'configured' && (
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  disabled={refreshingTrail || isLoadingCertificate}
+                  onClick={() => {
+                    refreshTrail();
+                    if (canFetchCertificate) void certificate.refetch();
+                  }}
+                >
+                  {t('imagepit.completion.refresh')}
+                </Button>
+              )}
             </div>
             {showBackButton && (
               <Link href={courseHref} className={buttonClass('ghost', 'lg', 'sm:order-1 sm:-ms-2')}>
@@ -480,7 +477,8 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
       {backdrop}
       <div className="mx-auto w-full max-w-2xl flex flex-col gap-5 pt-2 pb-10 sm:pt-10">
         {header(
-          <span>{t('trail.courses.in_progress', 'In progress')}</span>,
+          <span>{completion.source === 'legacy'
+            ? t('trail.courses.in_progress', 'In progress') : t('imagepit.completion.inProgress')}</span>,
           t('courses.completed_of', { completed: progress.done, total: progress.total }),
         )}
 
@@ -489,7 +487,7 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
             <div className="text-[26px] font-bold leading-none tracking-tight tabular-nums text-neutral-900">
               {progress.percent}%
             </div>
-            {showCertificateUI && (
+            {completion.source === 'legacy' && showCertificateUI && (
               <p className="flex items-center gap-1.5 text-xs text-neutral-500 text-end">
                 <Certificate size={14} className="shrink-0" />
                 <span>{t('courses.unlock_certificate_message')}</span>
@@ -528,7 +526,15 @@ const CourseEndView: React.FC<CourseEndViewProps> = ({
           </div>
         </Panel>
 
-        {findCourseRun(trailData, courseUuid) && <ImagepitCourseGrading course={course} orgslug={orgslug} />}
+        {(run || trailUnavailable) && (
+          <ImagepitCourseGrading
+            course={course}
+            orgslug={orgslug}
+            completion={completion}
+            onRefresh={refreshTrail}
+            refreshing={refreshingTrail}
+          />
+        )}
 
         {progress.chapters.length > 0 && (
           <Panel as="ol" divided className="lh-t-card" aria-label={t('courses.chapters')}>

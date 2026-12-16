@@ -126,7 +126,7 @@ function ChapterMarker({ ch, active }: { ch: ProgressChapter; active: boolean })
 }
 
 // The trophy at the end of the track: the course-end / certificate view.
-function CertificationBadge({ href, isCompleted }: { href: string; isCompleted: boolean }) {
+function CertificationBadge({ href, isCompleted, legacy }: { href: string; isCompleted: boolean; legacy: boolean }) {
   const { t } = useTranslation()
   return (
     <ToolTip
@@ -137,16 +137,18 @@ function CertificationBadge({ href, isCompleted }: { href: string; isCompleted: 
           <p className="text-sm font-medium text-neutral-900">
             {isCompleted ? t('courses.course_completed_exclamation') : t('courses.course_completion')}
           </p>
-          <p className="mt-0.5 text-xs text-neutral-500">
-            {isCompleted ? t('certificate.view_certificate') : t('courses.unlock_certificate_message')}
-          </p>
+          {legacy && (
+            <p className="mt-0.5 text-xs text-neutral-500">
+              {isCompleted ? t('certificate.view_certificate') : t('courses.unlock_certificate_message')}
+            </p>
+          )}
         </TooltipCard>
       }
     >
       <Link
         href={href}
         prefetch={false}
-        aria-label={isCompleted ? t('certificate.view_certificate') : t('courses.course_completion')}
+        aria-label={legacy && isCompleted ? t('certificate.view_certificate') : t('courses.course_completion')}
         className={`h-5 w-5 shrink-0 rounded-full inline-flex items-center justify-center transition-colors ${
           isCompleted ? 'bg-amber-400 text-white hover:bg-amber-500' : 'bg-white text-neutral-400 ring-1 ring-inset ring-neutral-300'
         }`}
@@ -434,7 +436,7 @@ function ActivityIndicators(props: Props) {
           })}
           {showCertificationBadge && (
             <li className="shrink-0 flex items-center ps-1">
-              <CertificationBadge href={endHref} isCompleted={model.isCourseCompleted} />
+              <CertificationBadge href={endHref} isCompleted={model.isCourseCompleted} legacy={model.completion.source === 'legacy'} />
             </li>
           )}
         </ol>

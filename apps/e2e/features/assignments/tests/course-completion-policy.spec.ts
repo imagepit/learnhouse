@@ -1,0 +1,129 @@
+import { expect, test } from '../../../core/fixtures'
+import { ADMIN_STATE, STUDENT_STATE, sharedStudent } from '../../../core/sharedAuth'
+import { ADMIN_EMAIL, ADMIN_PASSWORD } from '../../../core/instance'
+import { uiLogin } from '../../../core/auth'
+import { req } from '../../../core/client'
+import {
+  completeActivity, coursePath, createChapter, createCourse, createDynamicActivity, enroll, getRun,
+} from '../../learner/api'
+import { shortDoc } from '../../learner/content'
+import { getOrg, login, retryMe, saveTaskSubmission, submitAssignment, TaskContents } from '../api'
+
+test.use({ storageState: ADMIN_STATE, trace: 'off', video: 'off' })
+
+test('required work gates completion at 26 of 26 across grading, retry and a new session', {
+  tag: '@imagepit',
+}, async ({ page: teacher, browser }) => {
+  test.setTimeout(180_000)
+  const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
+  const student = sharedStudent()
+  const token = await login(student.email, student.password)
+  const org = await getOrg()
+  const course = await createCourse(admin, org, { name: 'Required exercises' })
+  const uuid = course.course_uuid
+  const chapter = await createChapter(admin, org, course.id)
+  const overview = coursePath(uuid)
+  const end = overview + '/activity/end'
+  const gradebook = '/dash/courses/course/' + uuid.replace(/^course_/, '') + '/gradebook'
+  const lessons = []
+  for (let i = 1; i <= 24; i++) {
+    lessons.push(await createDynamicActivity(admin, org, chapter.id, 'Lesson ' + i, shortDoc('Lesson ' + i)))
+  }
+
+  async function exercise(title: string, automatic: boolean) {
+    const activity = await req('POST', `/activities/?coursechapter_id=${chapter.id}&org_id=${org.id}`, admin, {
+      name: title, activity_type: 'TYPE_ASSIGNMENT', activity_sub_type: 'SUBTYPE_ASSIGNMENT_ANY',
+      chapter_id: chapter.id, published: true,
+    })
+    const assignment = await req('POST', '/assignments/', admin, {
+      title, description: title, published: true, grading_type: 'NUMERIC', due_date: '2099-12-31',
+      org_id: org.id, course_id: course.id, chapter_id: chapter.id, activity_id: activity.id,
+      auto_grading: automatic, allow_retries: true, max_retries: 3,
+    })
+    const id = assignment.assignment_uuid
+    const task = await req('POST', `/assignments/${id}/tasks`, admin, {
+      title, description: title, hint: '', assignment_type: 'SHORT_ANSWER', max_grade_value: 100,
+      contents: TaskContents.shortAnswer(['expected']),
+    })
+    await req('PUT', `/assignments/${id}`, admin, { published: true })
+    return {
+      id,
+      async answer(answer: string) {
+        await saveTaskSubmission(token, id, task.assignment_task_uuid, { answer })
+        await submitAssignment(token, id)
+      },
+      grade: () => req('POST', `/assignments/${id}/submissions/${student.id}/grade`, admin, {}),
+    }
+  }
+
+  const first = await exercise('Automatic exercise', true)
+  const last = await exercise('Instructor exercise', false)
+  await teacher.goto(gradebook)
+  const choice = teacher.getByRole('checkbox', { name: /Instructor exercise/ })
+  await teacher.getByRole('checkbox', { name: /Automatic exercise/ }).check()
+  await choice.check()
+  await teacher.getByRole('button', { name: 'Save completion requirements' }).click()
+  await expect(teacher.getByText('Completion requirements saved.')).toBeVisible()
+  await enroll(token, uuid)
+  // Different activities can finish in parallel in separate browser tabs.
+  await Promise.all(lessons.slice(0, 2).map(lesson => completeActivity(token, lesson.activity_uuid)))
+  for (const lesson of lessons.slice(2)) await completeActivity(token, lesson.activity_uuid)
+  await first.answer('expected')
+  await last.answer('wrong')
+
+  async function checkRun(reason?: string) {
+    const run = await getRun(token, uuid)
+    expect(run.status).toBe(reason ? 'STATUS_IN_PROGRESS' : 'STATUS_COMPLETED')
+    expect(run.completion).toEqual({ completed: !reason, reasons: reason ? [reason] : [] })
+    expect(run.steps.filter((s: { complete: boolean }) => s.complete)).toHaveLength(26)
+  }
+  await checkRun('pending')
+  await teacher.reload()
+  await expect(choice).toBeDisabled()
+  const row = teacher.getByRole('row').filter({ hasText: student.username })
+  await expect(row).toContainText('Awaiting grading')
+
+  const context = await browser.newContext({ storageState: STUDENT_STATE })
+  try {
+    const page = await context.newPage()
+    for (const path of [overview, end]) {
+      await page.goto(path)
+      await expect(page.getByText('Awaiting grading', { exact: true }).first()).toBeVisible()
+      await expect(page.getByText('Course completed', { exact: true })).toHaveCount(0)
+      const pending = page.getByRole('region', { name: 'Assignment grading' })
+      await expect(pending.getByRole('link', { name: 'Instructor exercise' })).toBeVisible()
+      await expect(pending.getByRole('link')).toHaveCount(1)
+    }
+    await last.grade()
+    await checkRun('failed')
+    await page.getByRole('button', { name: 'Reload completion status' }).click()
+    await expect(page.getByText('Retry required', { exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Assignment grading' })).toHaveCount(0)
+    await teacher.reload()
+    await expect(row).toContainText('Retry required')
+    await expect(row.getByRole('cell', { name: '0/100', exact: true })).toBeVisible()
+    await retryMe(token, last.id)
+    await page.reload()
+    await expect(page.getByText('Retry in progress', { exact: true })).toBeVisible()
+    await last.answer('expected')
+    await checkRun('pending')
+    await last.grade()
+    await checkRun()
+    await teacher.reload()
+    await expect(row).toContainText('Completed')
+    await expect(row.getByRole('cell', { name: '100/100', exact: true })).toHaveCount(2)
+  } finally {
+    await context.close()
+  }
+
+  const fresh = await browser.newContext({ storageState: undefined })
+  try {
+    const page = await fresh.newPage()
+    await uiLogin(page, student.email, student.password)
+    await page.goto(end)
+    await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('Retry required', { exact: true })).toHaveCount(0)
+  } finally {
+    await fresh.close()
+  }
+})

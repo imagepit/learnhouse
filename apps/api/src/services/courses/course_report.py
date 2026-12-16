@@ -128,6 +128,27 @@ _SUBMISSION_LABELS = {
     AssignmentUserSubmissionStatus.GRADED: "採点済み",
 }
 
+_COMPLETION_REASONS = {
+    "incomplete": "未完了の教材あり",
+    "not_submitted": "未提出",
+    "retrying": "再挑戦中",
+    "pending": "採点待ち",
+    "failed": "再挑戦が必要",
+    "unavailable": "要確認",
+    "paused": "休止中",
+    "cancelled": "取消済み",
+}
+
+
+def _completion_columns(learner: GradebookLearner) -> tuple[str, str]:
+    completion = learner.completion
+    if completion is None:
+        return "未修了", _COMPLETION_REASONS["unavailable"]
+    if completion.completed:
+        return "修了", ""
+    reasons = "、".join(_COMPLETION_REASONS.get(reason, _COMPLETION_REASONS["unavailable"]) for reason in completion.reasons)
+    return "未修了", reasons
+
 
 def _assignment_results(report: CourseReport, learner: GradebookLearner) -> Iterator[str]:
     results = {result.assignment_uuid: result for result in learner.results}
@@ -147,6 +168,7 @@ def _assignment_results(report: CourseReport, learner: GradebookLearner) -> Iter
 def render_course_report_csv(report: CourseReport) -> bytes:
     output = StringIO(newline="")
     writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+    has_completion_policy = bool(report.gradebook.completion_policy.required_assignment_uuids)
 
     def row(fields: Iterable[str]) -> None:
         writer.writerow(
@@ -154,12 +176,16 @@ def render_course_report_csv(report: CourseReport) -> bytes:
             for field in fields
         )
 
-    row(["企業", "開催回", "受講者", "完了教材数", "全教材数",
-         *(assignment.title for assignment in report.gradebook.assignments)])
+    row([
+        "企業", "開催回", "受講者", "完了教材数", "全教材数",
+        *(["修了状態", "未修了理由"] if has_completion_policy else []),
+        *(assignment.title for assignment in report.gradebook.assignments),
+    ])
     for learner in report.gradebook.learners:
         row([
             report.cohort.company, report.cohort.session, learner.username,
             str(report.completed.get(learner.user_id, 0)), str(report.total_activities),
+            *(_completion_columns(learner) if has_completion_policy else ()),
             *_assignment_results(report, learner),
         ])
     return output.getvalue().encode("utf-8-sig")
@@ -190,6 +216,7 @@ def render_course_report(report: CourseReport) -> bytes:
     line(f"開催回　{_pdf_label(report.cohort.session)}")
     line(f"対象　{len(report.gradebook.learners)}名")
     chapter_names = {chapter.id: chapter.name for chapter in report.gradebook.chapters}
+    has_completion_policy = bool(report.gradebook.completion_policy.required_assignment_uuids)
     for learner in report.gradebook.learners:
         if pdf.will_page_break(39):
             pdf.add_page()
@@ -199,6 +226,11 @@ def render_course_report(report: CourseReport) -> bytes:
         total = report.total_activities
         progress = f"{count}/{total}件（{count / total:.0%}）" if total else "対象教材なし"
         line(f"受講進捗　{progress}")
+        if has_completion_policy:
+            status, reasons = _completion_columns(learner)
+            line(f"修了状態　{status}")
+            if reasons:
+                line(f"未修了理由　{reasons}")
         if not report.gradebook.assignments:
             line("成績対象の課題なし")
             continue

@@ -30,6 +30,8 @@ export default function MyCourses({
   orgId,
   accessToken,
   summaries,
+  trailUnavailable,
+  onRefresh,
   nextByCourse,
   loading,
 }: {
@@ -37,6 +39,8 @@ export default function MyCourses({
   orgId?: number
   accessToken?: string
   summaries: RunSummary[]
+  trailUnavailable: boolean
+  onRefresh: () => void
   nextByCourse: Record<string, NextActivity | null>
   loading: boolean
 }) {
@@ -162,6 +166,10 @@ export default function MyCourses({
             </div>
           ))}
         </div>
+      ) : trailUnavailable && !summaries.length ? (
+        <button type="button" onClick={onRefresh} className={buttonClass('secondary', 'md')}>
+          {t('imagepit.completion.refresh')}
+        </button>
       ) : summaries.length === 0 ? (
         <TrailEmpty
           icon={<BookOpen size={22} />}
@@ -185,7 +193,7 @@ export default function MyCourses({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {visible.map((s) => (
-            <TrailCourseCard key={s.courseUuid} run={s.run} course={s.course} orgslug={orgslug} nextActivity={nextFor(s)} />
+            <TrailCourseCard trailUnavailable={trailUnavailable} key={s.courseUuid} run={s.run} course={s.course} orgslug={orgslug} nextActivity={nextFor(s)} />
           ))}
         </div>
       )}

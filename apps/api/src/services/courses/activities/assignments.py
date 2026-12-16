@@ -4,7 +4,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 from uuid import uuid4
 
 try:
@@ -80,6 +80,7 @@ from src.services.courses.activities.quiz_modes import (
     score_question,
 )
 from src.services.trail.trail import check_trail_presence
+from src.services.courses import imagepit_completion
 from src.services.courses.certifications import (
     check_course_completion_and_create_certificate,
     is_course_fully_completed,
@@ -1418,6 +1419,11 @@ async def update_assignment(
     # RBAC check
     await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.UPDATE)
 
+    if getattr(assignment_object, "ungraded", None) or assignment_object.published is False:
+        await imagepit_completion.guard_required(
+            db_session, course.id, assignment_id=assignment.id
+        )
+
     # Update only the fields that were passed in. Non-None values are applied;
     # a null is normally read as "not sent" rather than "clear this", because
     # every optional field on AssignmentUpdate defaults to None.
@@ -1630,6 +1636,10 @@ async def delete_assignment(
     # RBAC check
     await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
 
+    await imagepit_completion.guard_required(
+        db_session, course.id, assignment_id=assignment.id
+    )
+
     # Feature usage
     await decrease_feature_usage("assignments", course.org_id, db_session)
 
@@ -1682,6 +1692,10 @@ async def delete_assignment_from_activity_uuid(
 
     # RBAC check
     await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
+
+    await imagepit_completion.guard_required(
+        db_session, course.id, assignment_id=assignment.id
+    )
 
      # Feature usage
     await decrease_feature_usage("assignments", course.org_id, db_session)
@@ -2061,6 +2075,29 @@ async def put_assignment_task_submission_file(
         return {"file_uuid": name_in_disk}
 
 
+async def _guard_task_points_change(
+    db_session: AsyncSession, assignment: Assignment, task: AssignmentTask, new_points: int
+) -> None:
+    # Serialize reductions with policy writes and other reductions. Two edits
+    # to separate tasks can otherwise each observe the other's positive points.
+    await db_session.execute(
+        select(Course.id).where(Course.id == assignment.course_id).with_for_update(key_share=True)
+    )
+    remaining_points = (await db_session.execute(
+        select(func.coalesce(func.sum(AssignmentTask.max_grade_value), 0)).where(
+            AssignmentTask.assignment_id == assignment.id,
+            AssignmentTask.course_id == assignment.course_id,
+            AssignmentTask.id != task.id,
+        )
+    )).scalar_one()
+    if task.course_id == assignment.course_id:
+        remaining_points += new_points
+    if remaining_points <= 0:
+        await imagepit_completion.guard_required(
+            db_session, assignment.course_id, assignment_id=assignment.id
+        )
+
+
 async def update_assignment_task(
     request: Request,
     assignment_task_uuid: str,
@@ -2102,6 +2139,11 @@ async def update_assignment_task(
 
     # RBAC check
     await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.UPDATE)
+
+    if assignment_task_object.max_grade_value is not None:
+        await _guard_task_points_change(
+            db_session, assignment, assignment_task, assignment_task_object.max_grade_value
+        )
 
     if (code_blanks.is_code_blanks(assignment_task.contents)
             or code_blanks.is_code_blanks(assignment_task_object.contents)):
@@ -2262,6 +2304,8 @@ async def delete_assignment_task(
     # RBAC check
     await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
 
+    await _guard_task_points_change(db_session, assignment, assignment_task, 0)
+
     # Delete Assignment Task
     if code_blanks.is_code_blanks(assignment_task.contents):
         await _lock_assignment(assignment.id, db_session)
@@ -2303,7 +2347,13 @@ async def _reconcile_certificate_after_grade_change(
     """
     if not course.id:
         return
+    has_rule = await imagepit_completion.configured(db_session, course.id)
     try:
+        if has_rule:
+            await check_course_completion_and_create_certificate(request, user_id, course.id, db_session)
+            await db_session.commit()
+            return
+
         passed = await are_course_assignments_passed(user_id, course.id, db_session)
         if not passed:
             await revoke_user_certificate(
@@ -2340,16 +2390,18 @@ async def _regrade_graded_submissions(
     regraded learner's certificate is reconciled: revoked if they now fail,
     reissued if they now pass. Pass ``request`` to enable reissue.
     """
-    graded = (await db_session.execute(
+    submissions = (await db_session.execute(
         select(AssignmentUserSubmission).where(
             AssignmentUserSubmission.assignment_id == assignment.id,
-            AssignmentUserSubmission.submission_status
-            == AssignmentUserSubmissionStatus.GRADED,
-        )
+        ).order_by(*imagepit_completion.submission_order())
     )).scalars().all()
 
-    for submission in graded:
-        if submission.user_id is None:
+    seen = set()
+    for submission in submissions:
+        if submission.user_id is None or submission.user_id in seen:
+            continue
+        seen.add(submission.user_id)
+        if submission.submission_status != AssignmentUserSubmissionStatus.GRADED:
             continue
         try:
             result = await _apply_grade_and_finalize(
@@ -2361,6 +2413,8 @@ async def _regrade_graded_submissions(
                 overall_feedback=None,
                 auto_graded=True,
                 dispatch_webhook=False,
+                request=request,
+                preserve_snapshot=True,
             )
         except Exception:
             logger.exception(
@@ -3137,55 +3191,59 @@ async def delete_assignment_task_submission(
     # RBAC check
     await check_resource_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
 
-    # Delete Assignment Task Submission
     deleted_user_id = assignment_task_submission.user_id
-    if code_blanks.is_code_blanks(assignment_task_submission.task_submission):
+    has_rule = await imagepit_completion.configured(db_session, course.id)
+    versioned = code_blanks.is_code_blanks(assignment_task_submission.task_submission)
+    if versioned:
         await _lock_assignment(assignment.id, db_session)
-        attempt = (await db_session.execute(
-            select(AssignmentUserSubmission).where(
-                AssignmentUserSubmission.user_id == deleted_user_id,
-                AssignmentUserSubmission.assignment_id == assignment.id,
-            )
-        )).scalars().first()
-        if attempt is not None and attempt.submission_status in _HANDED_IN_STATUSES:
-            raise HTTPException(409, "Reject the whole attempt to remove its submitted answers.")
-    await db_session.delete(assignment_task_submission)
-    await db_session.commit()
 
-    # Removing one per-task answer changes the learner's aggregate for this
-    # assignment. If their overall submission was already GRADED, its stored
-    # grade (and any certificate that depended on it) is now stale. Recompute
-    # and reconcile, the same as when a whole task is deleted.
-    if deleted_user_id is not None:
-        graded_submission = (await db_session.execute(
-            select(AssignmentUserSubmission).where(
-                AssignmentUserSubmission.assignment_id == assignment.id,
-                AssignmentUserSubmission.user_id == deleted_user_id,
-                AssignmentUserSubmission.submission_status
-                == AssignmentUserSubmissionStatus.GRADED,
+    # Lock the attempt before deleting any of its answers. Concurrent grading
+    # or retry takes the same lock before writing to those answers.
+    attempt_query = select(AssignmentUserSubmission).where(
+        AssignmentUserSubmission.assignment_id == assignment.id,
+        AssignmentUserSubmission.user_id == deleted_user_id,
+    ).order_by(*imagepit_completion.submission_order())
+    attempt = (await db_session.execute(
+        attempt_query.with_for_update() if has_rule or versioned else attempt_query
+    )).scalars().first()
+    if versioned and attempt is not None and attempt.submission_status in _HANDED_IN_STATUSES:
+        raise HTTPException(409, "Reject the whole attempt to remove its submitted answers.")
+
+    await db_session.delete(assignment_task_submission)
+    if has_rule and deleted_user_id is not None:
+        await db_session.flush()
+        if attempt is None or attempt.submission_status != AssignmentUserSubmissionStatus.GRADED:
+            await imagepit_completion.commit_completion(db_session, course.id, deleted_user_id, request)
+    else:
+        await db_session.commit()
+
+    if attempt is not None and attempt.submission_status == AssignmentUserSubmissionStatus.GRADED:
+        try:
+            result = await _apply_grade_and_finalize(
+                assignment=assignment,
+                course=course,
+                user_id=deleted_user_id,
+                assignment_user_submission=attempt,
+                db_session=db_session,
+                overall_feedback=None,
+                auto_graded=True,
+                dispatch_webhook=False,
+                request=request,
+                commit_deferred=not has_rule,
             )
-        )).scalars().first()
-        if graded_submission is not None:
-            try:
-                result = await _apply_grade_and_finalize(
-                    assignment=assignment,
-                    course=course,
-                    user_id=deleted_user_id,
-                    assignment_user_submission=graded_submission,
-                    db_session=db_session,
-                    overall_feedback=None,
-                    auto_graded=True,
-                    dispatch_webhook=False,
-                )
-                if result.get("finalized", True):
-                    await _reconcile_certificate_after_grade_change(
-                        request, deleted_user_id, course, db_session
-                    )
-            except Exception:
-                logger.exception(
-                    "Failed to recompute aggregate for user %s after deleting a task submission",
-                    deleted_user_id,
-                )
+            if result.get("finalized") is False:
+                if has_rule:
+                    raise HTTPException(409, "The grade could not be recalculated. Reload before removing the answer.")
+            else:
+                await _reconcile_certificate_after_grade_change(request, deleted_user_id, course, db_session)
+        except Exception:
+            if has_rule:
+                await db_session.rollback()
+                raise
+            logger.exception(
+                "Failed to recompute aggregate for user %s after deleting a task submission",
+                deleted_user_id,
+            )
 
     return {"message": "Assignment Task Submission deleted"}
 
@@ -3253,6 +3311,35 @@ async def create_assignment_submission(
             detail="Assignment deadline has passed",
         )
 
+    # User (the learner the submission belongs to)
+    statement = select(User).where(User.id == submitter.id)
+    user = (await db_session.execute(statement)).scalars().first()
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found",
+        )
+
+    # Activity
+    statement = select(Activity).where(Activity.id == assignment.activity_id)
+    activity = (await db_session.execute(statement)).scalars().first()
+
+    if not activity:
+        raise HTTPException(
+            status_code=404,
+            detail="Activity not found",
+        )
+
+    trail = await check_trail_presence(
+        org_id=course.org_id,
+        user_id=user.id,  # type: ignore
+        request=request,
+        user=user,  # type: ignore
+        db_session=db_session,
+    )
+
+    await imagepit_completion.lock_enrollment(db_session, course.id)
     await _lock_assignment(assignment.id, db_session)
     tasks_statement = select(AssignmentTask).where(AssignmentTask.assignment_id == assignment.id)
     assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
@@ -3282,12 +3369,12 @@ async def create_assignment_submission(
     # counter survives, but cleared everything else. Treat that as a
     # fresh-submission slot (flip status to SUBMITTED and reuse the row)
     # instead of erroring out on the existing row.
-    statement = select(AssignmentUserSubmission).where(
+    statement_for_submission = select(AssignmentUserSubmission).where(
         AssignmentUserSubmission.assignment_id == assignment.id,
         AssignmentUserSubmission.user_id == submitter.id,
-    )
+    ).order_by(*imagepit_completion.submission_order()).with_for_update()
 
-    assignment_user_submission = (await db_session.execute(statement)).scalars().first()
+    assignment_user_submission = (await db_session.execute(statement_for_submission)).scalars().first()
 
     if assignment_user_submission:
         reusable_states = (
@@ -3326,44 +3413,86 @@ async def create_assignment_submission(
             update_date=str(datetime.now()),
         )
 
-    # Insert Assignment User Submission in DB. If a concurrent submit won the
-    # race and already created the row (unique (user_id, assignment_id)), recover
-    # by adopting the existing row instead of erroring/duplicating.
-    db_session.add(assignment_user_submission)
+    run_query = select(TrailRun).where(
+        TrailRun.trail_id == trail.id,
+        TrailRun.course_id == course.id,
+        TrailRun.user_id == user.id,
+    )
+    trailrun = (await db_session.execute(run_query)).scalars().first()
+
+    if not trailrun:
+        trailrun = TrailRun(
+            trail_id=trail.id if trail.id is not None else 0,
+            course_id=course.id if course.id is not None else 0,
+            org_id=course.org_id,
+            user_id=user.id,  # type: ignore
+            creation_date=str(datetime.now()),
+            update_date=str(datetime.now()),
+        )
+        try:
+            async with db_session.begin_nested():
+                db_session.add(trailrun)
+                await db_session.flush()
+        except IntegrityError:  # pragma: no cover - concurrent registration
+            trailrun = (await db_session.execute(run_query)).scalars().first()
+            if trailrun is None:
+                raise
+
+    statement = select(TrailStep).where(
+        TrailStep.trailrun_id == trailrun.id,
+        TrailStep.activity_id == activity.id,
+        TrailStep.user_id == user.id,
+    )
+    trailstep = (await db_session.execute(statement)).scalars().first()
+
+    # Whether this submission is what completes the activity (a brand-new step,
+    # or a step that was incomplete, e.g. after a retry). Used below to fire
+    # COURSE_COMPLETED only on a genuine transition, never on a plain resubmit of
+    # an already-complete activity.
+    is_new_activity_completion = (trailstep is None) or (not trailstep.complete)
+
+    if not trailstep:
+        trailstep = TrailStep(
+            trailrun_id=trailrun.id if trailrun.id is not None else 0,
+            activity_id=activity.id if activity.id is not None else 0,
+            course_id=course.id if course.id is not None else 0,
+            trail_id=trail.id if trail.id is not None else 0,
+            org_id=course.org_id,
+            complete=True,
+            teacher_verified=False,
+            grade="",
+            user_id=user.id, # type: ignore
+            creation_date=str(datetime.now()),
+            update_date=str(datetime.now()),
+        )
+        db_session.add(trailstep)
+    else:
+        # Existing trail step, either from prior progress saves, or because
+        # the student just hit "Try again" (the retry endpoint flipped it to
+        # incomplete). Re-flip it to complete now that the assignment is
+        # back in SUBMITTED state. The first-submission branch above sets
+        # complete=True; this keeps the reuse path consistent.
+        trailstep.complete = True
+        trailstep.update_date = str(datetime.now())
+        db_session.add(trailstep)
+
+    # Recover a concurrent insert without rolling back the course lock and
+    # activity progress. Retry hand-ins reuse the current attempt row.
     won_insert = True
-    try:
-        await db_session.commit()
-    except IntegrityError:  # pragma: no cover - concurrent-submit race recovery
-        # The unique (user_id, assignment_id) constraint (verified in
-        # test_submission_uniqueness.py) is the real guard; this graceful-recovery
-        # branch only fires under a genuine DB-level race, which the aiosqlite test
-        # harness can't faithfully simulate (raises MissingGreenlet where prod
-        # asyncpg recovers), so it is excluded from coverage.
-        # This request LOST the race: another concurrent submit already created
-        # the row and emitted the ASSIGNMENT_SUBMITTED analytics/webhook events,
-        # so this one must adopt the winner's row WITHOUT re-firing them.
-        won_insert = False
-        await db_session.rollback()
-        assignment_user_submission = (await db_session.execute(
-            select(AssignmentUserSubmission).where(
-                AssignmentUserSubmission.assignment_id == assignment.id,
-                AssignmentUserSubmission.user_id == submitter.id,
-            )
-        )).scalars().first()
-        if assignment_user_submission is None:
-            raise
-        # Ensure the surviving row reflects a submitted state (the concurrent
-        # winner may still have been mid-transition).
-        if assignment_user_submission.submission_status in (
-            AssignmentUserSubmissionStatus.PENDING,
-            AssignmentUserSubmissionStatus.NOT_SUBMITTED,
-        ):
-            assignment_user_submission.submission_status = (
-                AssignmentUserSubmissionStatus.SUBMITTED
-            )
-            assignment_user_submission.update_date = str(datetime.now())
-            db_session.add(assignment_user_submission)
-            await db_session.commit()
+    if assignment_user_submission.id is None:
+        try:
+            async with db_session.begin_nested():
+                db_session.add(assignment_user_submission)
+                await db_session.flush()
+        except IntegrityError:  # pragma: no cover - concurrent-submit race recovery
+            won_insert = False
+            assignment_user_submission = (await db_session.execute(statement_for_submission)).scalars().first()
+            if assignment_user_submission is None:
+                raise
+    db_session.add(assignment_user_submission)
+    completion = await imagepit_completion.commit_completion(
+        db_session, course.id, submitter.id, request
+    )
 
     # Track assignment submission. attempt_number lets downstream consumers
     # (analytics, webhooks) tell a retry resubmit from the original; without
@@ -3406,97 +3535,6 @@ async def create_assignment_submission(
             },
         )
 
-    # User (the learner the submission belongs to)
-    statement = select(User).where(User.id == submitter.id)
-    user = (await db_session.execute(statement)).scalars().first()
-
-    if not user:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found",
-        )
-
-    # Activity
-    statement = select(Activity).where(Activity.id == assignment.activity_id)
-    activity = (await db_session.execute(statement)).scalars().first()
-
-    if not activity:
-        raise HTTPException(
-            status_code=404,
-            detail="Activity not found",
-        )
-
-    # Add TrailStep
-    trail = await check_trail_presence(
-        org_id=course.org_id,
-        user_id=user.id,  # type: ignore
-        request=request,
-        user=user,  # type: ignore
-        db_session=db_session,
-    )
-
-    statement = select(TrailRun).where(
-        TrailRun.trail_id == trail.id,
-        TrailRun.course_id == course.id,
-        TrailRun.user_id == user.id,
-    )
-    trailrun = (await db_session.execute(statement)).scalars().first()
-
-    if not trailrun:
-        trailrun = TrailRun(
-            trail_id=trail.id if trail.id is not None else 0,
-            course_id=course.id if course.id is not None else 0,
-            org_id=course.org_id,
-            user_id=user.id,  # type: ignore
-            creation_date=str(datetime.now()),
-            update_date=str(datetime.now()),
-        )
-        db_session.add(trailrun)
-        await db_session.commit()
-        await db_session.refresh(trailrun)
-
-    statement = select(TrailStep).where(
-        TrailStep.trailrun_id == trailrun.id,
-        TrailStep.activity_id == activity.id,
-        TrailStep.user_id == user.id,
-    )
-    trailstep = (await db_session.execute(statement)).scalars().first()
-
-    # Whether this submission is what completes the activity (a brand-new step,
-    # or a step that was incomplete, e.g. after a retry). Used below to fire
-    # COURSE_COMPLETED only on a genuine transition, never on a plain resubmit of
-    # an already-complete activity.
-    is_new_activity_completion = (trailstep is None) or (not trailstep.complete)
-
-    if not trailstep:
-        trailstep = TrailStep(
-            trailrun_id=trailrun.id if trailrun.id is not None else 0,
-            activity_id=activity.id if activity.id is not None else 0,
-            course_id=course.id if course.id is not None else 0,
-            trail_id=trail.id if trail.id is not None else 0,
-            org_id=course.org_id,
-            complete=True,
-            teacher_verified=False,
-            grade="",
-            user_id=user.id, # type: ignore
-            creation_date=str(datetime.now()),
-            update_date=str(datetime.now()),
-        )
-        db_session.add(trailstep)
-        await db_session.commit()
-        await db_session.refresh(trailstep)
-    else:
-        # Existing trail step, either from prior progress saves, or because
-        # the student just hit "Try again" (the retry endpoint flipped it to
-        # incomplete). Re-flip it to complete now that the assignment is
-        # back in SUBMITTED state. The first-submission branch above sets
-        # complete=True; this keeps the reuse path consistent.
-        trailstep.complete = True
-        trailstep.update_date = str(datetime.now())
-        db_session.add(trailstep)
-        await db_session.commit()
-        await db_session.refresh(trailstep)
-
     # Auto-grading path: if the teacher enabled auto_grading on this assignment
     # AND every task is in AUTO_GRADABLE_TASK_TYPES (explicit allow-list;
     # FILE_SUBMISSION and OTHER are deliberately excluded), compute the grade
@@ -3528,14 +3566,8 @@ async def create_assignment_submission(
                 auto_graded=True,
                 # Reuse the list fetched just above for the auto-gradable check.
                 assignment_tasks=assignment_tasks,
+                request=request,
             )
-            # Ensure trailstep reflects completion (create_assignment_submission
-            # above already created it with complete=True, but if one already
-            # existed from a previous state we make sure it's marked done).
-            trailstep.complete = True
-            trailstep.update_date = str(datetime.now())
-            db_session.add(trailstep)
-            await db_session.commit()
 
     # AI grading in AUTO mode: grade the hand-in in the background (a model
     # call, a transcription for media) so the learner's submit returns now. It
@@ -3573,10 +3605,13 @@ async def create_assignment_submission(
         # finish the course) and is threaded into the certificate helper so it
         # doesn't re-run the same aggregates (nor let sync_trailrun_status run
         # them a third time).
-        course_complete = await is_course_fully_completed(user.id, course.id, db_session)
+        legacy_course_complete = (
+            await is_course_fully_completed(user.id, course.id, db_session)
+            if completion is None else None
+        )
         try:
             await check_course_completion_and_create_certificate(
-                request, user.id, course.id, db_session, is_complete=course_complete
+                request, user.id, course.id, db_session, is_complete=legacy_course_complete
             )
         except Exception:  # pragma: no cover - defensive: cert errors never fail submit
             logger.exception(
@@ -3591,30 +3626,29 @@ async def create_assignment_submission(
         # without this the event/analytics never fire when the final activity is an
         # assignment. Gated on a genuine activity-completion transition so a plain
         # resubmit of an already-complete activity doesn't re-fire it.
-        if is_new_activity_completion:
+        if is_new_activity_completion and legacy_course_complete:
             try:
-                if course_complete:
-                    await track(
-                        event_name=analytics_events.COURSE_COMPLETED,
-                        org_id=course.org_id,
-                        user_id=user.id,
-                        properties={"course_uuid": course.course_uuid},
-                    )
-                    await dispatch_webhooks(
-                        event_name=analytics_events.COURSE_COMPLETED,
-                        org_id=course.org_id,
-                        data={
-                            "user": {
-                                "user_uuid": user.user_uuid,
-                                "email": user.email,
-                                "username": user.username,
-                            },
-                            "course": {
-                                "course_uuid": course.course_uuid,
-                                "name": course.name,
-                            },
+                await track(
+                    event_name=analytics_events.COURSE_COMPLETED,
+                    org_id=course.org_id,
+                    user_id=user.id,
+                    properties={"course_uuid": course.course_uuid},
+                )
+                await dispatch_webhooks(
+                    event_name=analytics_events.COURSE_COMPLETED,
+                    org_id=course.org_id,
+                    data={
+                        "user": {
+                            "user_uuid": user.user_uuid,
+                            "email": user.email,
+                            "username": user.username,
                         },
-                    )
+                        "course": {
+                            "course_uuid": course.course_uuid,
+                            "name": course.name,
+                        },
+                    },
+                )
             except Exception:  # pragma: no cover - defensive: dispatch errors never fail submit
                 logger.exception(
                     "COURSE_COMPLETED dispatch failed after assignment submission "
@@ -3842,7 +3876,7 @@ async def update_assignment_submission(
     statement = select(AssignmentUserSubmission).where(
         AssignmentUserSubmission.user_id == user_id,
         AssignmentUserSubmission.assignment_id == assignment.id,
-    )
+    ).order_by(*imagepit_completion.submission_order())
     assignment_user_submission = (await db_session.execute(statement)).scalars().first()
 
     if not assignment_user_submission:
@@ -3866,11 +3900,6 @@ async def update_assignment_submission(
 
     if is_instructor:
         await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.UPDATE)
-        if (assignment_user_submission_object.grade is not None
-                or assignment_user_submission_object.submission_status is not None):
-            await db_session.refresh(assignment_user_submission, with_for_update=True)
-            if assignment_user_submission.grade_snapshot:
-                raise HTTPException(409, "Use grading or retry to change a finalized code blank submission.")
     else:
         # Regular users need READ access and can only update their own submissions
         await authorize_assignment_access(request, db_session, current_user, course.course_uuid, AccessAction.READ)
@@ -3892,16 +3921,48 @@ async def update_assignment_submission(
         if hasattr(assignment_user_submission_object, identity_field):
             setattr(assignment_user_submission_object, identity_field, None)
 
+    was_changed = (
+        assignment_user_submission_object.grade is not None
+        or assignment_user_submission_object.submission_status is not None
+    )
+    if was_changed:
+        await db_session.refresh(assignment_user_submission, with_for_update=True)
+        snapshot = assignment_user_submission.grade_snapshot
+        if snapshot and snapshot["versions"]:
+            raise HTTPException(409, "Use grading or retry to change a finalized code blank submission.")
+
     # Update only the fields that were passed in
     for var, value in vars(assignment_user_submission_object).items():
         if value is not None:
             setattr(assignment_user_submission, var, value)
     assignment_user_submission.update_date = str(datetime.now())
 
+    if was_changed and await imagepit_completion.configured(db_session, course.id):
+        if assignment_user_submission.submission_status == AssignmentUserSubmissionStatus.GRADED:
+            max_grade = (await db_session.execute(
+                select(func.coalesce(func.sum(AssignmentTask.max_grade_value), 0)).where(
+                    AssignmentTask.assignment_id == assignment.id
+                )
+            )).scalar_one()
+            assignment_user_submission.grade_snapshot = {
+                "grade": compute_assignment_grade(
+                    assignment_user_submission.grade,
+                    max_grade,
+                    assignment.grading_type,
+                    overall_feedback=assignment_user_submission.overall_feedback,
+                    pass_threshold_percentage=assignment.pass_threshold_percentage,
+                ),
+                "versions": {},
+            }
+        else:
+            assignment_user_submission.grade_snapshot = None
+
     # Insert Assignment User Submission in DB
     db_session.add(assignment_user_submission)
-    await db_session.commit()
+    completion = await imagepit_completion.commit_completion(db_session, course.id, user_id, request)
     await db_session.refresh(assignment_user_submission)
+    if completion is not None and was_changed:
+        await _reconcile_certificate_after_grade_change(request, user_id, course, db_session)
     notify_ee_learner_progress(assignment_user_submission.user_id, course.id)
 
     # return assignment user submission read
@@ -3930,7 +3991,7 @@ async def delete_assignment_submission(
     statement = select(AssignmentUserSubmission).where(
         AssignmentUserSubmission.user_id == user_id,
         AssignmentUserSubmission.assignment_id == assignment.id,
-    )
+    ).order_by(*imagepit_completion.submission_order())
     assignment_user_submission = (await db_session.execute(statement)).scalars().first()
 
     if not assignment_user_submission:
@@ -3951,6 +4012,8 @@ async def delete_assignment_submission(
 
     # RBAC check
     await check_resource_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
+
+    await db_session.refresh(assignment_user_submission, with_for_update=True)
 
     # Rejecting a submission means the student is no longer "done" with this
     # activity: reset the TrailStep so the activity is no longer complete,
@@ -3974,7 +4037,7 @@ async def delete_assignment_submission(
     await db_session.delete(assignment_user_submission)
     # An AI draft (or record) belongs to the attempt that was just rejected.
     await _drop_ai_grade(db_session, assignment.id, user_id)
-    await db_session.commit()
+    completion = await imagepit_completion.commit_completion(db_session, course.id, user_id, request)
 
     # If a course certificate was already issued to this user (the activity was
     # previously counted as complete and this was the final one), revoke it: the
@@ -3982,13 +4045,16 @@ async def delete_assignment_submission(
     # new certificate is re-issued automatically once the rework is accepted.
     # revoke_user_certificate emits a certificate_revoked event so consumers
     # learn it's no longer valid.
-    if course.id:
+    if completion is not None:
+        await _reconcile_certificate_after_grade_change(request, user_id, course, db_session)
+    elif course.id:
         await revoke_user_certificate(
             user_id, course.id, db_session, reason="assignment_rejected"
         )
         # The activity is no longer complete; demote the enrollment status so
         # analytics/enrollment stop reporting this learner as "completed".
         await sync_trailrun_status(user_id, course.id, db_session)
+    if course.id:
         notify_ee_learner_progress(user_id, course.id)
 
     return {"message": "Assignment User Submission deleted"}
@@ -4054,6 +4120,7 @@ async def retry_assignment_submission(
             AssignmentUserSubmission.user_id == current_user.id,
             AssignmentUserSubmission.assignment_id == assignment.id,
         )
+        .order_by(*imagepit_completion.submission_order())
         .with_for_update()
     )
     assignment_user_submission = (await db_session.execute(statement)).scalars().first()
@@ -4157,7 +4224,9 @@ async def retry_assignment_submission(
     assignment_user_submission.update_date = str(datetime.now())
     db_session.add(assignment_user_submission)
 
-    await db_session.commit()
+    completion = await imagepit_completion.commit_completion(
+        db_session, course.id, int(current_user.id), request
+    )
     await db_session.refresh(assignment_user_submission)
 
     # Peer review: the wiped attempt can't be reviewed any more, so close the
@@ -4168,18 +4237,14 @@ async def retry_assignment_submission(
         db_session, assignment.id, int(current_user.id), assignment_user_submission.attempt_number
     )
 
-    # Revoke any course certificate previously issued. If this assignment was the
-    # final activity, a new certificate is re-issued once the retry attempt is
-    # graded and the course is again fully complete. Emits certificate_revoked.
-    if course.id:
+    if completion is not None:
+        await _reconcile_certificate_after_grade_change(request, int(current_user.id), course, db_session)
+    elif course.id:
         await revoke_user_certificate(
             int(current_user.id), course.id, db_session, reason="assignment_retried"
         )
-
-    # The activity is reset to incomplete for this attempt; demote the
-    # enrollment status so a retrying learner isn't still counted as completed.
-    if course.id:
         await sync_trailrun_status(int(current_user.id), course.id, db_session)
+    if course.id:
         notify_ee_learner_progress(int(current_user.id), course.id)
 
     return {
@@ -4221,6 +4286,10 @@ async def _apply_grade_and_finalize(
     assignment_tasks: Sequence[AssignmentTask] | None = None,
     notify_learner: bool | None = None,
     grader_id: int | None = None,
+    request: Request | None = None,
+    preserve_snapshot: bool = False,
+    before_finalize: Callable[[], None] | None = None,
+    commit_deferred: bool = True,
 ) -> dict:
     """
     Core grading logic shared by manual and auto-grade flows. Computes the
@@ -4259,7 +4328,8 @@ async def _apply_grade_and_finalize(
             AssignmentTask.assignment_id == assignment.id
         )
         assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
-    if assignment_user_submission.grade_snapshot or any(
+    completion_configured = await imagepit_completion.configured(db_session, course.id)
+    if completion_configured or assignment_user_submission.grade_snapshot or any(
         code_blanks.is_code_blanks(task.contents) for task in assignment_tasks
     ):
         attempt_number = assignment_user_submission.attempt_number
@@ -4267,6 +4337,9 @@ async def _apply_grade_and_finalize(
         if (assignment_user_submission.submission_status not in _HANDED_IN_STATUSES
                 or assignment_user_submission.attempt_number != attempt_number):
             return {"finalized": False, "reason": "attempt_not_handed_in"}
+    if completion_configured and preserve_snapshot and assignment_user_submission.grade_snapshot:
+        return {"finalized": False, "reason": "grade_snapshot_preserved"}
+
     # Load this user's per-task submissions (keyed by task_id so we can build
     # both the sum and the per-task breakdown).
     task_ids = [task.id for task in assignment_tasks if task.id is not None]
@@ -4382,9 +4455,9 @@ async def _apply_grade_and_finalize(
     # a grade is available. Returns finalized=False so callers know it stayed
     # pending.
     if auto_graded and code_unverifiable:
-        db_session.add(assignment_user_submission)
-        await db_session.commit()
-        await db_session.refresh(assignment_user_submission)
+        if commit_deferred:
+            await imagepit_completion.commit_completion(db_session, course.id, user_id, request)
+            await db_session.refresh(assignment_user_submission)
         logger.warning(
             "Auto-grade deferred for assignment %s user %s: a CODE task could "
             "not be server-verified; submission left SUBMITTED (pending grade).",
@@ -4396,7 +4469,7 @@ async def _apply_grade_and_finalize(
     if manual_required:
         # Persist newly deferred tasks so another finalization request cannot
         # resend them, even when the first grading request came from a teacher.
-        await db_session.commit()
+        await imagepit_completion.commit_completion(db_session, course.id, user_id, request)
         raise HTTPException(409, "Manually score the pending code blank tasks before finalizing.")
 
     raw_grade = 0
@@ -4426,11 +4499,15 @@ async def _apply_grade_and_finalize(
     previous_grade = assignment_user_submission.grade
     previous_status = getattr(assignment_user_submission.submission_status, "value", assignment_user_submission.submission_status)
     assignment_user_submission.grade = computed["grade"]
-    if snapshots or current_versions or assignment_user_submission.grade_snapshot:
+    if completion_configured or snapshots or current_versions or assignment_user_submission.grade_snapshot:
         assignment_user_submission.grade_snapshot = {"grade": computed, "versions": snapshots}
     assignment_user_submission.submission_status = AssignmentUserSubmissionStatus.GRADED
+    if completion_configured:
+        assignment_user_submission.update_date = str(datetime.now())
+    if before_finalize is not None:
+        before_finalize()
     db_session.add(assignment_user_submission)
-    await db_session.commit()
+    await imagepit_completion.commit_completion(db_session, course.id, user_id, request)
     await db_session.refresh(assignment_user_submission)
     from src.core.ee_hooks import audit_event
 
@@ -4567,7 +4644,7 @@ async def grade_assignment_submission(
     statement = select(AssignmentUserSubmission).where(
         AssignmentUserSubmission.user_id == user_id,
         AssignmentUserSubmission.assignment_id == assignment.id,
-    )
+    ).order_by(*imagepit_completion.submission_order())
     assignment_user_submission = (await db_session.execute(statement)).scalars().first()
 
     if not assignment_user_submission:
@@ -4602,6 +4679,7 @@ async def grade_assignment_submission(
         overall_feedback=overall_feedback,
         auto_graded=False,
         grader_id=current_user.id if isinstance(current_user, PublicUser) else None,
+        request=request,
     )
     if computed.get("finalized") is False:
         raise HTTPException(409, "The submission changed. Reload before grading.")
@@ -4611,7 +4689,9 @@ async def grade_assignment_submission(
     # already complete, so no other trigger would fire; re-run the certificate
     # check here so a now-eligible learner is certified. No-ops when the course
     # has no certification, isn't complete, or an assignment still isn't passed.
-    if course.id:
+    if await imagepit_completion.configured(db_session, course.id):
+        await _reconcile_certificate_after_grade_change(request, user_id, course, db_session)
+    elif course.id:
         try:
             await check_course_completion_and_create_certificate(
                 request, user_id, course.id, db_session
@@ -4684,7 +4764,7 @@ async def get_grade_assignment_submission(
     statement = select(AssignmentUserSubmission).where(
         AssignmentUserSubmission.user_id == user_id,
         AssignmentUserSubmission.assignment_id == assignment.id,
-    )
+    ).order_by(*imagepit_completion.submission_order())
     assignment_user_submission = (await db_session.execute(statement)).scalars().first()
 
     if not assignment_user_submission:
@@ -4831,7 +4911,7 @@ async def mark_activity_as_done_for_user(
 
     # Insert TrailStep in DB
     db_session.add(trailstep)
-    await db_session.commit()
+    await imagepit_completion.commit_completion(db_session, course.id, user_id, request)
     await db_session.refresh(trailstep)
 
     # Check if all activities in the course are completed and create certificate if so

@@ -17,6 +17,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.core.ee_hooks import notify_ee_learner_progress
 from src.db.courses.courses import Course
 from src.db.trail_runs import TrailRun
+from src.services.courses.imagepit_completion import lock_enrollment
 from src.db.trail_steps import TrailStep
 from src.db.users import PublicUser
 from src.security.org_auth import enforce_org_mfa, get_user_org, is_org_admin
@@ -78,6 +79,7 @@ async def enroll_org_member(
 
     trail = await get_or_create_trail(db_session, org_id, user_id)
 
+    await lock_enrollment(db_session, course.id)
     db_session.add(
         TrailRun(
             trail_id=trail.id if trail.id is not None else 0,

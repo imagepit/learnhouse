@@ -679,3 +679,17 @@ async def test_windows_gate_access_checks(db, people, course):
     assert _window_open(None, None, now)
     assert not _window_open(datetime(2999, 1, 1), None, now)
     assert not _window_open(None, datetime(2000, 1, 1), now)
+
+
+async def test_progress_only_does_not_join_completed_smart_group(db, people, course, activity):
+    from src.db.courses.imagepit_completion import CourseCompletionRule
+    from src.db.trail_steps import TrailStep
+
+    db.add(CourseCompletionRule(course_id=course.id, required_assignment_uuids=["missing"]))
+    db.add(TrailRun(id=91, trail_id=1, course_id=course.id, org_id=1, user_id=3,
+                    creation_date=NOW, update_date=NOW))
+    db.add(TrailStep(complete=True, teacher_verified=False, grade="", trailrun_id=91, trail_id=1,
+                     activity_id=activity.id, course_id=course.id, org_id=1, user_id=3,
+                     creation_date=NOW, update_date=NOW))
+    await db.commit()
+    assert await rules._course_progress(db, 1, course.course_uuid) == {3: (100, False)}

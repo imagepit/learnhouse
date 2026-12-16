@@ -12,6 +12,12 @@ from fastapi import HTTPException
 from sqlmodel import select
 
 from src.db.courses.activities import Activity, ActivitySubTypeEnum, ActivityTypeEnum
+from src.db.courses.assignments import (
+    Assignment,
+    AssignmentTask,
+    AssignmentUserSubmission,
+    AssignmentUserSubmissionStatus,
+)
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.courses import Course
 from src.db.paths import (
@@ -25,6 +31,9 @@ from src.db.paths import (
     PathUpdate,
 )
 from src.db.trail_steps import TrailStep
+from src.db.users import APITokenUser
+from src.services.admin.admin import complete_course
+from src.services.courses.imagepit_completion import set_policy
 from src.services.paths import paths as svc
 
 
@@ -473,6 +482,112 @@ class TestCompletion:
         await _complete(db, org, a, regular_user.id)
         await check_course_completion_and_create_certificate(None, regular_user.id, a.id, db)
         assert (await db.execute(select(PathCertificate))).scalars().one()
+
+    async def test_configured_course_rechecked_from_another_course(
+        self, db, org, admin_user, regular_user, mock_request, course, chapter,
+        activity, assignment, assignment_task,
+    ):
+        activity.activity_type = ActivityTypeEnum.TYPE_ASSIGNMENT
+        activity.activity_sub_type = ActivitySubTypeEnum.SUBTYPE_ASSIGNMENT_ANY
+        assignment.pass_threshold_percentage = 80
+        optional_activity = Activity(
+            **activity.model_dump(exclude={"id", "name", "activity_uuid"}),
+            name="Optional assessment",
+            activity_uuid="activity_path_optional",
+        )
+        db.add(optional_activity)
+        await db.flush()
+        optional_assignment = Assignment(
+            **assignment.model_dump(exclude={"id", "activity_id", "assignment_uuid"}),
+            activity_id=optional_activity.id,
+            assignment_uuid="assignment_path_optional",
+        )
+        db.add(optional_assignment)
+        await db.flush()
+        db.add_all([
+            ChapterActivity(
+                order=2, chapter_id=chapter.id, activity_id=optional_activity.id,
+                course_id=course.id, org_id=org.id,
+                creation_date="2026-01-01", update_date="2026-01-01",
+            ),
+            AssignmentTask(
+                **assignment_task.model_dump(exclude={
+                    "id", "activity_id", "assignment_id", "assignment_task_uuid",
+                }),
+                activity_id=optional_activity.id, assignment_id=optional_assignment.id,
+                assignment_task_uuid="assignmenttask_path_optional",
+            ),
+        ])
+        await db.commit()
+        await set_policy(db, course, [assignment.assignment_uuid])
+
+        other = await _course(db, org, 2)
+        path = await _path(db, org, admin_user, [(course, True), (other, True)], certificate_enabled=True)
+        await svc.enroll_in_path(None, path.path_uuid, regular_user, db)
+        required_submission = AssignmentUserSubmission(
+            user_id=regular_user.id, assignment_id=assignment.id, grade=0,
+            submission_status=AssignmentUserSubmissionStatus.SUBMITTED,
+            assignmentusersubmission_uuid="aus_path_required",
+            creation_date="2026-01-01", update_date="2026-01-01",
+        )
+        optional_submission = AssignmentUserSubmission(
+            user_id=regular_user.id, assignment_id=optional_assignment.id, grade=60,
+            submission_status=AssignmentUserSubmissionStatus.GRADED,
+            assignmentusersubmission_uuid="aus_path_optional",
+            creation_date="2026-01-01", update_date="2026-01-01",
+        )
+        db.add_all([required_submission, optional_submission])
+        await db.commit()
+        token = APITokenUser(org_id=org.id, rights={"courses": {"action_update": True}})
+        result = await complete_course(mock_request, token, regular_user.id, course.course_uuid, db)
+        assert result["completed_count"] == 2
+        await _complete(db, org, other, regular_user.id)
+
+        await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
+        view = await svc.get_path(None, path.path_uuid, regular_user, db)
+        assert view.courses[0].progress == 100
+        assert not view.courses[0].completed
+        assert not view.progress.completed
+
+        required_submission.submission_status = AssignmentUserSubmissionStatus.GRADED
+        required_submission.grade = 90
+        await db.commit()
+        await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
+        assert (await db.execute(select(PathCertificate))).scalars().all() == []
+
+        optional_submission.grade = 90
+        await db.commit()
+        await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
+        certificate = (await db.execute(select(PathCertificate))).scalars().one()
+        certificate_uuid = certificate.certificate_uuid
+        assert await svc.get_path_certificate(None, certificate_uuid, db)
+        enrollment = (await db.execute(select(PathEnrollment))).scalars().one()
+        assert enrollment.completed_at
+
+        required_submission.grade = 50
+        await db.commit()
+        view = await svc.get_path(None, path.path_uuid, regular_user, db)
+        assert not view.progress.completed and view.progress.completed_at is None
+        assert view.progress.certificate_uuid is None and view.progress.certificate_revoked
+        learners = await svc.get_path_learners(None, path.path_uuid, admin_user, db)
+        assert learners[0].completed_at is None and learners[0].certificate_revoked
+        assert learners[0].certificate_uuid is None
+        assert await svc.get_my_path_certificates(None, regular_user, db) == []
+        with pytest.raises(HTTPException) as exc:
+            await svc.get_path_certificate(None, certificate_uuid, db)
+        assert exc.value.status_code == 404
+        assert enrollment.completed_at
+        await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
+        assert enrollment.completed_at is None
+
+        required_submission.grade = 90
+        await db.commit()
+        await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
+        assert await svc.get_path_certificate(None, certificate_uuid, db)
+        assert enrollment.completed_at
+
+        await svc.revoke_path_certificate(None, path.path_uuid, certificate_uuid, admin_user, db)
+        assert await svc.get_my_path_certificates(None, regular_user, db) == []
 
     async def test_plan_below_pro_skips_issuance(self, db, org, admin_user, regular_user):
         a = await _course(db, org, 1)

@@ -111,6 +111,7 @@ export default function AssignmentTools(props: {
           // The learner's own assignment list (the trail's "due this week"
           // and assignments section) reads status from the same submission.
           queryClient.invalidateQueries({ queryKey: queryKeys.assignments.mine(org?.id) })
+          if (org?.id) void queryClient.invalidateQueries({ queryKey: queryKeys.trail.org(org.id) })
         }
         else {
           if (hasCodeBlanks && (res.status === 409 || res.status === 422)) {
@@ -158,6 +159,7 @@ export default function AssignmentTools(props: {
         // corrigé they are no longer entitled to for this attempt.
         queryClient.invalidateQueries({ queryKey: queryKeys.assignments.detail(props.assignment?.assignment_uuid) });
         queryClient.invalidateQueries({ queryKey: queryKeys.assignments.mine(org?.id) });
+        if (org?.id) void queryClient.invalidateQueries({ queryKey: queryKeys.trail.org(org.id) });
         setGradeData(null);
         setIsGradeModalOpen(false);
         // Re-arm the auto-open on this fresh attempt so the next graded

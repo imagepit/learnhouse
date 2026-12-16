@@ -1,4 +1,20 @@
 {
+  "imagepit": {
+    "completion": {
+      "complete": "修了",
+      "inProgress": "受講中",
+      "refresh": "修了状態を再読み込み",
+      "contactTeacher": "講師に相談してください。",
+      "incomplete": "未完了の教材あり",
+      "not_submitted": "未提出",
+      "retrying": "再挑戦中",
+      "pending": "採点待ち",
+      "failed": "再挑戦が必要",
+      "unavailable": "要確認",
+      "paused": "休止中",
+      "cancelled": "取消済み"
+    }
+  },
   "imagepit_multiline": {
     "label": "複数行で回答",
     "description": "受講者は回答欄でEnterキーを押して改行できます。"
@@ -104,6 +120,21 @@
           "loading": "成績を読み込んでいます…",
           "error": "成績を読み込めませんでした。",
           "empty": "受講登録と課題の追加後に成績表が表示されます。",
+          "completion": {
+            "title": "修了条件",
+            "description": "すべての公開教材を完了し、選択した必須課題すべてに合格すると修了になります。必須課題を指定しない場合は教材の完了のみで判定します。",
+            "assignments": "必須課題",
+            "locked": "受講登録または課題の提出が始まったため、修了条件は変更できません。",
+            "empty": "選択できる課題がありません。公開教材に紐づく、配点が正の採点対象課題を追加してください。",
+            "missing_assignment": "課題の記録が見つかりません",
+            "save": "修了条件を保存",
+            "unselect": "すべての選択を外す",
+            "saved": "修了条件を保存しました。",
+            "save_error": "修了条件を保存できませんでした。選択した課題を確認して、もう一度お試しください。",
+            "status": "修了状態",
+            "reasons": "未修了理由",
+            "not_complete": "未修了"
+          },
           "report": {
             "title": "企業別の成績レポート",
             "loading": "出力対象を読み込んでいます…",

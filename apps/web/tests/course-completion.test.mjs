@@ -1,10 +1,8 @@
-// course_completed was never sent: the activity page looked for
-// run.course_uuid / step.activity_uuid, which trail payloads don't have.
 // Synthetic trail shapes mirror TrailRunRead / TrailStep.
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { isCourseComplete, willCompleteCourse } from "../lib/courses/completion.ts";
+import { beginActivityCompletionChange, didCompleteLegacyCourse, isCourseComplete, willCompleteCourse } from "../lib/courses/completion.ts";
 
 const course = {
   course_uuid: "course_abc",
@@ -44,6 +42,15 @@ describe("willCompleteCourse", () => {
   test("a one-activity course completes even with no run yet", () => {
     expect(willCompleteCourse({ runs: [] }, { course_uuid: "c", chapters: [{ activities: [{ id: 7 }] }] }, 7)).toBe(true);
   });
+
+  test("predicts the move to results while a required assignment still needs grading", () => {
+    const before = trail([1, 3]);
+    before.runs[1].completion = { completed: false, reasons: ["incomplete", "pending"] };
+    const after = trail([1, 2, 3]);
+    after.runs[1].completion = { completed: false, reasons: ["pending"] };
+    expect(willCompleteCourse(before, course, 2)).toBe(true);
+    expect(isCourseComplete(after, course)).toBe(false);
+  });
 });
 
 describe("isCourseComplete", () => {
@@ -55,13 +62,43 @@ describe("isCourseComplete", () => {
   });
 });
 
+describe("legacy browser completion event", () => {
+  test("requires a confirmed new completion in a legacy course", () => {
+    const before = trail([1, 3]);
+    const after = trail([1, 2, 3]);
+    expect(didCompleteLegacyCourse(before, after, course, 2)).toBe(true);
+    expect(didCompleteLegacyCourse(after, after, course, 2)).toBe(false);
+    expect(didCompleteLegacyCourse(before, before, course, 2)).toBe(false);
+    expect(didCompleteLegacyCourse(before, undefined, course, 2)).toBe(false);
+    expect(didCompleteLegacyCourse(undefined, after, course, 2)).toBe(false);
+  });
+
+  test("lets the server publish a configured course completion", () => {
+    const before = trail([1, 3]);
+    for (const completion of [{ completed: true, reasons: [] }, { completed: false, reasons: ["failed"] }]) {
+      const after = trail([1, 2, 3]);
+      after.runs[1].completion = completion;
+      expect(didCompleteLegacyCourse(before, after, course, 2)).toBe(false);
+    }
+  });
+});
+
+test("the same activity cannot be changed twice concurrently in one browser cache", () => {
+  const cache = {};
+  const release = beginActivityCompletionChange(cache, "activity_1");
+  expect(typeof release).toBe("function");
+  expect(beginActivityCompletionChange(cache, "activity_1")).toBeNull();
+  expect(typeof beginActivityCompletionChange(cache, "activity_2")).toBe("function");
+  expect(typeof beginActivityCompletionChange({}, "activity_1")).toBe("function");
+  release();
+  expect(typeof beginActivityCompletionChange(cache, "activity_1")).toBe("function");
+});
+
 describe("call sites", () => {
-  test("the activity page and session completion use the shared check", () => {
+  test("both controls gate the legacy event on the server response", () => {
     const page = readFileSync(new URL("../app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx", import.meta.url), "utf8");
-    expect(page).toContain("willCompleteCourse(props.trailData, props.course, props.activity.id)");
-    expect(page).not.toMatch(/run\.course_uuid === props\.course\.course_uuid/);
     const session = readFileSync(new URL("../components/Objects/Activities/ActivitySession/SessionCompletion.tsx", import.meta.url), "utf8");
-    expect(session).toContain("AnalyticsEvent.CourseCompleted");
-    expect(session).not.toContain("will_complete_course: false");
+    expect(page).toMatch(/if \(didCompleteLegacyCourse[^\n]+\n\s+track\(AnalyticsEvent.CourseCompleted/);
+    expect(session).toMatch(/if \(didCompleteLegacyCourse[^\n]+\n\s+track\(AnalyticsEvent.CourseCompleted/);
   });
 });

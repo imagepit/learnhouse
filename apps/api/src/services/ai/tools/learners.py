@@ -50,6 +50,7 @@ from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.courses import Course
 from src.db.trail_runs import StatusEnum, TrailRun
+from src.services.courses.imagepit_completion import completion_results
 from src.db.trail_steps import TrailStep
 from src.db.user_activity import UserActivityDay
 from src.db.user_audit_events import UserAuditEvent, UserAuditEventType
@@ -299,7 +300,10 @@ def run_status(run: TrailRun) -> str:
 _status = run_status
 
 
-def is_complete(run: TrailRun, done: int, total: int) -> bool:
+def is_complete(run: TrailRun, done: int, total: int, decisions) -> bool:
+    decision = decisions.get((run.course_id, run.user_id))
+    if decision:
+        return decision.completed
     return run.status == StatusEnum.STATUS_COMPLETED or (total > 0 and done >= total)
 
 
@@ -554,6 +558,7 @@ async def _list_course_learners(ctx: ToolContext, p: ListCourseLearnersParams):
         )
 
     runs = await enrolled_runs(ctx, course)
+    decisions = await completion_results(ctx.db_session, ((course.id, run.user_id) for run in runs))
     activities = (await published_activities(ctx, [course.id])).get(course.id, [])
     activity_ids = {a.id for a, _ in activities}
     completed = await completed_by_user(ctx, course.id, activity_ids)
@@ -572,7 +577,7 @@ async def _list_course_learners(ctx: ToolContext, p: ListCourseLearnersParams):
             "user_id": run.user_id,
             "status": run_status(run),
             "progress": progress_of(done, total),
-            "completed": is_complete(run, done, total),
+            "completed": is_complete(run, done, total, decisions),
             "enrolled_at": iso(run.creation_date),
             "last_active_at": iso(last),
             "_last": _parsed(last),
@@ -707,6 +712,7 @@ async def _get_learner_progress(ctx: ToolContext, p: GetLearnerProgressParams):
     work = await assignment_work(ctx, course_ids, {learner.id}) if see_work and course_ids else None
     with_cert, earned = await certificate_state(ctx, course_ids, {learner.id})
 
+    decisions = await completion_results(ctx.db_session, ((cid, learner.id) for cid in course_ids))
     items = []
     for run, c in pairs:
         ids = {a.id for a, _ in activities.get(c.id, [])}
@@ -715,7 +721,7 @@ async def _get_learner_progress(ctx: ToolContext, p: GetLearnerProgressParams):
             "course": await course_ref(ctx, c),
             "status": run_status(run),
             "progress": progress_of(len(done), len(ids)),
-            "completed": is_complete(run, len(done), len(ids)),
+            "completed": is_complete(run, len(done), len(ids), decisions),
             "enrolled_at": iso(run.creation_date),
             "last_active_at": iso(latest(last_by_course.get(c.id), run.update_date)),
         }

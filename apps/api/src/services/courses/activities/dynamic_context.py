@@ -29,6 +29,7 @@ from src.db.courses.course_chapters import CourseChapter
 from src.db.editor_variables import EditorVariable
 from src.db.organizations import Organization
 from src.db.trail_runs import TrailRun
+from src.services.courses.imagepit_completion import completion_results
 from src.db.trail_steps import TrailStep
 from src.db.user_organizations import UserOrganization
 from src.db.usergroup_user import UserGroupUser
@@ -242,8 +243,10 @@ async def _learner_contexts(
         posts[user_id] += 1
         active[user_id].add(community_uuid)
 
+    decisions = await completion_results(db_session, ((course.id, uid) for uid in user_ids))
     contexts = {}
     for user in users:
+        decision = decisions.get((course.id, user.id))
         run_created = runs.get(user.id)
         enrolled_on = _parse_date(run_created)
         created_on = _parse_date(user.creation_date)
@@ -264,6 +267,7 @@ async def _learner_contexts(
             enrolled=run_created is not None,
             enrolled_on=enrolled_on,
             days_enrolled=max(0, (base.today - enrolled_on).days) if enrolled_on else (0 if run_created else None),
+            completion_override=decision.completed if decision else None,
             progress_completed=len(completed[user.id]),
             completed_activity_uuids=frozenset(completed[user.id]),
             certified=user.id in certified,

@@ -1,3 +1,5 @@
+import { getCourseCompletion } from '@/lib/courses/imagepitCompletion'
+
 // Numbers the Progress page shows, computed from the trail the learner
 // already loads (runs + completed steps with their timestamps). No extra API.
 
@@ -23,7 +25,7 @@ export type RunSummary = {
   lastActive: Date | null
 }
 
-export function summarizeRuns(trail: any): RunSummary[] {
+export function summarizeRuns(trail: any, trailUnavailable = false): RunSummary[] {
   const runs: any[] = Array.isArray(trail?.runs) ? trail.runs : []
   return runs
     .filter((run) => run?.course?.course_uuid)
@@ -42,7 +44,7 @@ export function summarizeRuns(trail: any): RunSummary[] {
         done,
         total,
         percent,
-        completed: total > 0 && done >= total,
+        completed: getCourseCompletion(run, total > 0 && done >= total, trailUnavailable).completed,
         lastActive: stamps.length ? new Date(Math.max(...stamps.map((d) => d.getTime()))) : null,
       }
     })

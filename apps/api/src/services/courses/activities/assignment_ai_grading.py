@@ -57,6 +57,7 @@ from src.services.ai.grading import material as mat
 from src.services.ai.grading.grader import grade_with_model, normalize
 from src.services.ai.llm import AINotConfiguredError, resolve_model_for_org
 from src.services.courses.activities.code_blanks import is_code_blanks
+from src.services.courses.imagepit_completion import configured, submission_order
 from src.services.security.rate_limiting import enforce_ai_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -151,7 +152,7 @@ async def _user_submission(db: AsyncSession, assignment_id: int, user_id: int) -
             select(AssignmentUserSubmission).where(
                 AssignmentUserSubmission.assignment_id == assignment_id,
                 AssignmentUserSubmission.user_id == user_id,
-            )
+            ).order_by(*submission_order())
         )
     ).scalars().first()
     if not sub:
@@ -288,6 +289,7 @@ class _Job:
     triggered_by: Optional[int]
     # Read up front: a rollback in ``_finish`` expires the loaded rows.
     assignment_uuid: str
+    attempt_number: int
     material: Any = None
     meter: Any = None
     model_name: Optional[str] = None
@@ -313,6 +315,7 @@ async def _prepare(
         apply=apply,
         triggered_by=triggered_by,
         assignment_uuid=ctx.assignment.assignment_uuid,
+        attempt_number=int(user_sub.attempt_number or 1),
     )
     org_id = int(ctx.org.id)  # type: ignore[arg-type]
     subs = await _task_submissions(db, ctx.tasks, user_sub.user_id)
@@ -363,7 +366,18 @@ async def _run_model(ctx: _Ctx, job: _Job) -> None:
 async def _finish(db: AsyncSession, ctx: _Ctx, job: _Job, *, request: Optional[Request]) -> AssignmentAIGrade:
     """Refund and record a FAILED row (raising the HTTP error), or store the
     draft, charge it and apply it in AUTO mode."""
-    user_sub, material = job.user_sub, job.material
+    user_sub = await db.get(
+        AssignmentUserSubmission, job.user_sub.id, populate_existing=True, with_for_update=True
+    )
+    material = job.material
+    if (
+        user_sub is None
+        or int(user_sub.attempt_number or 1) != job.attempt_number
+        or user_sub.submission_status not in _GRADABLE
+    ):
+        await db.commit()
+        await job.meter.settle(failed=True)
+        raise HTTPException(409, "The attempt changed while AI was grading. Reload before grading.")
     if job.error is not None:
         e = job.error
         await job.meter.settle(failed=True)
@@ -400,7 +414,7 @@ async def _finish(db: AsyncSession, ctx: _Ctx, job: _Job, *, request: Optional[R
         raise HTTPException(status_code=502, detail="AI grading failed. No credits were used; please try again.")
     await job.meter.settle()
 
-    if job.apply:
+    if job.apply and user_sub.submission_status in _HANDED_IN:
         await _apply(db, ctx, row, user_sub, applied_by=None, body=None, request=request)
     return row
 
@@ -431,12 +445,29 @@ async def _apply(
     request: Optional[Request],
 ) -> dict:
     """Write the AI grade (with a teacher's edits) onto the submission."""
-    from src.services.courses.activities.assignments import _apply_grade_and_finalize
+    from src.services.courses.activities.assignments import (
+        _apply_grade_and_finalize,
+        _reconcile_certificate_after_grade_change,
+    )
     from src.services.courses.certifications import (
         are_course_assignments_passed,
         check_course_completion_and_create_certificate,
         revoke_user_certificate,
     )
+
+    user_sub = await db.get(
+        AssignmentUserSubmission, user_sub.id, populate_existing=True, with_for_update=True
+    )
+    row = await db.get(AssignmentAIGrade, row.id, populate_existing=True, with_for_update=True)
+    eligible_statuses = _GRADABLE if applied_by is not None else _HANDED_IN
+    if (
+        user_sub is None
+        or row is None
+        or row.status != AIGradeStatusEnum.DRAFT.value
+        or int(row.attempt_number or 1) != int(user_sub.attempt_number or 1)
+        or user_sub.submission_status not in eligible_statuses
+    ):
+        raise HTTPException(409, "The attempt or AI draft changed. Reload before grading.")
 
     overrides = {o.assignment_task_uuid: o for o in (body.tasks or [])} if body else {}
     tasks_by_uuid = {t.assignment_task_uuid: t for t in ctx.tasks}
@@ -465,14 +496,15 @@ async def _apply(
         final_rows.append(item)
 
     overall = body.overall_feedback if body and body.overall_feedback is not None else row.overall_feedback
-    row.tasks = final_rows
-    row.overall_feedback = overall
-    row.status = AIGradeStatusEnum.APPLIED.value
-    row.applied_by = applied_by
-    row.update_date = _now()
-    flag_modified(row, "tasks")
-    db.add(row)
-    await db.commit()
+
+    def mark_applied() -> None:
+        row.tasks = final_rows
+        row.overall_feedback = overall
+        row.status = AIGradeStatusEnum.APPLIED.value
+        row.applied_by = applied_by
+        row.update_date = _now()
+        flag_modified(row, "tasks")
+        db.add(row)
 
     computed = await _apply_grade_and_finalize(
         assignment=ctx.assignment,
@@ -485,7 +517,18 @@ async def _apply(
         assignment_tasks=ctx.tasks,
         # AI grading lands after the learner has left: tell them either way.
         notify_learner=True,
+        request=request,
+        before_finalize=mark_applied,
+        # A draft is indivisible: a deferred checker must not persist AI scores
+        # or mark sibling answers as manually graded.
+        commit_deferred=False,
     )
+    if computed.get("finalized") is False:
+        await db.rollback()
+        raise HTTPException(409, "The AI grade could not be finalized. Reload before grading.")
+    if await configured(db, ctx.course.id):
+        await _reconcile_certificate_after_grade_change(request, user_sub.user_id, ctx.course, db)
+        return computed
     try:
         await check_course_completion_and_create_certificate(request, user_sub.user_id, ctx.course.id, db)  # type: ignore[arg-type]
         if not await are_course_assignments_passed(user_sub.user_id, ctx.course.id, db):  # type: ignore[arg-type]

@@ -2,10 +2,11 @@
 import Link from 'next/link'
 // IMAGEPIT: Show learner grading independently of course progress.
 import ImagepitCourseGrading from '@components/Pages/Courses/ImagepitCourseGrading'
+import { findCompletionRun, getTrailCourseCompletion } from '@/lib/courses/completion'
 import React, { useEffect, useState, Suspense } from 'react'
 import { getUriWithOrg } from '@services/config/config'
 import { getCourseMetadata } from '@services/courses/courses'
-import { useTrail } from '@/hooks/queries/useTrail'
+import { useCourseTrail } from '@components/Pages/Courses/courseProgress'
 import ActivityIndicators from '@components/Pages/Courses/ActivityIndicators'
 import { useRouter } from 'next/navigation'
 import GeneralWrapperStyled from '@components/Objects/StyledElements/Wrappers/GeneralWrapper'
@@ -139,7 +140,7 @@ const CourseClient = (props: any) => {
   }, [courseId, courseUuidForTracking, track])
 
   // Fetch trail data; shared cache with useTrail hook used elsewhere
-  const { data: trailData } = useTrail(org?.id);
+  const { data: trailData, isError: trailUnavailable, isFetching: refreshingTrail, refetch: refreshTrail } = useCourseTrail(org?.id);
 
   // Must be before any early returns (React rules of hooks)
   useEffect(() => {
@@ -324,12 +325,8 @@ const CourseClient = (props: any) => {
   // Course structured data is emitted on the server by the `@seo` slot.
 
   const totalActivityCount = chapters.reduce((sum: number, ch: any) => sum + (ch.activities?.length ?? 0), 0)
-  const courseRun = (() => {
-    const cleanCourseUuid = course?.course_uuid?.replace('course_', '')
-    return (Array.isArray(trailData?.runs) ? trailData.runs : []).find(
-      (run: any) => run.course?.course_uuid?.replace('course_', '') === cleanCourseUuid
-    )
-  })()
+  const courseRun = findCompletionRun(trailData, course?.course_uuid)
+  const completion = getTrailCourseCompletion(trailData, course, trailUnavailable)
   const displayLearnings = (Array.isArray(learnings) ? learnings : []).filter((l: any) => {
     const text = typeof l === 'string' ? l : l?.text
     return text && text.trim() !== '' && text !== 'null'
@@ -446,12 +443,20 @@ const CourseClient = (props: any) => {
               {/* Main column: the big thumbnail, progress if started, then the description. */}
               <div className="w-full md:w-3/4 min-w-0 space-y-5">
                 {renderMedia()}
-                {courseRun && (
+                {courseRun && !trailUnavailable && (
                   <div className="bg-white rounded-2xl nice-shadow px-4 py-3">
                     <ActivityIndicators course_uuid={course.course_uuid} orgslug={orgslug} course={course} trailData={trailData} />
                   </div>
                 )}
-                {courseRun && <ImagepitCourseGrading course={course} orgslug={orgslug} />}
+                {(courseRun || trailUnavailable) && (
+                  <ImagepitCourseGrading
+                    course={course}
+                    orgslug={orgslug}
+                    completion={completion}
+                    onRefresh={refreshTrail}
+                    refreshing={refreshingTrail}
+                  />
+                )}
                 {course.about && (
                   <div {...contentAttrs}>
                     <LinkifiedText
@@ -464,7 +469,7 @@ const CourseClient = (props: any) => {
 
               {/* Side column: start / continue, paths, authors and updates. */}
               <aside className="w-full md:w-1/4 min-w-0 space-y-4">
-                <CoursesActions courseuuid={courseuuid} orgslug={orgslug} course={course} trailData={trailData} />
+                <CoursesActions courseuuid={courseuuid} orgslug={orgslug} course={course} trailData={trailData} completion={completion} />
                 <CoursePaths courseUuid={course.course_uuid} orgslug={orgslug} />
                 <div className="bg-white rounded-2xl nice-shadow p-4">
                   <p className="text-xs font-semibold text-neutral-400 mb-3">{t('courses.authors_and_updates')}</p>

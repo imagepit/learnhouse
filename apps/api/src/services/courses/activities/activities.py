@@ -4,6 +4,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.core.ee_hooks import audit_event
 from src.core.ee_hooks import notify_ee_course_content_changed
 from src.services.courses.activities.collab_notify import notify_collab_content_changed
+from src.services.courses.imagepit_completion import guard_required
 from src.db.courses.courses import Course
 from src.db.courses.chapters import Chapter
 from src.db.courses.activities import ActivityCreate, Activity, ActivityRead, ActivityUpdate
@@ -575,6 +576,9 @@ async def update_activity(
     # Update only the fields that were explicitly set (not default values)
     # Using model_dump(exclude_unset=True) to get only the fields that were passed in
     update_data = activity_object.model_dump(exclude_unset=True)
+    if (not update_data.get("published", True)
+            or update_data.get("activity_type", activity.activity_type) != activity.activity_type):
+        await guard_required(db_session, activity.course_id, activity_ids=[activity.id])
     outline_import = authorize_outline_import(request, current_user)
 
     # Relinking a play activity (or turning one into it) checks the new link.
@@ -683,6 +687,8 @@ async def delete_activity(
         )
 
     await check_resource_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
+
+    await guard_required(db_session, course.id, activity_ids=[activity.id])
 
     # Clean up content files from storage
     from src.db.organizations import Organization
