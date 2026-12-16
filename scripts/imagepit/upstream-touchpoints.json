@@ -15,7 +15,7 @@
       "path": "apps/api/src/services/orgs/member_panel.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
-      "reason": "メンバーの課題一覧に確定時の成績と合否を表示する"
+      "reason": "メンバーの課題一覧に確定時の成績と合否を表示する。メンバー画面と離脱兆候の判定を統一"
     },
     {
       "path": "apps/api/src/services/ai/tools/assignments.py",
@@ -27,7 +27,7 @@
       "path": "apps/api/src/services/ai/tools/learners.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
-      "reason": "受講者の進捗に確定時の成績と合否を使う"
+      "reason": "受講者の進捗に確定時の成績と合否を使う。受講者一覧と個人の修了表示を統一"
     },
     {
       "path": "apps/api/src/tests/services/ai_tools/test_grading.py",
@@ -51,13 +51,13 @@
       "path": "apps/api/src/services/courses/activities/assignment_ai_grading.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
-      "reason": "設問か提出に穴埋めが含まれる場合、AI採点の実行と下書きの適用を拒否する"
+      "reason": "設問か提出に穴埋めが含まれる場合、AI採点の実行と下書きの適用を拒否する。講師が採点案を確定した経路を同じ判定に接続"
     },
     {
       "path": "apps/api/src/services/courses/certifications.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
-      "reason": "版付き課題では確定時に保存した判定を修了条件に使う"
+      "reason": "版付き課題では確定時に保存した判定を修了条件に使う。修了状態を同期し、証明書の追加条件を維持"
     },
     {
       "path": "apps/api/src/tests/services/test_audit_answers.py",
@@ -171,13 +171,13 @@
       "path": "apps/api/src/services/courses/activities/activities.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "画像登録の書き込みを取り込みトークンに制限し、クイズの識別情報を保護"
+      "reason": "画像登録の書き込みを取り込みトークンに制限し、クイズの識別情報を保護。必須課題の教材の削除・非公開化を防ぐ"
     },
     {
       "path": "apps/api/src/services/courses/activities/assignments.py",
       "feature": "課題・クイズ採点",
       "category": "挙動の変更",
-      "reason": "採点後の解説開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う"
+      "reason": "採点後の解説開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う。必須課題の保護と提出・採点・再挑戦時の再判定を接続"
     },
     {
       "path": "apps/api/src/services/courses/activities/versioning.py",
@@ -189,7 +189,7 @@
       "path": "apps/api/src/services/courses/chapters.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "閲覧制限中の画像登録情報をコース構成の応答から除外"
+      "reason": "閲覧制限中の画像登録情報をコース構成の応答から除外。必須課題が章削除や移動でコースから外れるのを防ぐ"
     },
     {
       "path": "apps/api/src/services/courses/courses.py",
@@ -273,7 +273,7 @@
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
-      "reason": "アクティビティ画面で章リーダー表示へ接続。受講レッスンの実行例を有効化"
+      "reason": "アクティビティ画面で章リーダー表示へ接続。受講レッスンの実行例を有効化。結果画面への移動を保ち、修了イベントの先行送信をやめる"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskInlineDetails.tsx",
@@ -363,7 +363,7 @@
       "path": "apps/web/components/Objects/Activities/Assignment/AssignmentTools.tsx",
       "feature": "確認クイズ",
       "category": "挙動の変更",
-      "reason": "課題ツールバーへの確認クイズ表示制御を追加"
+      "reason": "課題ツールバーへの確認クイズ表示制御を追加。提出・再挑戦の直後に受講履歴を再取得する"
     },
     {
       "path": "apps/web/components/Objects/Activities/Assignment/assignmentUI.ts",
@@ -519,13 +519,13 @@
       "path": "packages/sdk/openapi.admin.json",
       "feature": "SDK・APIスキーマ",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。管理API定義を再生成"
     },
     {
       "path": "packages/sdk/openapi.json",
       "feature": "SDK・APIスキーマ",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。公開API定義を再生成"
     },
     {
       "path": "packages/sdk/package.json",
@@ -537,13 +537,13 @@
       "path": "packages/sdk/src/generated/admin-schema.ts",
       "feature": "SDK・APIスキーマ",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。管理APIの型を再生成"
     },
     {
       "path": "packages/sdk/src/generated/schema.ts",
       "feature": "SDK・APIスキーマ",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成"
+      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。公開APIの型を再生成"
     },
     {
       "path": "packages/sdk/src/version.ts",
@@ -579,13 +579,187 @@
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/course.tsx",
       "feature": "受講完了と採点待ちの区別",
       "category": "差し込み口",
-      "reason": "受講中のコース概要に本人の採点状況を表示する共通部品を配置する"
+      "reason": "受講中のコース概要に本人の採点状況を表示する共通部品を配置する。概要に修了判定と更新処理を渡す"
     },
     {
       "path": "apps/web/components/Pages/Activity/CourseEndView.tsx",
       "feature": "受講完了と採点待ちの区別",
       "category": "差し込み口",
-      "reason": "コース完了画面に本人の採点状況を表示する共通部品を配置する"
+      "reason": "コース完了画面に本人の採点状況を表示する共通部品を配置する。未達時の案内と修了演出・証明書の表示を切り替え"
+    },
+    {
+      "path": "apps/api/src/db/trail_runs.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "受講履歴の応答に本人の修了判定を追加"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/dynamic_context.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "受講者ごとの判定をまとめて表示条件に渡す"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/dynamic_content.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "動的コンテンツの修了条件を共通判定に接続"
+    },
+    {
+      "path": "apps/api/src/services/trail/trail.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "受講登録、教材完了、履歴の一括取得を共通処理に接続"
+    },
+    {
+      "path": "apps/api/src/services/admin/admin.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "管理操作でも条件未達の修了と重複通知を防ぐ"
+    },
+    {
+      "path": "apps/api/src/services/paths/paths.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "学習パスが必須課題の未達を見落とさないようにする"
+    },
+    {
+      "path": "apps/api/src/services/orgs/member_enrollments.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "組織からの受講登録時に条件を固定"
+    },
+    {
+      "path": "apps/api/src/services/orgs/invitations/apply.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "招待による受講登録時に条件を固定"
+    },
+    {
+      "path": "apps/api/src/services/usergroups/rules.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "スマートグループの修了条件を統一"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_paths_service.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "別コースからの再判定と全課題条件を検証"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_certifications_service.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "発行・取消と必須以外の課題の条件を検証"
+    },
+    {
+      "path": "apps/api/src/tests/services/ai_tools/test_learner_insights.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "受講者ごとの進捗と修了を検証"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_member_panel_service.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "未修了の表示と集計を検証"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_usergroups_v2_core.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "進捗100%でも未修了の場合の所属を検証"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_dynamic_content.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "修了条件によるコンテンツの切り替えを検証"
+    },
+    {
+      "path": "apps/web/lib/courses/completion.ts",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "履歴取得後の修了と次画面への遷移予測を分離"
+    },
+    {
+      "path": "apps/web/components/Pages/Courses/courseProgress.ts",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "教材内の修了バッジに確定状態を渡す"
+    },
+    {
+      "path": "apps/web/components/Objects/Courses/CourseActions/CoursesActions.tsx",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "コース概要の修了表示を統一"
+    },
+    {
+      "path": "apps/web/components/Objects/Activities/ActivitySession/SessionCompletion.tsx",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "進捗の予測だけで修了イベントを送らない"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/trailStats.ts",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "受講一覧の修了区分を統一"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/TrailCourseCard.tsx",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "進捗率だけで修了マークを表示しない"
+    },
+    {
+      "path": "apps/web/tests/course-end-progress.test.mjs",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "教材の全件完了を進捗として維持"
+    },
+    {
+      "path": "apps/web/tests/course-completion.test.mjs",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "遷移予測とサーバーの修了判定を区別"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/course_stats.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "受講者一覧と修了者集計に同じ判定を渡す"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/(withmenu)/trail/trail.tsx",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "一覧に戻ったときの受講履歴更新と取得失敗時の集計を修正"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/MyCourses.tsx",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "受講一覧のカードへ履歴取得エラーを伝える"
+    },
+    {
+      "path": "apps/web/components/Pages/Courses/ActivityIndicators.tsx",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "設定コースの修了バッジから証明書取得の断定を外す"
+    },
+    {
+      "path": "apps/api/src/db/notifications.py",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "本人の修了通知の種別とコースへのリンクを登録"
+    },
+    {
+      "path": "apps/web/tests/notifications-format.test.mjs",
+      "feature": "必須課題によるコース修了",
+      "category": "挙動の変更",
+      "reason": "独自翻訳を含めて通知種別と文言の対応を確認"
     }
   ],
   "added": [
@@ -723,7 +897,7 @@
     },
     {
       "path": "apps/web/components/Dashboard/Pages/Course/EditCourseGradebook/",
-      "feature": "成績表・企業別レポート"
+      "feature": "講師用の成績表、必須課題の選択と修了理由の表示"
     },
     {
       "path": "apps/web/components/Objects/Activities/ActivityPreview/useImagepitAssignmentPreview.ts",
@@ -900,6 +1074,34 @@
     {
       "path": "apps/e2e/features/assignments/tests/learner-language.spec.ts",
       "feature": "翻訳"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_course_completion.py",
+      "feature": "受講開始前に指定する必須課題の設定表を追加"
+    },
+    {
+      "path": "apps/api/src/db/courses/imagepit_completion.py",
+      "feature": "コースごとの設定と必須課題の識別子を定義"
+    },
+    {
+      "path": "apps/api/src/services/courses/imagepit_completion.py",
+      "feature": "設定の検証、合否の一括取得、修了判定と状態遷移を集約"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_completion.py",
+      "feature": "権限、状態遷移、同時実行、通知、旧データを検証"
+    },
+    {
+      "path": "apps/web/lib/courses/imagepitCompletion.ts",
+      "feature": "サーバー判定の読取と未取得時の表示方針を共通化"
+    },
+    {
+      "path": "apps/web/tests/imagepit-completion.test.mjs",
+      "feature": "表示分岐、取得失敗、旧コースの挙動を検証"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/course-completion-policy.spec.ts",
+      "feature": "受講者と講師の画面、再挑戦、再ログインを検証"
     }
   ]
 }

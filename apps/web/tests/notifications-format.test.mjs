@@ -18,6 +18,8 @@ import {
 } from '../lib/notifications/format.ts'
 
 const en = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../locales/en.json'), 'utf8'))
+// Match the custom locale overlay applied by applyImagepitBaseLocale.
+const custom = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../locales/imagepit/en.json'), 'utf8'))
 const get = (obj, key) => key.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj)
 const template = (key) => get(en, key)
 const translate = (key, params) => template(key).replace(/{{\s*(\w+)\s*}}/g, (_, k) => String(params[k]))
@@ -160,14 +162,22 @@ describe('catalog', () => {
   // Titles that are already the right words (the sender's name for a DM).
   const TITLE_ONLY = new Set(['message'])
 
+  test('renders a course completion in both IMAGEPIT locales', () => {
+    const ja = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../locales/imagepit/ja.json'), 'utf8'))
+    const notice = item({ type: 'imagepit_course_completed', title: 'fallback' })
+    for (const [locale, expected] of [[custom, 'You completed Writing'], [ja, '「Writing」を修了しました']]) {
+      expect(resolveHeadline(notice, key => get(custom, key),
+        (key, params) => get(locale, key).replace('{{course}}', params.course))).toBe(expected)
+    }
+  })
   test('the catalog parses', () => {
     expect(types.length).toBeGreaterThan(40)
   })
   test('every type has a label, a headline and a deep link', () => {
     const missing = []
     for (const t of types) {
-      if (!en.notifications.types[t]) missing.push(`${t}: label`)
-      const copy = en.notifications.copy
+      const { types: labels, copy } = t.startsWith('imagepit_') ? custom.notifications : en.notifications
+      if (!labels[t]) missing.push(`${t}: label`)
       if (!TITLE_ONLY.has(t) && !copy[t] && !Object.keys(copy).some((k) => k.startsWith(`${t}_`))) missing.push(`${t}: headline`)
       if (!links[t] || !links[t].startsWith('/')) missing.push(`${t}: link`)
     }

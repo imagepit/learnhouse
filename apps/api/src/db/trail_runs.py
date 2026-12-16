@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy import JSON, Column, ForeignKey, Integer, UniqueConstraint
 from sqlmodel import Field, SQLModel
 from enum import Enum
+from src.db.courses.imagepit_completion import CompletionResult
 
 from src.db.trail_steps import TrailStep
 
@@ -65,6 +66,7 @@ class TrailRunCreate(SQLModel):
 
 # trick because Lists are not supported in SQLModel (runs: list[TrailStep] )
 class TrailRunRead(BaseModel):
+    completion: CompletionResult | None = None
     id: Optional[int] = None
     data: dict = Field(default_factory=dict)
     status: StatusEnum = StatusEnum.STATUS_IN_PROGRESS

@@ -71,6 +71,7 @@ NOTIFICATION_TYPE_META: dict[str, TypeMeta] = {
     # courses, paths, certificates, purchases that open a course
     "chapter_unlocked": TypeMeta("courses"),
     "course_update": TypeMeta("courses"),
+    "imagepit_course_completed": TypeMeta("courses"),
     "chapter_added": TypeMeta("courses"),
     "certificate": TypeMeta("courses"),
     "path_assigned": TypeMeta("courses"),
@@ -148,6 +149,7 @@ NOTIFICATION_LINKS: dict[str, str] = {
     "training_overdue": "/course/{course} | /path/{path}",
     "chapter_unlocked": "/course/{course}",
     "course_update": "/course/{course}",
+    "imagepit_course_completed": "/course/{course}",
     "chapter_added": "/course/{course}",
     "certificate": "/certificates/{certificate}/verify",
     "path_assigned": "/path/{path}",

@@ -12,6 +12,8 @@ from starlette.concurrency import run_in_threadpool
 
 from src.core.events.database import get_db_session
 from src.db.users import PublicUser
+from src.db.courses.imagepit_completion import CompletionPolicy, CompletionSelection
+from src.services.courses.imagepit_completion import get_policy, set_policy
 from src.security.auth import get_current_user
 from src.services.courses.course_gradebook import (
     CourseGradebook,
@@ -40,6 +42,33 @@ async def api_get_course_gradebook(
     gradebook = await get_course_gradebook(request, course_uuid, current_user, db_session)
     response.headers["Cache-Control"] = "private, no-store"
     return gradebook
+
+
+@router.get("/{course_uuid}/gradebook/completion", response_model=CompletionPolicy)
+async def read_completion_policy(
+    request: Request,
+    response: Response,
+    course_uuid: str,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> CompletionPolicy:
+    course = await require_course_gradebook_access(request, course_uuid, current_user, db_session)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await get_policy(db_session, course)
+
+
+@router.put("/{course_uuid}/gradebook/completion", response_model=CompletionPolicy)
+async def update_completion_policy(
+    request: Request,
+    response: Response,
+    course_uuid: str,
+    selection: CompletionSelection,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> CompletionPolicy:
+    course = await require_course_gradebook_access(request, course_uuid, current_user, db_session)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await set_policy(db_session, course, selection.required_assignment_uuids)
 
 
 @router.get("/{course_uuid}/gradebook/report-cohorts", response_model=list[CourseReportCohort])

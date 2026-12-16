@@ -6,7 +6,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.db.courses.activities import Activity, ActivitySubTypeEnum, ActivityTypeEnum
+from src.db.courses.assignments import (
+    AssignmentUserSubmission,
+    AssignmentUserSubmissionStatus as SubmissionStatus,
+)
 from src.db.courses.certifications import (
     CertificateUser,
     CertificateUserRead,
@@ -15,10 +21,15 @@ from src.db.courses.certifications import (
     CertificationUpdate,
     Certifications,
 )
+from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.courses import Course
+from src.db.courses.imagepit_completion import CourseCompletionRule
 from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.trail_steps import TrailStep
 from src.db.trails import Trail
+from src.db.user_audit_events import UserAuditEventType
+from src.db.users import APITokenUser
+from src.services.admin import admin as learner_admin
 from src.services.courses.certifications import (
     check_course_completion_and_create_certificate,
     create_certificate_user,
@@ -33,8 +44,10 @@ from src.services.courses.certifications import (
     sync_trailrun_status,
     update_certification,
 )
+from src.services.courses import certifications, imagepit_completion
 from src.security.rbac import AccessAction
 from src.services.analytics import events as analytics_events
+from src.services.trail import trail as learner_trail
 
 
 async def _create_certification(
@@ -1781,7 +1794,7 @@ class TestAreCourseAssignmentsPassed:
             course_id=course.id,
             chapter_id=1,
             activity_id=activity.id,
-            assignment_uuid="assignment_gate_test",
+            assignment_uuid=f"assignment_gate_{activity.id}",
             creation_date="2024-01-01T00:00:00",
             update_date="2024-01-01T00:00:00",
         )
@@ -1800,7 +1813,7 @@ class TestAreCourseAssignmentsPassed:
             course_id=course.id,
             chapter_id=1,
             activity_id=activity.id,
-            assignment_task_uuid="task_gate_test",
+            assignment_task_uuid=f"task_gate_{activity.id}",
             creation_date="2024-01-01T00:00:00",
             update_date="2024-01-01T00:00:00",
         )
@@ -1809,13 +1822,12 @@ class TestAreCourseAssignmentsPassed:
         return assignment
 
     async def _make_submission(self, db, assignment, user, *, grade, status):
-        from src.db.courses.assignments import AssignmentUserSubmission
         sub = AssignmentUserSubmission(
             submission_status=status,
             grade=grade,
             user_id=user.id,
             assignment_id=assignment.id,
-            assignmentusersubmission_uuid="aus_gate_test",
+            assignmentusersubmission_uuid=f"aus_gate_{assignment.id}",
             creation_date="2024-01-01T00:00:00",
             update_date="2024-01-01T00:00:00",
         )
@@ -1866,6 +1878,289 @@ class TestAreCourseAssignmentsPassed:
         from src.services.courses.certifications import are_course_assignments_passed
         await self._make_assignment(db, org, course, activity, threshold=80, max_grade=0)
         assert await are_course_assignments_passed(regular_user.id, course.id, db) is True
+
+    @pytest.mark.asyncio
+    async def test_admin_bulk_completion_and_certificate_require_all_conditions(
+        self, db, org, course, activity, chapter, regular_user, mock_request
+    ):
+        activity.activity_type = ActivityTypeEnum.TYPE_ASSIGNMENT
+        activity.activity_sub_type = ActivitySubTypeEnum.SUBTYPE_ASSIGNMENT_ANY
+        optional_activity = Activity(
+            name="Optional assignment", activity_uuid="activity_optional_cert",
+            activity_type=ActivityTypeEnum.TYPE_ASSIGNMENT,
+            activity_sub_type=ActivitySubTypeEnum.SUBTYPE_ASSIGNMENT_ANY,
+            published=True, content={}, course_id=course.id, org_id=org.id,
+            creation_date="2026-01-01", update_date="2026-01-01",
+        )
+        db.add_all([activity, optional_activity])
+        await db.flush()
+        db.add(ChapterActivity(
+            order=2, chapter_id=chapter.id, activity_id=optional_activity.id,
+            course_id=course.id, org_id=org.id,
+            creation_date="2026-01-01", update_date="2026-01-01",
+        ))
+        required = await self._make_assignment(db, org, course, activity, threshold=0)
+        optional = await self._make_assignment(db, org, course, optional_activity, threshold=80)
+        await imagepit_completion.set_policy(db, course, [required.assignment_uuid])
+        certification = await _create_certification(db, course)
+        required_sub = await self._make_submission(
+            db, required, regular_user, grade=0, status=SubmissionStatus.SUBMITTED
+        )
+        optional_sub = await self._make_submission(
+            db, optional, regular_user, grade=0, status=SubmissionStatus.GRADED
+        )
+
+        with (
+            patch("src.services.courses.imagepit_completion.track", new_callable=AsyncMock),
+            patch("src.services.courses.imagepit_completion.record_audit_event", new_callable=AsyncMock),
+            patch("src.services.courses.imagepit_completion.dispatch_webhooks", new_callable=AsyncMock),
+            patch("src.services.admin.admin.track", new_callable=AsyncMock) as admin_track,
+            patch("src.services.courses.certifications.track", new_callable=AsyncMock),
+            patch("src.services.courses.certifications.dispatch_webhooks", new_callable=AsyncMock),
+        ):
+            token = APITokenUser(org_id=org.id, rights={
+                "courses": {"action_read": True, "action_update": True},
+                "certifications": {"action_create": True},
+            })
+            outcome = await learner_admin.complete_course(mock_request, token, regular_user.id, course.course_uuid, db)
+            assert outcome["completed_count"] == 2
+            assert not outcome["course_completed"] and not outcome["certificate_awarded"]
+            admin_track.assert_not_awaited()
+            read = await learner_admin.get_user_enrollments(token, regular_user.id, db)
+            assert read.runs[0].completion.model_dump() == {"completed": False, "reasons": ["pending"]}
+            from src.services.courses.certifications import is_course_fully_completed
+            assert not await is_course_fully_completed(regular_user.id, course.id, db)
+            run = (await db.execute(select(TrailRun))).scalars().one()
+            with pytest.raises(HTTPException) as exc:
+                await learner_admin.award_certificate(token, regular_user.id, course.course_uuid, mock_request, db)
+            assert exc.value.status_code == 409
+
+            required_sub.submission_status = SubmissionStatus.GRADED
+            assert not await imagepit_completion.commit_completion(db, course.id, regular_user.id)
+            read = await learner_admin.get_user_enrollments(token, regular_user.id, db)
+            assert read.runs[0].completion.model_dump() == {"completed": False, "reasons": ["failed"]}
+
+            required_sub.grade = 1
+            assert await imagepit_completion.commit_completion(db, course.id, regular_user.id)
+            assert not await check_course_completion_and_create_certificate(mock_request, regular_user.id, course.id, db)
+
+            optional_sub.grade = 90
+            assert await imagepit_completion.commit_completion(db, course.id, regular_user.id)
+            assert await check_course_completion_and_create_certificate(mock_request, regular_user.id, course.id, db)
+            assert (await db.execute(select(CertificateUser))).scalars().one().certification_id == certification.id
+
+            optional_sub.grade = 50
+            assert await imagepit_completion.commit_completion(db, course.id, regular_user.id)
+            assert not await check_course_completion_and_create_certificate(mock_request, regular_user.id, course.id, db)
+            assert (await db.execute(select(CertificateUser))).scalars().all() == []
+            await db.refresh(run)
+            assert run.status == StatusEnum.STATUS_COMPLETED
+
+            optional_sub.grade = 90
+            run.status = StatusEnum.STATUS_PAUSED
+            assert not await imagepit_completion.commit_completion(db, course.id, regular_user.id)
+            assert not await check_course_completion_and_create_certificate(mock_request, regular_user.id, course.id, db)
+            await db.refresh(run)
+            assert run.status == StatusEnum.STATUS_PAUSED
+
+
+class TestConfiguredCourseProgress:
+    @pytest.fixture(autouse=True)
+    def outbound_events(self, monkeypatch):
+        track = AsyncMock()
+        audit = AsyncMock()
+        webhook = AsyncMock()
+        for service in (learner_admin, learner_trail, certifications, imagepit_completion):
+            monkeypatch.setattr(service, "track", track)
+            monkeypatch.setattr(service, "dispatch_webhooks", webhook)
+        for service in (learner_trail, imagepit_completion):
+            monkeypatch.setattr(service, "record_audit_event", audit)
+        return track, audit, webhook
+
+    @pytest.fixture
+    async def required_assignment(self, db, course, activity, assignment, assignment_task):
+        activity.activity_type = ActivityTypeEnum.TYPE_ASSIGNMENT
+        activity.activity_sub_type = ActivitySubTypeEnum.SUBTYPE_ASSIGNMENT_ANY
+        assignment.pass_threshold_percentage = 80
+        await db.commit()
+        await imagepit_completion.set_policy(db, course, [assignment.assignment_uuid])
+        return assignment
+
+    @pytest.fixture
+    def token(self, org):
+        return APITokenUser(org_id=org.id, rights={"courses": {"action_update": True, "action_read": True}})
+
+    async def test_learner_trail_completion_history_and_revocation(
+        self, db, org, course, activity, chapter, required_assignment, regular_user,
+        mock_request, token, outbound_events, graded_submission,
+    ):
+        track, audit, webhook = outbound_events
+        lesson = Activity(
+            name="Lesson", activity_uuid="activity_completion_lesson",
+            activity_type=ActivityTypeEnum.TYPE_DYNAMIC,
+            activity_sub_type=ActivitySubTypeEnum.SUBTYPE_DYNAMIC_PAGE,
+            published=True, content={}, course_id=course.id, org_id=course.org_id,
+            creation_date="2026-01-01", update_date="2026-01-01",
+        )
+        db.add(lesson)
+        await db.flush()
+        db.add(ChapterActivity(
+            order=2, chapter_id=chapter.id, activity_id=lesson.id,
+            course_id=course.id, org_id=course.org_id,
+            creation_date="2026-01-01", update_date="2026-01-01",
+        ))
+        await _create_certification(db, course)
+        history = await learner_trail.add_course_to_trail(mock_request, regular_user, course.course_uuid, db)
+        assert history.runs[0].completion.model_dump() == {"completed": False, "reasons": ["incomplete"]}
+        assert (await db.get(CourseCompletionRule, course.id)).locked_at
+        await learner_admin.complete_activity(mock_request, token, regular_user.id, activity.activity_uuid, db)
+
+        legacy_course = await _create_course_without_certifications(
+            db, org, course_id=2, course_uuid="course_legacy_history",
+        )
+        await learner_trail.add_course_to_trail(mock_request, regular_user, legacy_course.course_uuid, db)
+
+        for _ in range(2):
+            await learner_trail.add_activity_to_trail(mock_request, regular_user, lesson.activity_uuid, db)
+        history = await learner_trail.get_user_trail_with_orgid(mock_request, regular_user, course.org_id, db)
+        by_course = {run.course_id: run for run in history.runs}
+        assert by_course[course.id].completion.model_dump() == {"completed": True, "reasons": []}
+        assert by_course[course.id].status == StatusEnum.STATUS_COMPLETED
+        assert by_course[legacy_course.id].completion is None
+        assert (await db.execute(select(CertificateUser))).scalars().one()
+
+        history = await learner_trail.remove_activity_from_trail(mock_request, regular_user, lesson.activity_uuid, db)
+        run = next(run for run in history.runs if run.course_id == course.id)
+        assert run.status == StatusEnum.STATUS_IN_PROGRESS
+        assert run.completion.model_dump() == {"completed": False, "reasons": ["incomplete"]}
+        assert (await db.execute(select(CertificateUser))).scalars().all() == []
+
+        await learner_trail.add_activity_to_trail(mock_request, regular_user, lesson.activity_uuid, db)
+        assert (await db.execute(select(CertificateUser))).scalars().one()
+        history = await learner_trail.remove_course_from_trail(mock_request, regular_user, course.course_uuid, db)
+        assert [run.course_id for run in history.runs] == [legacy_course.id]
+        assert (await db.execute(select(CertificateUser))).scalars().all() == []
+        assert (await db.get(CourseCompletionRule, course.id)).locked_at
+
+        for delivery in (track, webhook):
+            assert sum(
+                call.kwargs["event_name"] == analytics_events.COURSE_COMPLETED
+                for call in delivery.await_args_list
+            ) == 2
+        assert sum(
+            call.kwargs["event_type"] == UserAuditEventType.COURSE_COMPLETED for call in audit.await_args_list
+        ) == 2
+
+    @pytest.mark.parametrize("bulk", [False, True])
+    async def test_admin_enrollment_and_removal_recheck_certificates(
+        self, db, course, required_assignment, regular_user, mock_request, token, bulk,
+    ):
+        await _create_certification(db, course)
+        user_id = regular_user.id
+        if bulk:
+            result = await learner_admin.bulk_enroll_users(
+                token, course.course_uuid, [user_id, user_id], mock_request, db,
+            )
+            assert result["enrolled"] == [user_id]
+        else:
+            await learner_admin.enroll_user(mock_request, token, user_id, course.course_uuid, db)
+        assert (await db.get(CourseCompletionRule, course.id)).locked_at
+        read = await learner_admin.get_user_enrollments(token, user_id, db)
+        assert read.runs[0].completion.model_dump() == {
+            "completed": False, "reasons": ["incomplete", "not_submitted"],
+        }
+        with pytest.raises(HTTPException) as locked:
+            await imagepit_completion.set_policy(db, course, [])
+        assert locked.value.status_code == 409
+
+        db.add(AssignmentUserSubmission(
+            user_id=user_id, assignment_id=required_assignment.id, grade=90,
+            submission_status=SubmissionStatus.GRADED, assignmentusersubmission_uuid="aus_admin_enrolled",
+            creation_date="2026-01-01", update_date="2026-01-01",
+        ))
+        await db.commit()
+        result = await learner_admin.complete_course(mock_request, token, user_id, course.course_uuid, db)
+        assert result["course_completed"] and result["certificate_awarded"]
+        if bulk:
+            result = await learner_admin.bulk_unenroll_users(token, course.course_uuid, [user_id], db)
+            assert result["unenrolled"] == [user_id]
+        else:
+            await learner_admin.unenroll_user(token, user_id, course.course_uuid, db)
+        assert (await learner_admin.get_user_enrollments(token, user_id, db)).runs == []
+        assert (await db.execute(select(TrailStep))).scalars().all() == []
+        assert (await db.execute(select(CertificateUser))).scalars().all() == []
+        assert (await db.get(CourseCompletionRule, course.id)).locked_at
+
+    async def test_admin_progress_removal_rechecks_certificate_and_keeps_pause(
+        self, db, course, activity, required_assignment, regular_user, mock_request, token, graded_submission,
+    ):
+        await _create_certification(db, course)
+        user_id = regular_user.id
+        result = await learner_admin.complete_activity(mock_request, token, user_id, activity.activity_uuid, db)
+        assert result["course_completed"]
+        assert (await db.execute(select(CertificateUser))).scalars().one()
+
+        await learner_admin.uncomplete_activity(token, user_id, activity.activity_uuid, db)
+        await sync_trailrun_status(user_id, course.id, db, is_complete=True)
+        run = (await db.execute(select(TrailRun))).scalars().one()
+        assert run.status == StatusEnum.STATUS_IN_PROGRESS
+        assert (await db.execute(select(CertificateUser))).scalars().all() == []
+
+        result = await learner_admin.complete_activity(mock_request, token, user_id, activity.activity_uuid, db)
+        assert result["course_completed"]
+        assert (await db.execute(select(CertificateUser))).scalars().one()
+        run.status = StatusEnum.STATUS_PAUSED
+        await db.commit()
+        result = await learner_admin.reset_user_progress(token, user_id, course.course_uuid, db)
+        assert result["steps_deleted"] == 1
+        assert run.status == StatusEnum.STATUS_PAUSED
+        assert (await db.execute(select(CertificateUser))).scalars().all() == []
+
+    async def test_missing_required_activity_revokes_certificate_on_admin_bulk_completion(
+        self, db, course, required_assignment, regular_user, mock_request, token, graded_submission,
+    ):
+        await _create_certification(db, course)
+        user_id = regular_user.id
+        result = await learner_admin.complete_course(mock_request, token, user_id, course.course_uuid, db)
+        assert result["certificate_awarded"]
+        link = (await db.execute(select(ChapterActivity))).scalars().one()
+        await db.delete(link)
+        await db.commit()
+
+        result = await learner_admin.complete_course(mock_request, token, user_id, course.course_uuid, db)
+        assert result["total_activities"] == 0
+        assert not result["course_completed"] and not result["certificate_awarded"]
+        read = await learner_admin.get_user_enrollments(token, user_id, db)
+        assert read.runs[0].completion.model_dump() == {"completed": False, "reasons": ["incomplete", "unavailable"]}
+        assert (await db.execute(select(CertificateUser))).scalars().all() == []
+
+    async def test_free_saas_plan_keeps_completion_without_awarding_certificate(
+        self, db, course, required_assignment, regular_user, mock_request, token, graded_submission, monkeypatch,
+    ):
+        monkeypatch.setattr("src.security.features_utils.plan_check.get_deployment_mode", lambda: "saas")
+        await _create_certification(db, course)
+        result = await learner_admin.complete_course(mock_request, token, regular_user.id, course.course_uuid, db)
+        assert result["course_completed"] and not result["certificate_awarded"]
+        assert (await db.execute(select(CertificateUser))).scalars().all() == []
+
+    async def test_learner_enrollment_rechecks_after_admin_enrolls_first(
+        self, db, engine, course, required_assignment, regular_user, mock_request, token, monkeypatch,
+    ):
+        real_lock = learner_trail.lock_enrollment
+
+        async def enroll_from_another_session(session, course_id):
+            # Schedule a real admin enrollment between the learner's initial read and lock.
+            async with AsyncSession(engine, expire_on_commit=False) as other_db:
+                await learner_admin.enroll_user(mock_request, token, regular_user.id, course.course_uuid, other_db)
+            await real_lock(session, course_id)
+
+        monkeypatch.setattr(learner_trail, "lock_enrollment", enroll_from_another_session)
+        with pytest.raises(HTTPException) as duplicate:
+            await learner_trail.add_course_to_trail(mock_request, regular_user, course.course_uuid, db)
+        assert duplicate.value.status_code == 400
+        assert duplicate.value.detail == "TrailRun already exists"
+        assert (await db.execute(select(TrailRun))).scalars().one().user_id == regular_user.id
+        assert (await db.get(CourseCompletionRule, course.id)).locked_at
 
 
 class TestRevokeUserCertificate:

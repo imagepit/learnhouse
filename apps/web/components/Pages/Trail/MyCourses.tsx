@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/design'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BookOpen, DotsThree, SortAscending, Trash } from '@phosphor-icons/react'
 import { getUriWithOrg } from '@services/config/config'
@@ -30,6 +31,8 @@ export default function MyCourses({
   orgId,
   accessToken,
   summaries,
+  trailUnavailable,
+  onRefresh,
   nextByCourse,
   loading,
 }: {
@@ -37,6 +40,8 @@ export default function MyCourses({
   orgId?: number
   accessToken?: string
   summaries: RunSummary[]
+  trailUnavailable: boolean
+  onRefresh: () => void
   nextByCourse: Record<string, NextActivity | null>
   loading: boolean
 }) {
@@ -121,6 +126,14 @@ export default function MyCourses({
         ) : undefined
       }
     >
+      {trailUnavailable && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-lh-body">
+          <span>{t('imagepit.completion.loadError')}</span>
+          <Button variant="secondary" size="md" onClick={onRefresh}>
+            {t('imagepit.completion.refresh')}
+          </Button>
+        </div>
+      )}
       {summaries.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
@@ -162,7 +175,7 @@ export default function MyCourses({
             </div>
           ))}
         </div>
-      ) : summaries.length === 0 ? (
+      ) : trailUnavailable && !summaries.length ? null : summaries.length === 0 ? (
         <TrailEmpty
           icon={<BookOpen size={22} />}
           title={t('user.no_courses_in_progress')}
@@ -185,7 +198,7 @@ export default function MyCourses({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {visible.map((s) => (
-            <TrailCourseCard key={s.courseUuid} run={s.run} course={s.course} orgslug={orgslug} nextActivity={nextFor(s)} />
+            <TrailCourseCard trailUnavailable={trailUnavailable} key={s.courseUuid} run={s.run} course={s.course} orgslug={orgslug} nextActivity={nextFor(s)} />
           ))}
         </div>
       )}

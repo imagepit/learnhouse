@@ -29,20 +29,48 @@ type GradebookResult = {
   display_grade: string | null
 }
 
+type GradebookCompletion = {
+  completed: boolean
+  reasons: string[]
+}
+
+type CompletionPolicy = {
+  required_assignment_uuids: string[]
+  eligible_assignment_uuids: string[]
+  locked: boolean
+}
+
 type GradebookLearner = {
   user_id: number
   username: string
   results: GradebookResult[]
+  completion?: GradebookCompletion | null
 }
 
-type CourseGradebook = {
+export type CourseGradebook = {
   chapters: GradebookChapter[]
   assignments: GradebookAssignment[]
   learners: GradebookLearner[]
+  completion_policy: CompletionPolicy
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === 'string')
+}
+
+function isCompletion(value: unknown): value is GradebookCompletion {
+  return isRecord(value) && typeof value.completed === 'boolean' && isStringArray(value.reasons)
+}
+
+function isCompletionPolicy(value: unknown): value is CompletionPolicy {
+  return isRecord(value)
+    && isStringArray(value.required_assignment_uuids)
+    && isStringArray(value.eligible_assignment_uuids)
+    && typeof value.locked === 'boolean'
 }
 
 function isResult(value: unknown): value is GradebookResult {
@@ -54,6 +82,7 @@ function isResult(value: unknown): value is GradebookResult {
 
 function isGradebook(value: unknown): value is CourseGradebook {
   return isRecord(value)
+    && isCompletionPolicy(value.completion_policy)
     && Array.isArray(value.chapters)
     && value.chapters.every((chapter: unknown) =>
       isRecord(chapter)
@@ -75,7 +104,8 @@ function isGradebook(value: unknown): value is CourseGradebook {
       && typeof learner.user_id === 'number'
       && typeof learner.username === 'string'
       && Array.isArray(learner.results)
-      && learner.results.every(isResult),
+      && learner.results.every(isResult)
+      && (learner.completion == null || isCompletion(learner.completion)),
     )
 }
 
@@ -92,6 +122,24 @@ export async function getCourseGradebook(courseUuid: string, token: string) {
   const data: unknown = await response.json()
   if (!isGradebook(data)) throw new Error('Invalid course gradebook')
   return data
+}
+
+export async function updateCompletionPolicy(courseUuid: string, token: string, requiredAssignmentUuids: string[]) {
+  const response = await fetch(
+    `${getAPIUrl()}courses/${encodeURIComponent(courseUuid)}/gradebook/completion`,
+    {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ required_assignment_uuids: requiredAssignmentUuids }),
+      cache: 'no-store',
+    },
+  )
+  if (response.status === 409) return { status: 'locked' } as const
+  if (!response.ok) throw new Error('Could not update course completion settings')
+
+  const data: unknown = await response.json()
+  if (!isCompletionPolicy(data)) throw new Error('Invalid course completion settings')
+  return { status: 'saved', policy: data } as const
 }
 
 export function gradebookCSV(rows: readonly (readonly string[])[]): string {

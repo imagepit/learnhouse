@@ -18,12 +18,14 @@ from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.courses import Course
+from src.db.courses.imagepit_completion import CompletionPolicy, CompletionResult
 from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.user_organizations import UserOrganization
 from src.db.users import PublicUser, User
 from src.security.rbac import AccessAction, check_resource_access
 from src.services.courses.activities.assignments import saved_assignment_grade
 from src.services.courses.courses import get_course_user_rights
+from src.services.courses.imagepit_completion import completion_results, get_policy, submission_order
 
 
 class GradebookChapter(BaseModel):
@@ -49,12 +51,14 @@ class GradebookLearner(BaseModel):
     user_id: int
     username: str
     results: list[GradebookResult]
+    completion: CompletionResult | None = None
 
 
 class CourseGradebook(BaseModel):
     chapters: list[GradebookChapter]
     assignments: list[GradebookAssignment]
     learners: list[GradebookLearner]
+    completion_policy: CompletionPolicy
 
 
 async def get_course_gradebook(
@@ -95,8 +99,16 @@ async def read_course_gradebook(
         .where(col(User.id).in_(enrolled))
         .order_by(User.username, User.id)
     )).all()
+    policy = await get_policy(db, course)
+    completions = (
+        await completion_results(db, ((course.id, user_id) for user_id, _ in users))
+        if policy.required_assignment_uuids else {}
+    )
     learners = {
-        user_id: GradebookLearner(user_id=user_id, username=username, results=[])
+        user_id: GradebookLearner(
+            user_id=user_id, username=username, results=[],
+            completion=completions.get((course.id, user_id)),
+        )
         for user_id, username in users
     }
 
@@ -136,20 +148,13 @@ async def read_course_gradebook(
         .group_by(col(AssignmentTask.assignment_id))
     )).all())
 
-    # On legacy duplicates, prefer the highest attempt and latest update.
-    # Submission writes use str(datetime.now()), which sorts chronologically
-    # as text. The id makes ties and missing timestamps deterministic.
     submissions = (await db.exec(
         select(AssignmentUserSubmission)
         .where(
             col(AssignmentUserSubmission.assignment_id).in_(by_id),
             col(AssignmentUserSubmission.user_id).in_(enrolled),
         )
-        .order_by(
-            func.coalesce(col(AssignmentUserSubmission.attempt_number), 1).desc(),
-            col(AssignmentUserSubmission.update_date).desc().nulls_last(),
-            col(AssignmentUserSubmission.id).desc(),
-        )
+        .order_by(*submission_order())
     )).all()
     seen: set[tuple[int, int]] = set()
     for submission in submissions:
@@ -188,4 +193,5 @@ async def read_course_gradebook(
             for assignment in assignments
         ],
         learners=list(learners.values()),
+        completion_policy=policy,
     )

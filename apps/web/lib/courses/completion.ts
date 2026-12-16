@@ -1,14 +1,21 @@
-// Course-completion checks against the learner's trail.
-//
-// Trail runs carry the course as `run.course.course_uuid` and steps as
-// `{ activity_id, complete }`. The activity page used to look for
-// `run.course_uuid` and `step.activity_uuid`, which never exist, so it never
-// saw a course as finished: `course_completed` was never sent and finishing
-// the last open lesson out of order skipped the end page.
+import { getCourseCompletion } from './imagepitCompletion'
 
 const clean = (uuid: unknown) => String(uuid ?? '').replace(/^course_/, '')
+const pendingActivityChanges = new WeakMap<object, Set<string>>()
 
-function findRun(trail: any, courseUuid: string): any | null {
+/** Desktop, mobile and session controls share the same mutation guard per cache. */
+export function beginActivityCompletionChange(cache: object, activityUuid: string): (() => void) | null {
+  let pending = pendingActivityChanges.get(cache)
+  if (!pending) {
+    pending = new Set()
+    pendingActivityChanges.set(cache, pending)
+  }
+  if (pending.has(activityUuid)) return null
+  pending.add(activityUuid)
+  return () => { pending.delete(activityUuid) }
+}
+
+export function findCompletionRun(trail: any, courseUuid: string): any | null {
   const key = clean(courseUuid)
   if (!key) return null
   const runs = Array.isArray(trail?.runs) ? trail.runs : []
@@ -33,24 +40,44 @@ function completedIds(run: any): Set<number> {
   return done
 }
 
-/** True when every activity in the course is complete in this trail. */
-export function isCourseComplete(trail: any, course: any): boolean {
+function lessonsComplete(run: any, course: any): boolean {
   const ids = courseActivityIds(course)
-  if (ids.length === 0) return false
-  const run = findRun(trail, course?.course_uuid)
-  if (!run) return false
   const done = completedIds(run)
-  return ids.every((id) => done.has(id))
+  return ids.length > 0 && ids.every((id) => done.has(id))
+}
+
+/** A configured course uses the server result, including when all lessons are done. */
+export function getTrailCourseCompletion(trail: any, course: any, trailUnavailable = false) {
+  const run = findCompletionRun(trail, course?.course_uuid)
+  return getCourseCompletion(run, lessonsComplete(run, course), trailUnavailable)
+}
+
+export function isCourseComplete(trail: any, course: any): boolean {
+  return getTrailCourseCompletion(trail, course).completed
+}
+
+/** Only a newly completed lesson in an unconfigured course emits the legacy browser event. */
+export function didCompleteLegacyCourse(previous: any, updated: any, course: any, activityId: number): boolean {
+  if (!Array.isArray(previous?.runs) || !Array.isArray(updated?.runs)) return false
+  const before = findCompletionRun(previous, course?.course_uuid)
+  const after = findCompletionRun(updated, course?.course_uuid)
+  const beforeIds = completedIds(before)
+  const afterCompletion = getCourseCompletion(after, lessonsComplete(after, course))
+  return courseActivityIds(course).includes(activityId)
+    && !beforeIds.has(activityId)
+    && !lessonsComplete(before, course)
+    && getCourseCompletion(before, false).source === 'legacy'
+    && afterCompletion.source === 'legacy'
+    && afterCompletion.completed
 }
 
 /**
- * True when marking `activityId` complete finishes the course: every other
- * activity is already complete. Works before the trail has a run for the
- * course (a one-activity course).
+ * Predicts whether marking `activityId` finishes the lessons, for navigation
+ * to the results page. The server can still report a course as in progress.
  */
 export function willCompleteCourse(trail: any, course: any, activityId: number): boolean {
   const ids = courseActivityIds(course)
   if (!ids.includes(activityId)) return false
-  const done = completedIds(findRun(trail, course?.course_uuid))
+  const done = completedIds(findCompletionRun(trail, course?.course_uuid))
   return ids.every((id) => id === activityId || done.has(id))
 }

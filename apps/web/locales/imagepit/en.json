@@ -1,4 +1,29 @@
 {
+  "notifications": {
+    "types": {
+      "imagepit_course_completed": "Course completion"
+    },
+    "copy": {
+      "imagepit_course_completed": "You completed {{course}}"
+    }
+  },
+  "imagepit": {
+    "completion": {
+      "complete": "Completed",
+      "inProgress": "In progress",
+      "refresh": "Reload completion status",
+      "loadError": "Could not load completion status. Please try again.",
+      "contactTeacher": "Contact your instructor.",
+      "incomplete": "Lessons remaining",
+      "not_submitted": "Not submitted",
+      "retrying": "Retry in progress",
+      "pending": "Awaiting grading",
+      "failed": "Retry required",
+      "unavailable": "Needs review",
+      "paused": "Paused",
+      "cancelled": "Cancelled"
+    }
+  },
   "imagepit_multiline": {
     "label": "Allow multiple lines",
     "description": "Learners can press Enter to start a new line in their answer."
@@ -97,6 +122,22 @@
     "courses": {
       "settings": {
         "gradebook": {
+          "completion": {
+            "title": "Completion requirements",
+            "description": "Learners complete the course when they finish all published lessons and pass every selected assignment. If no assignments are selected, only lesson completion is required.",
+            "assignments": "Required assignments",
+            "locked": "Completion requirements are locked because an enrollment or assignment submission has been recorded.",
+            "discarded": "Unsaved changes were discarded. The saved requirements are shown.",
+            "empty": "There are no eligible assignments. Add a graded assignment worth more than zero points to a published lesson.",
+            "missing_assignment": "Assignment record missing",
+            "save": "Save completion requirements",
+            "unselect": "Clear all selections",
+            "saved": "Completion requirements saved.",
+            "save_error": "Could not save the completion requirements. Check the selected assignments and try again.",
+            "status": "Completion status",
+            "reasons": "Reasons for incomplete status",
+            "not_complete": "Incomplete"
+          },
           "learner": "Learner",
           "download": "Download course CSV",
           "chapter": "Chapter",

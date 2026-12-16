@@ -5,13 +5,16 @@ import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
 import { useLHSession } from '@components/Contexts/LHSessionContext'
 import { Button } from '@components/ui/button'
+import { StatusPill } from '@/design'
 import {
   getCourseGradebook,
   getCourseReportCohorts,
   getCourseReport,
   type CourseReportFormat,
   gradebookCSV,
+  updateCompletionPolicy,
 } from '@services/courses/courseGradebook'
+import CompletionSettings from './CompletionSettings'
 
 function downloadFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
@@ -118,7 +121,7 @@ export default function EditCourseGradebook({ courseUuid }: { courseUuid: string
   const chapterSelectId = useId()
   const [selectedChapter, setSelectedChapter] = useState<string>()
   const token = useLHSession()?.data?.tokens?.access_token
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, mutate } = useSWR(
     token ? ['course-gradebook', courseUuid, token] : null,
     ([, uuid, accessToken]) => getCourseGradebook(uuid, accessToken),
     { shouldRetryOnError: false },
@@ -127,16 +130,11 @@ export default function EditCourseGradebook({ courseUuid }: { courseUuid: string
 
   if (isLoading || !token) return <p role="status" className="p-4 sm:p-8">{t(`${label}.loading`)}</p>
   if (error || !data) return <p role="alert" className="p-4 sm:p-8">{t(`${label}.error`)}</p>
-  if (!data.learners.length || !data.assignments.length) {
-    return (
-      <div className="space-y-4 p-4 sm:p-8">
-        <CourseReportDownload courseUuid={courseUuid} token={token} />
-        <p role="status">{t(`${label}.empty`)}</p>
-      </div>
-    )
-  }
 
-  const { assignments, learners } = data
+  const { assignments, learners, completion_policy: policy } = data
+  const hasCompletionPolicy = policy.required_assignment_uuids.length > 0
+  const hasRows = learners.length > 0 && (assignments.length > 0 || hasCompletionPolicy)
+  const completionLabel = t(`${label}.completion.status`)
   const assignmentsByChapter = new Map<string, typeof assignments>()
   for (const assignment of assignments) {
     const key = assignment.chapter_id === null ? 'unassigned' : String(assignment.chapter_id)
@@ -152,8 +150,20 @@ export default function EditCourseGradebook({ courseUuid }: { courseUuid: string
   }
 
   const chapter = chapters.find(chapter => chapter.key === selectedChapter) ?? chapters[0]
-  const visibleAssignments = assignmentsByChapter.get(chapter.key) ?? []
+  const visibleAssignments = chapter ? assignmentsByChapter.get(chapter.key) ?? [] : []
   const learnerLabel = t(`${label}.learner`)
+
+  const saveCompletionPolicy = async (ids: string[]) => {
+    const result = await updateCompletionPolicy(courseUuid, token, ids)
+    await mutate(current => current && {
+      ...current,
+      completion_policy: result.status === 'saved'
+        ? result.policy
+        : { ...current.completion_policy, locked: true },
+    }, { revalidate: false })
+    if (result.status === 'locked') void mutate()
+    return result.status
+  }
 
   function makeRows(columns: typeof assignments) {
     return learners.map(learner => {
@@ -166,67 +176,107 @@ export default function EditCourseGradebook({ courseUuid }: { courseUuid: string
         }
         return t(`${label}.status.${(result?.status ?? 'NOT_SUBMITTED').toLowerCase()}`)
       })
-      return { id: learner.user_id, username: learner.username, cells }
+      const completion = learner.completion
+      const completed = completion?.completed === true
+      const completionStatus = completed ? t('imagepit.completion.complete') : t(`${label}.completion.not_complete`)
+      const completionReasons = completed ? [] : (completion?.reasons ?? ['unavailable']).map(reason =>
+        t(`imagepit.completion.${reason}`, { defaultValue: t('imagepit.completion.unavailable') }),
+      )
+      return { id: learner.user_id, username: learner.username, cells, completed, completionStatus, completionReasons }
     })
   }
 
   const rows = makeRows(visibleAssignments)
 
   function downloadCSV() {
-    const headers = [learnerLabel, ...assignments.map(assignment => assignment.title)]
+    const headers = [
+      learnerLabel,
+      ...(hasCompletionPolicy ? [completionLabel, t(`${label}.completion.reasons`)] : []),
+      ...assignments.map(assignment => assignment.title),
+    ]
     const csv = gradebookCSV([
       headers,
-      ...makeRows(assignments).map(row => [row.username, ...row.cells]),
+      ...makeRows(assignments).map(row => [
+        row.username,
+        ...(hasCompletionPolicy ? [row.completionStatus, row.completionReasons.join(', ')] : []),
+        ...row.cells,
+      ]),
     ])
     downloadFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `gradebook-${courseUuid}.csv`)
   }
 
   return (
     <section className="space-y-4 p-4 sm:p-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{t('dashboard.courses.settings.tabs.gradebook')}</h2>
-        <Button type="button" onClick={downloadCSV}>{t(`${label}.download`)}</Button>
-      </div>
-      <CourseReportDownload courseUuid={courseUuid} token={token} />
-      {chapters.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={chapterSelectId} className="text-sm font-medium">{t(`${label}.chapter`)}</label>
-          <select
-            id={chapterSelectId}
-            className="w-full max-w-sm rounded-md border bg-white px-3 py-2 text-sm sm:w-auto"
-            value={chapter.key}
-            onChange={event => setSelectedChapter(event.target.value)}
-          >
-            {chapters.map(option => <option key={option.key} value={option.key}>{option.name}</option>)}
-          </select>
+      {hasRows && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{t('dashboard.courses.settings.tabs.gradebook')}</h2>
+          <Button type="button" onClick={downloadCSV}>{t(`${label}.download`)}</Button>
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg border bg-white">
-        <table className="w-full text-start text-sm" aria-label={t('dashboard.courses.settings.tabs.gradebook')}>
-          <thead className="border-b bg-gray-50">
-            <tr>
-              <th scope="col" className="sticky start-0 min-w-32 bg-gray-50 px-4 py-3 text-start">
-                {learnerLabel}
-              </th>
-              {visibleAssignments.map(assignment => (
-                <th key={assignment.assignment_uuid} scope="col" className="min-w-40 px-4 py-3 text-start">
-                  {assignment.title}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(row => (
-              <tr key={row.id} className="border-b last:border-0">
-                <th scope="row" className="sticky start-0 bg-white px-4 py-3 text-start font-medium">{row.username}</th>
-                {row.cells.map((cell, index) => (
-                  <td key={visibleAssignments[index].assignment_uuid} className="px-4 py-3">{cell}</td>
+      <CompletionSettings
+        key={courseUuid}
+        assignments={assignments}
+        chapters={data.chapters}
+        policy={policy}
+        onSave={saveCompletionPolicy}
+      />
+      <CourseReportDownload courseUuid={courseUuid} token={token} />
+      {hasRows ? (
+        <>
+          {chapter && chapters.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor={chapterSelectId} className="text-sm font-medium">{t(`${label}.chapter`)}</label>
+              <select
+                id={chapterSelectId}
+                className="w-full max-w-sm rounded-md border bg-white px-3 py-2 text-sm sm:w-auto"
+                value={chapter.key}
+                onChange={event => setSelectedChapter(event.target.value)}
+              >
+                {chapters.map(option => <option key={option.key} value={option.key}>{option.name}</option>)}
+              </select>
+            </div>
+          )}
+          <div className="overflow-x-auto rounded-lg border bg-white">
+            <table className="w-full text-start text-sm" aria-label={t('dashboard.courses.settings.tabs.gradebook')}>
+              <thead className="border-b bg-gray-50">
+                <tr>
+                  <th scope="col" className="sticky start-0 min-w-32 bg-gray-50 px-4 py-3 text-start">
+                    {learnerLabel}
+                  </th>
+                  {hasCompletionPolicy && (
+                    <th scope="col" className="min-w-36 px-4 py-3 text-start">{completionLabel}</th>
+                  )}
+                  {visibleAssignments.map(assignment => (
+                    <th key={assignment.assignment_uuid} scope="col" className="min-w-40 px-4 py-3 text-start">
+                      {assignment.title}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(row => (
+                  <tr key={row.id} className="border-b last:border-0">
+                    <th scope="row" className="sticky start-0 bg-white px-4 py-3 text-start font-medium">{row.username}</th>
+                    {hasCompletionPolicy && (
+                      <td className="px-4 py-3">
+                        <StatusPill status={row.completed ? 'success' : 'neutral'}>{row.completionStatus}</StatusPill>
+                        {row.completionReasons.length > 0 && (
+                          <ul className="mt-1 text-xs text-lh-fg-muted">
+                            {row.completionReasons.map((reason, index) => <li key={index}>{reason}</li>)}
+                          </ul>
+                        )}
+                      </td>
+                    )}
+                    {row.cells.map((cell, index) => (
+                      <td key={visibleAssignments[index].assignment_uuid} className="px-4 py-3">{cell}</td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : <p role="status">{t(`${label}.empty`)}</p>}
     </section>
   )
 }

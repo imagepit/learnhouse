@@ -18,6 +18,7 @@ from src.db.courses.chapters import (
     ChapterUpdateOrder,
 )
 from src.db.courses.courses import Course
+from src.services.courses.imagepit_completion import guard_required
 from src.db.organizations import Organization
 from fastapi import HTTPException, status, Request
 from src.core.ee_hooks import (
@@ -251,6 +252,12 @@ async def delete_chapter(
         )
     await check_resource_access(request, db_session, current_user, course.course_uuid, AccessAction.DELETE)
 
+    # A chapter deletion can cascade to an assignment even after an activity moved.
+    from src.db.courses.assignments import Assignment
+    owned = (await db_session.execute(select(Assignment.activity_id).where(
+        Assignment.course_id == course.id, Assignment.chapter_id == chapter.id,
+    ))).scalars().all()
+
     # Remove all linked chapter activities
     statement = select(ChapterActivity).where(ChapterActivity.chapter_id == chapter.id)
     chapter_activities = (await db_session.execute(statement)).scalars().all()
@@ -260,6 +267,7 @@ async def delete_chapter(
     # readable by uuid with the chapter's lock gone. An activity still linked
     # from another chapter is kept.
     activity_ids = {ca.activity_id for ca in chapter_activities}
+    await guard_required(db_session, course.id, activity_ids=activity_ids.union(owned))
     if activity_ids:
         still_linked = set((await db_session.execute(
             select(ChapterActivity.activity_id).where(
@@ -705,6 +713,12 @@ async def reorder_chapters_and_activities(
     # Chapters
     ###########
 
+    await guard_required(db_session, course.id, keep_activity_ids={
+        item.activity_id
+        for chapter in chapters_order.chapter_order_by_ids
+        for item in chapter.activities_order_by_ids
+    })
+
     # Get all existing course chapters
     statement = select(CourseChapter).where(
         CourseChapter.course_id == course.id,
@@ -757,7 +771,8 @@ async def reorder_chapters_and_activities(
     for cc in existing_course_chapters:
         if cc.chapter_id not in chapter_ids_to_keep:
             await db_session.delete(cc)
-    await db_session.commit()
+    # Keep the course lock until both halves of the reorder have succeeded.
+    await db_session.flush()
 
     ###########
     # Activities

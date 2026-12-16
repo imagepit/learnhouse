@@ -18,6 +18,7 @@ from src.db.courses.certifications import (
 from src.db.courses.courses import Course
 from src.db.courses.activities import Activity
 from src.db.courses.chapter_activities import ChapterActivity
+from src.db.trail_runs import TrailRun
 from src.db.trail_steps import TrailStep
 from src.db.users import PublicUser, AnonymousUser, APITokenUser
 from src.security.rbac import check_resource_access, AccessAction
@@ -27,6 +28,11 @@ from src.services.analytics import events as analytics_events
 from src.services.audit.audit import record_audit_event
 from src.db.user_audit_events import UserAuditEventType
 from src.services.webhooks.dispatch import dispatch_webhooks
+from src.services.courses.imagepit_completion import (
+    completion_results,
+    configured,
+    submission_order,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -289,7 +295,7 @@ async def delete_certification(
 
 
 async def create_certificate_user(
-    request: Request,
+    request: Request | None,
     user_id: int,
     certification_id: int,
     db_session: AsyncSession,
@@ -328,6 +334,11 @@ async def create_certificate_user(
 
         # Require course ownership or instructor role for creating certificates
         await _check_certification_access(request, db_session, current_user, course.course_uuid, AccessAction.CREATE)
+
+    if await configured(db_session, certification.course_id) and not await _configured_certificate_eligible(
+        user_id, certification.course_id, db_session
+    ):
+        raise HTTPException(status_code=409, detail="Course certificate requirements are not met")
 
     # Check if certificate user already exists
     statement = select(CertificateUser).where(
@@ -603,13 +614,13 @@ async def is_course_fully_completed(
     db_session: AsyncSession,
 ) -> bool:
     """
-    Pure completion check: returns True iff every activity in the course has
-    a completed TrailStep for the given user. No side effects, no certificate
-    involvement.
-
-    Uses COUNT aggregates instead of fetching all rows so this stays fast
-    even on large courses.
+    Resolve required grades when configured, otherwise use the legacy activity counts.
+    No certificate issuance or enrollment changes on read.
     """
+    pair = course_id, user_id
+    decision = (await completion_results(db_session, [pair])).get(pair)
+    if decision is not None:
+        return decision.completed
     # Only PUBLISHED activities count toward completion. A draft/unpublished
     # activity is never shown to the learner, so counting it in the total would
     # make the course impossible to complete (and permanently withhold the
@@ -648,7 +659,7 @@ async def sync_trailrun_status(
     is_complete: bool | None = None,
 ) -> None:
     """
-    Keep the enrollment row (TrailRun.status) in sync with actual course
+    Keep a legacy enrollment row (TrailRun.status) in sync with activity
     completion. This is the single field every enrollment/analytics "completed"
     vs "in progress" number is derived from, yet nothing used to flip it, so
     fully completed, certified learners still counted as in-progress.
@@ -659,7 +670,10 @@ async def sync_trailrun_status(
     CANCELLED runs are left untouched; those are explicit learner/teacher
     states, not derived from progress. No-ops when nothing needs to change.
     """
-    from src.db.trail_runs import TrailRun, StatusEnum
+    from src.db.trail_runs import StatusEnum
+
+    if await configured(db_session, course_id):
+        return
 
     trailrun = (await db_session.execute(
         select(TrailRun).where(
@@ -758,14 +772,19 @@ async def are_course_assignments_passed(
     )).all()
     max_by_assignment = {aid: int(m or 0) for aid, m in max_rows}
 
-    # This user's submission per assignment (at most one row each).
+    # Legacy data can contain multiple rows. Match the current attempt used by
+    # course completion and the gradebook.
     subs = (await db_session.execute(
         select(AssignmentUserSubmission).where(
             AssignmentUserSubmission.user_id == user_id,
             AssignmentUserSubmission.assignment_id.in_(assignment_ids),
         )
+        .order_by(*submission_order())
+        .execution_options(populate_existing=True)
     )).scalars().all()
-    sub_by_assignment = {s.assignment_id: s for s in subs}
+    sub_by_assignment = {}
+    for sub in subs:
+        sub_by_assignment.setdefault(sub.assignment_id, sub)
 
     for assignment in assignments:
         # A formative (ungraded) assignment has no grade to pass or fail; it is
@@ -782,22 +801,31 @@ async def are_course_assignments_passed(
         # permanently block the certificate.
         sub = sub_by_assignment.get(assignment.id)
         live_max = max_by_assignment.get(assignment.id, 0)
-        maximum = sub.grade_snapshot["grade"]["max_grade"] if sub is not None and sub.grade_snapshot else live_max
-        if maximum <= 0:
+        grade = saved_assignment_grade(sub, assignment, live_max) if sub is not None else None
+        if (grade["max_grade"] if grade is not None else live_max) <= 0:
             continue
-        if sub is None:
-            return False
-        if sub.submission_status != AssignmentUserSubmissionStatus.GRADED:
-            return False
-        computed = saved_assignment_grade(sub, assignment, live_max)
-        if not computed["passed"]:
+        if sub is None or sub.submission_status != AssignmentUserSubmissionStatus.GRADED or not grade["passed"]:
             return False
 
     return True
 
 
+async def _configured_certificate_eligible(
+    user_id: int, course_id: int, db_session: AsyncSession
+) -> bool:
+    await db_session.execute(
+        select(TrailRun.id).where(TrailRun.course_id == course_id, TrailRun.user_id == user_id)
+        .with_for_update(key_share=True)
+    )
+    pair = course_id, user_id
+    completion = (await completion_results(db_session, [pair])).get(pair)
+    return bool(completion and completion.completed and await are_course_assignments_passed(
+        user_id, course_id, db_session
+    ))
+
+
 async def check_course_completion_and_create_certificate(
-    request: Request,
+    request: Request | None,
     user_id: int,
     course_id: int,
     db_session: AsyncSession,
@@ -823,51 +851,39 @@ async def check_course_completion_and_create_certificate(
     - It should only create certificates for users who have actually completed the course
     - The function is called from mark_activity_as_done_for_user which already has RBAC checks
     """
-    # Keep the enrollment status (TrailRun.status) in sync on every completion
-    # check. Assignment activities render their own submit flow instead of going
-    # through add_activity_to_trail, so when the last activity in a course is an
-    # assignment nothing else would flip the run to COMPLETED, leaving a
-    # certified learner reported as "in progress" in analytics/enrollment. This
-    # is idempotent (no-op when already correct) and also demotes if completion
-    # was lost.
-    # Same rule as is_course_fully_completed: only PUBLISHED activities count,
-    # so a draft activity can't permanently block completion + certificate
-    # issuance.
-    if is_complete is None:
-        is_complete = await is_course_fully_completed(user_id, course_id, db_session)
+    from src.services.paths.paths import check_paths_for_completed_course
 
-    await sync_trailrun_status(user_id, course_id, db_session, is_complete=is_complete)
-
-    if is_complete:
-        # A finished course can finish a learning path the learner follows.
-        # Best-effort: it never fails the course completion itself.
-        from src.services.paths.paths import check_paths_for_completed_course
+    has_rule = await configured(db_session, course_id)
+    if has_rule:
+        # The progress/grade transaction has already synchronized enrollment.
+        # Recheck paths even when a grade or activity completion was lost.
+        await check_paths_for_completed_course(request, user_id, course_id, db_session)
+    else:
+        if is_complete is None:
+            is_complete = await is_course_fully_completed(user_id, course_id, db_session)
+        await sync_trailrun_status(user_id, course_id, db_session, is_complete=is_complete)
+        if not is_complete:
+            return False
         await check_paths_for_completed_course(request, user_id, course_id, db_session)
 
-        # All activities completed, check if certification exists for this course
-        statement = select(Certifications).where(Certifications.course_id == course_id)
-        certification = (await db_session.execute(statement)).scalars().first()
-        
-        if certification and certification.id and await _certificates_in_plan(certification, db_session):
-            # Certificate integrity: completion is necessary but not sufficient;
-            # every graded assignment in the course must be passed. This withholds
-            # the certificate from learners who finished all activities but failed
-            # (or haven't yet been graded on) a required assessment.
-            if not await are_course_assignments_passed(user_id, course_id, db_session):
-                return False
-            # SECURITY: Create certificate user link (system operation, no RBAC needed here)
-            # This is called from mark_activity_as_done_for_user which already has proper RBAC checks
-            try:
-                await create_certificate_user(request, user_id, certification.id, db_session)
-                return True  # Newly completed
-            except HTTPException as e:
-                if e.status_code == 400 and "already has a certificate" in e.detail:
-                    # Certificate already exists; the course was completed before
-                    return False
-                else:
-                    raise e
-        
-    return False
+    statement = select(Certifications).where(Certifications.course_id == course_id)
+    certification = (await db_session.execute(statement)).scalars().first()
+    if not certification or not certification.id:
+        return False
+    if has_rule and not await _configured_certificate_eligible(user_id, course_id, db_session):
+        await revoke_user_certificate(user_id, course_id, db_session, reason="completion_requirements_not_met")
+        return False
+    if not await _certificates_in_plan(certification, db_session):
+        return False
+    if not has_rule and not await are_course_assignments_passed(user_id, course_id, db_session):
+        return False
+    try:
+        await create_certificate_user(request, user_id, certification.id, db_session)
+        return True
+    except HTTPException as e:
+        if e.status_code == 400 and "already has a certificate" in e.detail:
+            return False
+        raise
 
 
 async def get_certificate_by_user_certification_uuid(

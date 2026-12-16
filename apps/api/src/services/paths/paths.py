@@ -19,6 +19,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.db.courses.activities import Activity
 from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.courses import Course
+from src.db.courses.imagepit_completion import CompletionResult, PathLegacyCredit
 from src.db.paths import (
     Path,
     PathCertificate,
@@ -40,6 +41,7 @@ from src.security.org_auth import is_org_member, require_org_role_permission
 from src.services.webhooks.dispatch import dispatch_webhooks
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
+from src.services.courses.imagepit_completion import completion_results
 
 logger = logging.getLogger(__name__)
 
@@ -184,19 +186,48 @@ async def _course_activity_progress(
     return {cid: (int(done.get(cid, 0)), int(totals.get(cid, 0))) for cid in course_ids}
 
 
+async def _earned_legacy_ids(db_session: AsyncSession, path_id: int, user_id: int) -> set[int]:
+    return set((await db_session.execute(
+        select(PathLegacyCredit.course_id).where(
+            PathLegacyCredit.path_id == path_id, PathLegacyCredit.user_id == user_id,
+        )
+    )).scalars())
+
+
 async def _completed_course_ids(
-    user_id: int, courses: List[Course], db_session: AsyncSession
+    path_id: int,
+    user_id: int,
+    courses: List[Course],
+    db_session: AsyncSession,
+    results: dict[tuple[int, int], CompletionResult],
+    progress: dict[int, tuple[int, int]] | None = None,
+    *,
+    earned: set[int] | None = None,
 ) -> set[int]:
     """Courses this user has fully completed AND passed every graded
     assignment in: the bar a course certificate uses, so a path certificate
     never certifies more than its courses would."""
     from src.services.courses.certifications import are_course_assignments_passed
 
-    progress = await _course_activity_progress(user_id, [c.id for c in courses], db_session)
+    if earned is None:
+        earned = await _earned_legacy_ids(db_session, path_id, user_id) if results else set()
+    if progress is None:
+        legacy = [c.id for c in courses if (c.id, user_id) not in results and c.id not in earned]
+        progress = await _course_activity_progress(user_id, legacy, db_session)
     completed = set()
     for course in courses:
-        done, total = progress.get(course.id, (0, 0))
-        if total and done >= total and await are_course_assignments_passed(user_id, course.id, db_session):
+        result = results.get((course.id, user_id))
+        if result is not None:
+            course_complete = result.completed
+        elif course.id in earned:
+            # Later edits to a legacy course cannot undo its earned path
+            # credit. The course's own activity counts still reflect edits.
+            completed.add(course.id)
+            continue
+        else:
+            done, total = progress.get(course.id, (0, 0))
+            course_complete = bool(total and done >= total)
+        if course_complete and await are_course_assignments_passed(user_id, course.id, db_session):
             completed.add(course.id)
     return completed
 
@@ -271,7 +302,8 @@ async def _viewer_progress(
     path: Path,
     rows: list[tuple[PathCourse, Course]],
     user_id: int,
-    completed_ids: Optional[set[int]] = None,
+    completed_ids: set[int] | None = None,
+    has_policy: bool = False,
 ) -> PathProgress:
     enrollment = (
         await db_session.execute(
@@ -288,21 +320,27 @@ async def _viewer_progress(
         )
     ).scalars().first()
     if completed_ids is None:
-        completed_ids = await _completed_course_ids(user_id, [c for _, c in rows], db_session)
+        courses = [c for _, c in rows]
+        results = await completion_results(db_session, ((c.id, user_id) for c in courses))
+        completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results)
+        has_policy = bool(results)
     summary = _summarize(path, rows, completed_ids)
+    requirements_lost = has_policy and not summary["complete"]
+    completed_at = enrollment.completed_at if enrollment and not requirements_lost else None
+    certificate_unavailable = bool(certificate and (certificate.revoked_at or requirements_lost))
     return PathProgress(
         enrolled=enrollment is not None,
         enrolled_at=enrollment.enrolled_at if enrollment else None,
-        completed=bool(enrollment and enrollment.completed_at) or summary["complete"],
-        completed_at=enrollment.completed_at if enrollment else None,
+        completed=bool(completed_at) or summary["complete"],
+        completed_at=completed_at,
         required_total=summary["required_total"],
         required_done=summary["required_done"],
         electives_done=summary["electives_done"],
         courses_needed=summary["courses_needed"],
         courses_done=summary["courses_done"],
         percent=summary["percent"],
-        certificate_uuid=certificate.certificate_uuid if certificate and not certificate.revoked_at else None,
-        certificate_revoked=bool(certificate and certificate.revoked_at),
+        certificate_uuid=certificate.certificate_uuid if certificate and not certificate_unavailable else None,
+        certificate_revoked=certificate_unavailable,
     )
 
 
@@ -328,8 +366,9 @@ async def _path_to_read(
     if viewer_id and not isinstance(current_user, APITokenUser):
         courses = [c for _, c in rows]
         progress_by_course = await _course_activity_progress(viewer_id, [c.id for c in courses], db_session)
-        completed_ids = await _completed_course_ids(viewer_id, courses, db_session)
-        read.progress = await _viewer_progress(db_session, path, rows, viewer_id, completed_ids)
+        results = await completion_results(db_session, ((c.id, viewer_id) for c in courses))
+        completed_ids = await _completed_course_ids(path.id, viewer_id, courses, db_session, results, progress_by_course)
+        read.progress = await _viewer_progress(db_session, path, rows, viewer_id, completed_ids, bool(results))
 
     if not with_courses:
         return read
@@ -798,8 +837,11 @@ async def get_path_learners(
 
     result = []
     for enrollment, user in rows:
-        completed_ids = await _completed_course_ids(user.id, courses, db_session)
+        results = await completion_results(db_session, ((c.id, user.id) for c in courses))
+        completed_ids = await _completed_course_ids(path.id, user.id, courses, db_session, results)
         summary = _summarize(path, path_courses, completed_ids)
+        requirements_lost = bool(results) and not summary["complete"]
+        certificate = certificates.get(user.id)
         result.append(
             PathLearnerRead(
                 user={
@@ -812,14 +854,14 @@ async def get_path_learners(
                     "avatar_image": user.avatar_image,
                 },
                 enrolled_at=enrollment.enrolled_at,
-                completed_at=enrollment.completed_at,
+                completed_at=None if requirements_lost else enrollment.completed_at,
                 required_done=summary["required_done"],
                 required_total=summary["required_total"],
                 courses_needed=summary["courses_needed"],
                 courses_done=summary["courses_done"],
                 percent=summary["percent"],
-                certificate_uuid=getattr(certificates.get(user.id), "certificate_uuid", None),
-                certificate_revoked=bool(getattr(certificates.get(user.id), "revoked_at", None)),
+                certificate_uuid=certificate.certificate_uuid if certificate and not requirements_lost else None,
+                certificate_revoked=bool(certificate and (certificate.revoked_at or requirements_lost)),
             )
         )
     return result
@@ -849,16 +891,36 @@ async def check_path_completion(
             select(PathEnrollment).where(
                 PathEnrollment.path_id == path.id, PathEnrollment.user_id == user_id
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalars().first()
-    if not enrollment or enrollment.completed_at or not path.published:
+    if not enrollment or not path.published:
         return False
 
     rows = await _load_path_courses(db_session, path)
-    completed_ids = await _completed_course_ids(user_id, [c for _, c in rows], db_session)
-    if not _summarize(path, rows, completed_ids)["complete"]:
+    courses = [c for _, c in rows]
+    results = await completion_results(db_session, ((c.id, user_id) for c in courses))
+    if enrollment.completed_at and not results:
+        return False
+    earned = await _earned_legacy_ids(db_session, path.id, user_id) if results else set()
+    completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results, earned=earned)
+    complete = _summarize(path, rows, completed_ids)["complete"]
+    if enrollment.completed_at:
+        if not complete:
+            enrollment.completed_at = None
+            await db_session.commit()
+        return False
+    if not complete:
         return False
 
+    # Record only actual completions, including earned electives. Keep these
+    # across regrading, while always rechecking the configured courses.
+    if results:
+        for course in courses:
+            if (course.published and course.id in completed_ids and course.id not in earned
+                    and (course.id, user_id) not in results):
+                db_session.add(PathLegacyCredit(path_id=path.id, user_id=user_id, course_id=course.id))
     enrollment.completed_at = str(datetime.now())
     db_session.add(enrollment)
     await db_session.commit()
@@ -932,8 +994,7 @@ async def check_paths_for_completed_course(
     course_id: int,
     db_session: AsyncSession,
 ) -> None:
-    """Called whenever a course is completed: re-checks every path the
-    learner follows that contains it. Best-effort, never raises."""
+    """Recheck every published path the learner follows containing this course."""
     try:
         paths = (
             await db_session.execute(
@@ -943,9 +1004,9 @@ async def check_paths_for_completed_course(
                 .where(
                     PathCourse.course_id == course_id,
                     PathEnrollment.user_id == user_id,
-                    PathEnrollment.completed_at.is_(None),
                     Path.published == True,  # noqa: E712
                 )
+                .order_by(Path.id)
             )
         ).scalars().all()
         if not paths:
@@ -962,7 +1023,7 @@ async def check_paths_for_completed_course(
         logger.warning("Path completion check failed (non-critical): %s", e)
 
 
-async def _certificate_payload(db_session: AsyncSession, certificate: PathCertificate) -> dict:
+async def _certificate_payload(db_session: AsyncSession, certificate: PathCertificate) -> dict | None:
     from src.db.organizations import Organization
 
     path = (
@@ -977,6 +1038,12 @@ async def _certificate_payload(db_session: AsyncSession, certificate: PathCertif
         await db_session.execute(select(Organization).where(Organization.id == path.org_id))
     ).scalars().first()
     rows = await _load_path_courses(db_session, path)
+    courses = [course for _, course in rows]
+    results = await completion_results(db_session, ((c.id, certificate.user_id) for c in courses))
+    if results:
+        completed_ids = await _completed_course_ids(path.id, certificate.user_id, courses, db_session, results)
+        if not _summarize(path, rows, completed_ids)["complete"]:
+            return None
     return {
         "certificate": {
             "certificate_uuid": certificate.certificate_uuid,
@@ -1025,9 +1092,10 @@ async def get_path_certificate(
             )
         )
     ).scalars().first()
-    if not certificate:
+    payload = await _certificate_payload(db_session, certificate) if certificate else None
+    if payload is None:
         raise HTTPException(status_code=404, detail="Certificate not found")
-    return await _certificate_payload(db_session, certificate)
+    return payload
 
 
 async def get_my_path_certificates(
@@ -1043,7 +1111,8 @@ async def get_my_path_certificates(
             .order_by(PathCertificate.created_at.desc())
         )
     ).scalars().all()
-    return [await _certificate_payload(db_session, c) for c in certificates]
+    payloads = [await _certificate_payload(db_session, certificate) for certificate in certificates]
+    return [payload for payload in payloads if payload is not None]
 
 
 async def _get_path_certificate_row(db_session: AsyncSession, path: Path, certificate_uuid: str) -> PathCertificate:

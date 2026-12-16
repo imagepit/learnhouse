@@ -6,16 +6,17 @@
 // lesson page nothing here navigates: completing keeps the learner where they
 // are (a board, a panel) and only updates their trail.
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import toast from 'react-hot-toast'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, Circle, CircleNotch, ClipboardText, Hourglass } from '@phosphor-icons/react'
 import { queryKeys } from '@/lib/query/keys'
 import { markActivityAsComplete, unmarkActivityAsComplete } from '@services/courses/activity'
-import { isCourseComplete, willCompleteCourse } from '@/lib/courses/completion'
+import { beginActivityCompletionChange, didCompleteLegacyCourse, isCourseComplete } from '@/lib/courses/completion'
 import { getFinalGrade, submitAssignmentForGrading } from '@services/courses/assignments'
 import { useLHSession } from '@components/Contexts/LHSessionContext'
+import { useOrg } from '@components/Contexts/OrgContext'
 import { useAssignmentSubmission } from '@components/Contexts/Assignments/AssignmentSubmissionContext'
 import { useAssignmentDirtyTasks } from '@components/Contexts/Assignments/AssignmentDirtyTasksContext'
 import ConfirmationModal from '@components/Objects/StyledElements/ConfirmationModal/ConfirmationModal'
@@ -23,7 +24,6 @@ import { ASSIGNMENT_SUBMIT_EVENT } from '@components/Objects/Activities/Assignme
 import { isAssignmentPastDue } from '@components/Objects/Activities/Assignment/AssignmentStudentActivity'
 import { navControlClass } from '@components/Pages/Activity/ActivityNavBar'
 import { useLHAnalytics, AnalyticsEvent } from '@services/analytics'
-import { cleanCourseUuid } from './activityTypes'
 
 const opts = { compact: false }
 const controlClass = (tone: Parameters<typeof navControlClass>[0]) => `${navControlClass(tone, opts)} h-9! rounded-lg! px-3!`
@@ -53,57 +53,52 @@ export function CompletionToggle({
   const trailKey = queryKeys.trail.org(orgId)
 
   const mark = async () => {
-    if (busy) return
+    const release = beginActivityCompletionChange(queryClient, activity.activity_uuid)
+    if (!release) return
     setBusy(true)
-    await queryClient.cancelQueries({ queryKey: trailKey })
-    const previous = queryClient.getQueryData(trailKey)
-    const courseKey = cleanCourseUuid(course.course_uuid)
-    // Done right away; the server's trail replaces this when it answers.
-    queryClient.setQueryData(trailKey, (trail: any) => {
-      if (!trail) return trail
-      const runs = Array.isArray(trail.runs) ? trail.runs : []
-      const has = runs.some((r: any) => cleanCourseUuid(String(r?.course?.course_uuid ?? '')) === courseKey)
-      const step = { activity_id: activity.id, course_id: course.id, complete: true }
-      return {
-        ...trail,
-        runs: has
-          ? runs.map((r: any) => (cleanCourseUuid(String(r?.course?.course_uuid ?? '')) === courseKey ? { ...r, steps: [...(r.steps || []), step] } : r))
-          : [...runs, { course: { course_uuid: course.course_uuid }, course_id: course.id, steps: [step] }],
-      }
-    })
-    // Read before the optimistic write above lands in a refetch.
-    const finishesCourse = willCompleteCourse(previous, course, activity.id)
     try {
+      await queryClient.cancelQueries({ queryKey: trailKey })
+      const previous = queryClient.getQueryData(trailKey)
       const trail = await markActivityAsComplete(orgslug, course.course_uuid, activity.activity_uuid, token)
-      if (trail?.runs) queryClient.setQueryData(trailKey, trail)
-      else await queryClient.invalidateQueries({ queryKey: trailKey })
-      const completedCourse = trail?.runs ? isCourseComplete(trail, course) : finishesCourse
+      if (Array.isArray(trail?.runs)) {
+        await queryClient.cancelQueries({ queryKey: trailKey })
+        queryClient.setQueryData(trailKey, trail)
+      } else {
+        await queryClient.invalidateQueries({ queryKey: trailKey })
+      }
       track(AnalyticsEvent.ActivityMarkedComplete, {
         activity_uuid: activity.activity_uuid,
         course_uuid: course.course_uuid,
         activity_type: activity.activity_type,
-        will_complete_course: completedCourse,
+        will_complete_course: isCourseComplete(trail, course),
         has_next_activity: true,
       })
-      if (completedCourse) {
+      if (didCompleteLegacyCourse(previous, trail, course, activity.id)) {
         track(AnalyticsEvent.CourseCompleted, { course_uuid: course.course_uuid })
       }
       onChange?.(true)
     } catch {
-      queryClient.setQueryData(trailKey, previous)
+      void queryClient.invalidateQueries({ queryKey: trailKey })
       toast.error(t('activities.failed_mark_complete'))
     } finally {
+      release()
       setBusy(false)
     }
   }
 
   const unmark = async () => {
-    if (busy) return
+    const release = beginActivityCompletionChange(queryClient, activity.activity_uuid)
+    if (!release) return
     setBusy(true)
     try {
+      await queryClient.cancelQueries({ queryKey: trailKey })
       const trail = await unmarkActivityAsComplete(orgslug, course.course_uuid, activity.activity_uuid, token)
-      if (trail?.runs) queryClient.setQueryData(trailKey, trail)
-      else await queryClient.invalidateQueries({ queryKey: trailKey })
+      if (Array.isArray(trail?.runs)) {
+        await queryClient.cancelQueries({ queryKey: trailKey })
+        queryClient.setQueryData(trailKey, trail)
+      } else {
+        await queryClient.invalidateQueries({ queryKey: trailKey })
+      }
       onChange?.(false)
       toast(
         (tt) => (
@@ -124,8 +119,10 @@ export function CompletionToggle({
         { duration: 5000 },
       )
     } catch {
+      void queryClient.invalidateQueries({ queryKey: trailKey })
       toast.error(t('activities.failed_unmark_complete'))
     } finally {
+      release()
       setBusy(false)
     }
   }
@@ -177,11 +174,13 @@ export function PlayStatus({ completed }: { completed: boolean }) {
 export function AssignmentStatus({ assignment, lessonHref, onSubmitted }: { assignment: any; lessonHref: string; onSubmitted?: () => void }) {
   const { t } = useTranslation()
   const session = useLHSession() as any
+  const org = useOrg()
   const token = session?.data?.tokens?.access_token
   const queryClient = useQueryClient()
   const submission = useAssignmentSubmission() as any
   const dirtyTasks = useAssignmentDirtyTasks()
   const [submitting, setSubmitting] = useState(false)
+  const submittingAssignment = useRef(false)
   const [grade, setGrade] = useState<any>(null)
   const uuid = assignment?.assignment_uuid
   const status: string | undefined = Array.isArray(submission) ? submission[0]?.submission_status : undefined
@@ -198,7 +197,8 @@ export function AssignmentStatus({ assignment, lessonHref, onSubmitted }: { assi
   }, [status, uuid, token, session?.data?.user?.id])
 
   const submit = async () => {
-    if (!uuid || submitting) return
+    if (!uuid || submittingAssignment.current) return
+    submittingAssignment.current = true
     setSubmitting(true)
     try {
       if (!(await dirtyTasks.flushAll())) {
@@ -213,6 +213,8 @@ export function AssignmentStatus({ assignment, lessonHref, onSubmitted }: { assi
           queryKeys.assignments.taskSubmission(uuid),
           queryKeys.assignments.tasks(uuid),
           queryKeys.assignments.detail(uuid),
+          queryKeys.assignments.mine(org?.id),
+          queryKeys.trail.org(org?.id),
         ]) {
           queryClient.invalidateQueries({ queryKey: key })
         }
@@ -221,6 +223,7 @@ export function AssignmentStatus({ assignment, lessonHref, onSubmitted }: { assi
         toast.error(t('assignments.failed_submit_assignment'))
       }
     } finally {
+      submittingAssignment.current = false
       setSubmitting(false)
     }
   }

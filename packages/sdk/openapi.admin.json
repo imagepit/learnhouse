@@ -2888,6 +2888,37 @@
         ],
         "title": "ChangeRoleResponse"
       },
+      "CompletionResult": {
+        "properties": {
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "incomplete",
+                "not_submitted",
+                "retrying",
+                "pending",
+                "failed",
+                "unavailable",
+                "paused",
+                "cancelled"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "completed",
+          "reasons"
+        ],
+        "title": "CompletionResult"
+      },
       "CourseAccessResponse": {
         "properties": {
           "has_access": {
@@ -3898,6 +3929,16 @@
       },
       "TrailRunRead": {
         "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompletionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "anyOf": [
               {

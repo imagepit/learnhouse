@@ -836,6 +836,13 @@ export interface components {
             /** Role Id */
             role_id: number;
         };
+        /** CompletionResult */
+        CompletionResult: {
+            /** Completed */
+            completed: boolean;
+            /** Reasons */
+            reasons: ("incomplete" | "not_submitted" | "retrying" | "pending" | "failed" | "unavailable" | "paused" | "cancelled")[];
+        };
         /**
          * CourseAccessResponse
          * @description Whether a user can access a course.
@@ -1370,6 +1377,7 @@ export interface components {
         };
         /** TrailRunRead */
         TrailRunRead: {
+            completion?: components["schemas"]["CompletionResult"] | null;
             /** Id */
             id?: number | null;
             /** Data */

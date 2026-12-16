@@ -23,7 +23,7 @@ import { AssignmentDirtyTasksProvider } from '@components/Contexts/Assignments/A
 import toast from 'react-hot-toast'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
-import { useTrail } from '@/hooks/queries/useTrail'
+import { useCourseTrail } from '@components/Pages/Courses/courseProgress'
 import { useCourseMeta } from '@/hooks/queries/useCourses'
 import { activityQueryOptions, useActivity } from '@/hooks/queries/useActivity'
 import { useContentLanguage } from '@/hooks/useContentLanguage'
@@ -41,6 +41,7 @@ import { ActivityNavBar, NavDivider, NavProgressHint, NavStepButton, navControlC
 import AssignmentTools from '@components/Objects/Activities/Assignment/AssignmentTools'
 import MobileActivityBar from '@components/Pages/Activity/MobileActivityBar'
 import CourseEndView from '@components/Pages/Activity/CourseEndView'
+import ImagepitCourseGrading from '@components/Pages/Courses/ImagepitCourseGrading'
 import { Breadcrumbs } from '@components/Objects/Breadcrumbs/Breadcrumbs'
 import { BookCopy, ChevronLeft as BackIcon } from 'lucide-react'
 import { ArrowsOut, CheckCircle as PhCheckCircle, CircleNotch, PencilSimple } from '@phosphor-icons/react'
@@ -54,7 +55,8 @@ import CourseAuthorsLine from '@components/Objects/Courses/CourseAuthorsLine'
 import { useTranslation } from 'react-i18next'
 import { useDirection } from '@hooks/useDirection'
 import { useLHAnalytics, AnalyticsEvent } from '@services/analytics'
-import { willCompleteCourse } from '@/lib/courses/completion'
+import { beginActivityCompletionChange, didCompleteLegacyCourse, isCourseComplete, willCompleteCourse } from '@/lib/courses/completion'
+import { getCourseCompletion } from '@/lib/courses/imagepitCompletion'
 import NotesButton from '@components/Objects/Activities/Notes/NotesButton'
 import NotesHost from '@components/Objects/Activities/Notes/NotesHost'
 
@@ -470,7 +472,10 @@ function ActivityClient(props: ActivityClientProps) {
   const _queryClient = useQueryClient()
 
   // Fetch trail data; shares cache key with course page trail query
-  const { data: trailData } = useTrail(org?.id)
+  const { data: trailData, isError: trailUnavailable, isFetching: refreshingTrail, refetch: refreshTrail } = useCourseTrail(org?.id)
+  useEffect(() => {
+    if (activityid === 'end' && org?.id && access_token) void refreshTrail({ cancelRefetch: false })
+  }, [activityid, org?.id, access_token, refreshTrail])
 
   // Memoize activity position calculation
   const { allActivities, currentIndex } = useActivityPosition(course, activityid);
@@ -949,6 +954,9 @@ function ActivityClient(props: ActivityClientProps) {
                     thumbnailImage={course.thumbnail_image}
                     course={course}
                     trailData={trailData}
+                    trailUnavailable={trailUnavailable}
+                    refreshingTrail={refreshingTrail}
+                    refreshTrail={refreshTrail}
                   />
                 ) : (
                   <div className={isFocusMode
@@ -1053,14 +1061,24 @@ function ActivityClient(props: ActivityClientProps) {
                           )}
                         </div>
 
-                        <ActivityIndicators
-                          course_uuid={courseuuid}
-                          current_activity={activityid}
-                          orgslug={orgslug}
-                          course={course}
-                          enableNavigation={true}
-                          trailData={trailData}
-                        />
+                        {trailUnavailable ? (
+                          <ImagepitCourseGrading
+                            course={course}
+                            orgslug={orgslug}
+                            completion={getCourseCompletion(null, false, true)}
+                            onRefresh={refreshTrail}
+                            refreshing={refreshingTrail}
+                          />
+                        ) : (
+                          <ActivityIndicators
+                            course_uuid={courseuuid}
+                            current_activity={activityid}
+                            orgslug={orgslug}
+                            course={course}
+                            enableNavigation={true}
+                            trailData={trailData}
+                          />
+                        )}
 
                         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center w-full gap-3">
                           <div className="flex flex-1 items-center space-x-3 min-w-0">
@@ -1285,9 +1303,6 @@ export function MarkStatus(props: {
   const _isMobile = useMediaQuery('(max-width: 768px)')
   const [isLoading, setIsLoading] = React.useState(false);
 
-  const areAllActivitiesCompleted = () =>
-    willCompleteCourse(props.trailData, props.course, props.activity.id);
-
   const findNextActivity = () => {
     const flat: any[] = [];
     let currentIndex = -1;
@@ -1314,64 +1329,47 @@ export function MarkStatus(props: {
   }, [isUserPartOfTheOrg, nextActivityUuid, accessToken, nextLang, nextContentLang.ready, props.course.course_uuid, props.orgslug, queryClient, router]);
 
   async function markActivityAsCompleteFront() {
+    const release = beginActivityCompletionChange(queryClient, props.activity.activity_uuid);
+    if (!release) return;
+    setIsLoading(true);
     const trailKey = queryKeys.trail.org(org?.id);
-    // A refetch already in flight would land after the optimistic write below
-    // and briefly undo it.
-    await queryClient.cancelQueries({ queryKey: trailKey });
-    const previousTrail = queryClient.getQueryData(trailKey);
     try {
-      const willCompleteAll = areAllActivitiesCompleted();
+      await queryClient.cancelQueries({ queryKey: trailKey });
+      const previousTrail = queryClient.getQueryData(trailKey);
+      const willFinishLessons = willCompleteCourse(previousTrail, props.course, props.activity.id);
       const nextActivity = findNextActivity();
       const cleanCourseUuid = props.course.course_uuid.replace('course_', '');
-      setIsLoading(true);
 
-      // Show the activity as done right away; the server's trail replaces this
-      // once the request settles.
-      queryClient.setQueryData(trailKey, (trail: any) => trail && {
-        ...trail,
-        runs: trail.runs?.map((run: any) =>
-          run.course?.course_uuid?.replace('course_', '') === cleanCourseUuid
-            ? { ...run, steps: [...(run.steps || []), { activity_id: props.activity.id, course_id: run.course_id, complete: true }] }
-            : run
-        ),
-      });
-
-      const request = markActivityAsComplete(
+      const updatedTrail = await markActivityAsComplete(
         props.orgslug,
         props.course.course_uuid,
         props.activity.activity_uuid,
         session.data?.tokens?.access_token
-      ).then((trail: any) => {
-        // The response is the updated trail, so no refetch is needed.
-        if (trail?.runs) queryClient.setQueryData(trailKey, trail);
-      });
-
-      // The end page shows the certificate, which the request creates, so only
-      // that navigation waits for it. Moving on to the next activity does not.
-      if (willCompleteAll || !nextActivity) {
-        await request;
+      );
+      const receivedTrail = Array.isArray(updatedTrail?.runs);
+      if (receivedTrail) {
+        await queryClient.cancelQueries({ queryKey: trailKey });
+        queryClient.setQueryData(trailKey, updatedTrail);
       } else {
-        request.catch(() => {
-          queryClient.setQueryData(trailKey, previousTrail);
-          toast.error(t('activities.failed_mark_complete'));
-        });
+        await queryClient.invalidateQueries({ queryKey: trailKey });
       }
 
       track(AnalyticsEvent.ActivityMarkedComplete, {
         activity_uuid: props.activity.activity_uuid,
         course_uuid: props.course.course_uuid,
         activity_type: props.activity.activity_type,
-        will_complete_course: willCompleteAll,
+        will_complete_course: isCourseComplete(updatedTrail, props.course),
         has_next_activity: !!nextActivity,
       });
-      // North-star terminal event: the learner just finished the whole course.
-      if (willCompleteAll) {
+      if (didCompleteLegacyCourse(previousTrail, updatedTrail, props.course, props.activity.id)) {
         track(AnalyticsEvent.CourseCompleted, {
           course_uuid: props.course.course_uuid,
         });
       }
 
-      if (willCompleteAll || !nextActivity) {
+      const finishedLessons = receivedTrail
+        ? willCompleteCourse(updatedTrail, props.course, props.activity.id) : willFinishLessons;
+      if (finishedLessons || !nextActivity) {
         router.push(getUriWithOrg(props.orgslug, '') + `/course/${cleanCourseUuid}/activity/end`);
       } else {
         const nextUuid = nextActivity.activity_uuid?.replace('activity_', '');
@@ -1379,17 +1377,21 @@ export function MarkStatus(props: {
       }
     } catch (error) {
       console.error('Error marking activity as complete:', error);
-      queryClient.setQueryData(trailKey, previousTrail);
+      void queryClient.invalidateQueries({ queryKey: trailKey });
       toast.error(t('activities.failed_mark_complete'));
     } finally {
+      release();
       setIsLoading(false);
     }
   }
 
   async function unmarkActivityAsCompleteFront() {
+    const release = beginActivityCompletionChange(queryClient, props.activity.activity_uuid);
+    if (!release) return;
+    setIsLoading(true);
     const trailKey = queryKeys.trail.org(org?.id);
     try {
-      setIsLoading(true);
+      await queryClient.cancelQueries({ queryKey: trailKey });
 
       const trail = await unmarkActivityAsComplete(
         props.orgslug,
@@ -1400,7 +1402,8 @@ export function MarkStatus(props: {
 
       // The response is the updated trail, and course metadata carries no
       // progress, so neither needs a refetch.
-      if (trail?.runs) {
+      if (Array.isArray(trail?.runs)) {
+        await queryClient.cancelQueries({ queryKey: trailKey });
         queryClient.setQueryData(trailKey, trail);
       } else {
         await queryClient.invalidateQueries({ queryKey: trailKey });
@@ -1415,6 +1418,8 @@ export function MarkStatus(props: {
               type="button"
               className="font-semibold text-neutral-900 underline underline-offset-2"
               onClick={async () => {
+                const releaseUndo = beginActivityCompletionChange(queryClient, props.activity.activity_uuid);
+                if (!releaseUndo) return;
                 toast.dismiss(tt.id);
                 try {
                   const next = await markActivityAsComplete(
@@ -1423,10 +1428,17 @@ export function MarkStatus(props: {
                     props.activity.activity_uuid,
                     session.data?.tokens?.access_token
                   );
-                  if (next?.runs) queryClient.setQueryData(trailKey, next);
-                  else await queryClient.invalidateQueries({ queryKey: trailKey });
+                  if (Array.isArray(next?.runs)) {
+                    await queryClient.cancelQueries({ queryKey: trailKey });
+                    queryClient.setQueryData(trailKey, next);
+                  } else {
+                    await queryClient.invalidateQueries({ queryKey: trailKey });
+                  }
                 } catch {
+                  void queryClient.invalidateQueries({ queryKey: trailKey });
                   toast.error(t('activities.failed_mark_complete'));
+                } finally {
+                  releaseUndo();
                 }
               }}
             >
@@ -1437,8 +1449,10 @@ export function MarkStatus(props: {
         { duration: 5000 }
       );
     } catch (_error) {
+      void queryClient.invalidateQueries({ queryKey: trailKey });
       toast.error(t('activities.failed_unmark_complete'));
     } finally {
+      release();
       setIsLoading(false);
     }
   }

@@ -15,8 +15,10 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.core.events.database import get_db_session
+from src.db.courses.activities import ActivityTypeEnum
 from src.db.courses.assignments import AssignmentUserSubmission, AssignmentUserSubmissionStatus
-from src.db.trail_runs import TrailRun
+from src.db.courses.imagepit_completion import CompletionPolicy
+from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.trail_steps import TrailStep
 from src.db.trails import Trail
 from src.db.usergroup_resources import UserGroupResource
@@ -36,6 +38,7 @@ from src.services.courses.course_report import (
     render_course_report,
     render_course_report_csv,
 )
+from src.services.courses.imagepit_completion import set_policy
 
 
 @pytest.fixture
@@ -43,7 +46,10 @@ def report_font(tmp_path, monkeypatch):
     if Path(os.getenv("LEARNHOUSE_REPORT_FONT", "/usr/share/fonts/noto/NotoSansCJK-Regular.ttc")).is_file():
         return
     # Without the deployment font, exercise PDF text extraction with a minimal Unicode font.
-    report_characters = "コース成績レポート企業開催回対象名件（）受講進捗教材なしの課題章クイズ・提出状況未設定第社…　"
+    report_characters = (
+        "コース成績レポート企業開催回対象名件（）受講進捗教材なしの課題章クイズ・提出状況未設定第社…　"
+        "修了状態未修了理由未完了の教材あり、再挑戦が必要休止中要確認採点待ち"
+    )
     codepoints = set(range(32, 127)) | set(map(ord, report_characters))
     cmap = {codepoint: f"uni{codepoint:04X}" for codepoint in sorted(codepoints)}
     glyph_names = [".notdef", *cmap.values()]
@@ -63,7 +69,13 @@ def report_font(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-async def report_cohorts(db, course, activity, assignment, assignment_task, regular_user, admin_user):
+async def report_cohorts(db, course, activity, assignment, assignment_task, regular_user, admin_user, request):
+    configured = getattr(request, "param", None) == "required_assignment"
+    if configured:
+        activity.activity_type = ActivityTypeEnum.TYPE_ASSIGNMENT
+        await db.commit()
+        await set_policy(db, course, [assignment.assignment_uuid])
+
     for group_id, label, learner, grade, complete in (
         (11, "A社 / 第1回", regular_user, 80, True),
         (12, "B社 / 第1回", admin_user, 0, False),
@@ -79,6 +91,7 @@ async def report_cohorts(db, course, activity, assignment, assignment_task, regu
         run = TrailRun(
             course_id=course.id, org_id=course.org_id, user_id=learner.id, trail_id=trail.id,
             creation_date="", update_date="",
+            status=StatusEnum.STATUS_PAUSED if configured and not complete else StatusEnum.STATUS_IN_PROGRESS,
         )
         db.add(run)
         await db.flush()
@@ -210,7 +223,38 @@ async def test_course_report_downloads_keep_same_course_companies_separate(
             for value in (expected, selection["company"], chapter.name, assignment.title, grade, f"{done}/1"):
                 assert value in content
             assert other not in content
+            assert "修了状態" not in content
         assert (await client.post(url, json={**selection, "company": "C社"})).status_code == 404
+
+
+@pytest.mark.parametrize("report_cohorts", ["required_assignment"], indirect=True)
+async def test_configured_reports_keep_completion_and_progress_separate(
+    report_client, report_font, regular_user, admin_user, assignment,
+):
+    client, path = report_client
+    for group_id, company, learner, other, done, grade, status, reasons in (
+        (11, "A社", regular_user, admin_user, "1", "80/100", "修了", ""),
+        (12, "B社", admin_user, regular_user, "0", "0/100", "未修了", "休止中、未完了の教材あり、再挑戦が必要"),
+    ):
+        selection = {"group_id": group_id, "company": company, "session": "第1回"}
+        csv_response = await client.post(f"{path}/report.csv", json=selection)
+        assert csv_response.status_code == 200
+        assert list(csv.reader(StringIO(csv_response.content.decode("utf-8-sig")))) == [
+            ["企業", "開催回", "受講者", "完了教材数", "全教材数", "修了状態", "未修了理由", assignment.title],
+            [company, "第1回", learner.username, done, "1", status, reasons, grade],
+        ]
+
+        pdf_response = await client.post(f"{path}/report.pdf", json=selection)
+        assert pdf_response.status_code == 200
+        pdf = PdfReader(BytesIO(pdf_response.content))
+        content = "\n".join(page.extract_text() for page in pdf.pages).replace("\x00", "")
+        assert other.username not in content
+        assert f"受講進捗　{done}/1" in content
+        assert f"修了状態　{status}" in content
+        if reasons:
+            assert f"未修了理由　{reasons}" in content
+        else:
+            assert "未修了理由" not in content
 
 
 async def test_report_rejects_duplicate_unlinked_and_empty_cohorts(db, course, report_cohorts):
@@ -238,7 +282,10 @@ async def test_report_rejects_duplicate_unlinked_and_empty_cohorts(db, course, r
 async def test_report_rejects_cohort_when_gradebook_no_longer_has_learners(
     db, course, report_cohorts, regular_user, monkeypatch,
 ):
-    read_gradebook = AsyncMock(return_value=CourseGradebook(chapters=[], assignments=[], learners=[]))
+    read_gradebook = AsyncMock(return_value=CourseGradebook(
+        chapters=[], assignments=[], learners=[],
+        completion_policy=CompletionPolicy(required_assignment_uuids=[], eligible_assignment_uuids=[], locked=True),
+    ))
     monkeypatch.setattr(course_report, "read_course_gradebook", read_gradebook)
     selection = CourseReportCohort(group_id=11, company="A社", session="第1回")
 
@@ -287,7 +334,10 @@ def test_pdf_report_paginates_learners_without_assignments_or_activities(report_
     report = CourseReport(
         course_name="A" * 260,
         cohort=CourseReportCohort(group_id=11, company="A社", session="第1回"),
-        gradebook=CourseGradebook(chapters=[], assignments=[], learners=learners),
+        gradebook=CourseGradebook(
+            chapters=[], assignments=[], learners=learners,
+            completion_policy=CompletionPolicy(required_assignment_uuids=[], eligible_assignment_uuids=[], locked=True),
+        ),
         completed={},
         total_activities=0,
     )
@@ -301,3 +351,12 @@ def test_pdf_report_paginates_learners_without_assignments_or_activities(report_
     assert "A" * 249 + "…" in "".join(content.split())
     assert content.count("対象教材なし") == len(learners)
     assert content.count("成績対象の課題なし") == len(learners)
+
+
+async def test_configured_csv_never_infers_completion_from_progress_if_decision_missing(
+    db, course, report_cohorts,
+):
+    report = await prepare_course_report(course, CourseReportCohort(group_id=11, company="A社", session="第1回"), db)
+    report.gradebook.completion_policy.required_assignment_uuids = ["missing"]
+    rows = list(csv.reader(StringIO(render_course_report_csv(report).decode("utf-8-sig"))))
+    assert rows[1][3:7] == ["1", "1", "未修了", "要確認"]

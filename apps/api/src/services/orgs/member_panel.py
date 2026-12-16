@@ -31,6 +31,7 @@ from src.db.courses.certifications import CertificateUser, Certifications
 from src.db.courses.courses import Course
 from src.db.roles import Role, RoleRead
 from src.db.trail_runs import StatusEnum, TrailRun
+from src.services.courses.imagepit_completion import completion_results
 from src.db.trail_steps import TrailStep
 from src.db.user_activity import UserActivityDay
 from src.db.user_audit_events import UserAuditEvent
@@ -146,13 +147,17 @@ async def _courses(db_session: AsyncSession, user_id: int, org_id: int) -> list[
         )).all()
     }
 
+    decisions = await completion_results(db_session, ((cid, user_id) for cid in course_ids))
     result = []
     for run, course in runs:
         total = int(totals.get(course.id, 0) or 0)
         done, last_step = steps.get(course.id, (0, None))
         done = min(done, total) if total else done
         status_value = str(getattr(run.status, "value", run.status))
-        completed = status_value == StatusEnum.STATUS_COMPLETED.value or (total > 0 and done >= total)
+        decision = decisions.get((course.id, user_id))
+        completed = decision.completed if decision else (
+            status_value == StatusEnum.STATUS_COMPLETED.value or (total > 0 and done >= total)
+        )
         result.append({
             "course_uuid": course.course_uuid,
             "name": course.name,

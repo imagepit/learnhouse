@@ -9,13 +9,14 @@ import { getUserCertificates } from '@services/courses/certifications'
 import { useCourseCertification } from '@components/Hooks/useCourseCertification'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { ArrowRight, ArrowSquareOut, CheckCircle, CircleNotch, DotsThree, Medal, Trash } from '@phosphor-icons/react'
 import { useTranslation } from 'react-i18next'
 import CourseCard from '@components/Objects/Thumbnails/CourseCard'
 import { Chip, ConfirmDialog } from '@components/Dashboard/Shared/DashKit/DashKit'
+import { getCourseCompletion } from '@/lib/courses/imagepitCompletion'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,6 +28,7 @@ interface TrailCourseCardProps {
   course: any
   run: any
   orgslug: string
+  trailUnavailable?: boolean
   /** The first unfinished activity, shown as the card's call to action. */
   nextActivity?: { name: string; href: string } | null
 }
@@ -40,27 +42,25 @@ function TrailCourseCard(props: TrailCourseCardProps) {
   const course = props.course
   const router = useRouter()
   const course_total_steps = props.run.course_total_steps
-  const course_completed_steps = props.run.steps.length
+  const course_completed_steps = (props.run.steps ?? []).filter((step: any) => step?.complete !== false).length
   const orgID = org?.id
   const course_progress = course_total_steps > 0
-    ? Math.round((course_completed_steps / course_total_steps) * 100)
+    ? Math.min(100, Math.round((course_completed_steps / course_total_steps) * 100))
     : 0
+  const completion = getCourseCompletion(
+    props.run,
+    course_total_steps > 0 && course_completed_steps >= course_total_steps,
+    props.trailUnavailable,
+  )
+  const done = completion.completed
 
-  const [courseCertificate, setCourseCertificate] = useState<any>(null)
-  const [isLoadingCertificate, setIsLoadingCertificate] = useState(false)
   const queryClient = useQueryClient()
 
-  // Only a definitive "this course has no certification" hides the certificate
-  // row; a pending or failed lookup keeps the existing behaviour. Asked for only
-  // at 100%: that is the only progress where anything below consumes it, and a
-  // trail of N unfinished courses must not fire N certification requests.
   const {
     isEnabled: certificationEnabled,
     isUnknown: certificationUnknown,
     isLoading: isLoadingCertificationStatus,
-  } = useCourseCertification(
-    course_progress === 100 ? props.course.course_uuid : undefined
-  )
+  } = useCourseCertification(done ? props.course.course_uuid : undefined)
   const showCertificateUI = certificationEnabled || certificationUnknown
 
   const handleMouseEnter = () => {
@@ -80,37 +80,23 @@ function TrailCourseCard(props: TrailCourseCardProps) {
     }
   }
 
-  useEffect(() => {
-    const fetchCourseCertificate = async () => {
-      if (!access_token || course_progress < 100 || !org?.id) return;
-      if (isLoadingCertificationStatus || !showCertificateUI) return;
-
-      setIsLoadingCertificate(true);
-      try {
-        const result = await getUserCertificates(
-          props.course.course_uuid,
-          org.id,
-          access_token
-        );
-
-        if (result.success && result.data && result.data.length > 0) {
-          setCourseCertificate(result.data[0]);
-        }
-      } catch (error) {
-        console.error('Error fetching course certificate:', error);
-      } finally {
-        setIsLoadingCertificate(false);
-      }
-    };
-
-    fetchCourseCertificate();
-  }, [access_token, course_progress, props.course.course_uuid, org?.id, isLoadingCertificationStatus, showCertificateUI]);
-
-  useEffect(() => { }, [props.course, org])
+  const canFetchCertificate = done && !!access_token && !!orgID && !isLoadingCertificationStatus && showCertificateUI
+  const certificate = useQuery({
+    queryKey: [...queryKeys.certifications.byCourse(props.course.course_uuid), orgID, session?.data?.user?.id, undefined],
+    queryFn: async () => {
+      const result = await getUserCertificates(props.course.course_uuid, orgID, access_token)
+      if (!result.success) throw new Error('Certificate request failed')
+      return result.data?.[0] ?? null
+    },
+    enabled: canFetchCertificate,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+  })
+  const isLoadingCertificate = canFetchCertificate && (certificate.isPending || certificate.isFetching)
+  const courseCertificate = canFetchCertificate && !isLoadingCertificate && !certificate.isError ? certificate.data : null
 
   const courseLink = getUriWithOrg(props.orgslug, '/course/' + courseid)
 
-  const done = course_progress === 100
   const [quitOpen, setQuitOpen] = useState(false)
 
   return (
@@ -122,7 +108,9 @@ function TrailCourseCard(props: TrailCourseCardProps) {
         onWarm={handleMouseEnter}
         badges={
           done ? (
-            <Chip tone="emerald" icon={<CheckCircle size={12} />}>{t('common.completed')}</Chip>
+            <Chip tone="emerald" icon={<CheckCircle size={12} />}>
+              {completion.source === 'configured' ? t('imagepit.completion.complete') : t('common.completed')}
+            </Chip>
           ) : undefined
         }
         topEnd={
@@ -195,6 +183,11 @@ function TrailCourseCard(props: TrailCourseCardProps) {
                 </Link>
               )}
             </div>
+            {completion.reasons.length > 0 && (
+              <ul className="space-y-1 text-lh-label text-lh-fg-secondary">
+                {completion.reasons.map((reason) => <li key={reason}>{t(`imagepit.completion.${reason}`)}</li>)}
+              </ul>
+            )}
           </div>
         }
       />

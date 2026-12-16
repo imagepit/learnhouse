@@ -736,3 +736,21 @@ class TestLearnHouseNativeFields:
             )
         assert [a.title for a in options.assignments] == ["Essay", "Quiz"]
         assert preview.content["content"] == [_p(_text("cert"))]
+
+
+async def test_dynamic_condition_separates_completed_course_from_progress(db, mock_request, course, regular_user, activity):
+    from src.db.courses.imagepit_completion import CourseCompletionRule
+    from src.db.trail_steps import TrailStep
+    from src.services.courses.activities.dynamic_context import build_render_context
+
+    db.add(TrailRun(id=91, trail_id=1, course_id=course.id, org_id=course.org_id, user_id=regular_user.id,
+                    creation_date="", update_date=""))
+    db.add(TrailStep(complete=True, teacher_verified=False, grade="", trailrun_id=91, trail_id=1,
+                     activity_id=activity.id, course_id=course.id, org_id=course.org_id, user_id=regular_user.id,
+                     creation_date="", update_date=""))
+    await db.commit()
+    assert (await build_render_context(mock_request, regular_user, course, db)).course_completed
+    db.add(CourseCompletionRule(course_id=course.id, required_assignment_uuids=["missing"]))
+    await db.commit()
+    ctx = await build_render_context(mock_request, regular_user, course, db)
+    assert ctx.progress_percent == 100 and not ctx.course_completed

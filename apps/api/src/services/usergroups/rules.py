@@ -154,10 +154,15 @@ async def _course_progress(db: AsyncSession, org_id: int, course_uuid: str) -> d
         select(TrailStep.user_id, func.sum(case((TrailStep.complete == True, 1), else_=0)))  # noqa: E712
         .where(TrailStep.course_id == course.id).group_by(TrailStep.user_id)
     )).all())
+    from src.services.courses.imagepit_completion import completion_results
+    decisions = await completion_results(db, ((course.id, uid) for uid, _ in runs))
     out: dict[int, tuple[int, bool]] = {}
     for user_id, status in runs:
         d = min(int(done.get(user_id) or 0), total) if total else 0
-        completed = str(getattr(status, "value", status)) == StatusEnum.STATUS_COMPLETED.value or (total > 0 and d >= total)
+        decision = decisions.get((course.id, user_id))
+        completed = decision.completed if decision else (
+            str(getattr(status, "value", status)) == StatusEnum.STATUS_COMPLETED.value or (total > 0 and d >= total)
+        )
         pct = 100 if completed else (round(d / total * 100) if total else 0)
         out[user_id] = (pct, completed)
     return out
