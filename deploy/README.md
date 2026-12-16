@@ -193,6 +193,34 @@ R2の読み取り権限だけを確認する場合は、既存のオブジェク
 
 認証を切り分けるには `--diagnose-r2-object "$probe_key"` を単独で実行する。Cloudflare RESTのバケット情報と、開始直後・30秒後・60秒後のHEADのHTTPステータスを表示する。 [Cloudflareのバケット情報取得API](https://developers.cloudflare.com/api/r2/buckets/methods/get/)
 
+### 演習の直後に既存課題を置く
+
+初回の取り込み後、対象コースの「演習」章に管理画面で課題を作成する。演習原稿には「確認課題を開く」などの案内を、装飾のない独立した1行の段落として1か所だけ置く。見出し、箇条書き、コード例、既存リンクは変換対象外。表示文には角括弧とバックスラッシュを使わない。
+
+環境ごとに次のJSONをGit管理外のファイルに保存し、パスを `links` に設定する。値は演習のOutline文書ID、課題のアクティビティUUID（`activity_` 付き）、原稿の案内文に置き換える。1文書につき1課題とし、同じ課題は複数回指定できない。
+
+```json
+[
+  {
+    "document_id": "00000000-0000-4000-8000-000000000001",
+    "activity_uuid": "activity_00000000-0000-4000-8000-000000000002",
+    "label": "確認課題を開く"
+  }
+]
+```
+
+通常の取り込みと同じ編集停止・R2読み取りの手順で、毎回同じ設定を渡す。ドライランでも全件を照合し、欠落・重複・別コースや別章の課題があれば書き込み前に終了する。
+
+```sh
+deploy/run-import-outline-course.sh "$registry" --assignment-links "$links" --dry-run
+"$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh "$registry" \
+  --assignment-links "$links" --out "$workdir/course-linked"
+```
+
+LearnHouseに保存する本文だけに相対リンクが付く。課題の公開範囲を確認し、受講者として本文リンクと「次のアクティビティ」の両方から同じ課題を開く。課題の内容・公開状態・必須設定は変更しない。
+
+一部を解除するときは該当行を削除し、全解除するときは `--assignment-links` を省いて再取り込みする。案内は原稿の文面に戻り、指定のない手動追加教材は各章の取り込み教材の後ろに現在の相対順で並ぶ。課題と提出履歴は残る。
+
 ### 確認して公開する
 
 1. `receipt.json` のUUIDと件数を対象コースと照合する。LearnHouseのコース編集画面で下書きを開き、章リーダーでセクション、本文、画像を確認する。

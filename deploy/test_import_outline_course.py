@@ -542,6 +542,93 @@ class TestImport(unittest.TestCase):
         api.assert_called_once_with("http://localhost:18032/api/v1", "mock", outline_import=True)
         self.assertEqual(json.loads(stdout.getvalue()), {"images": 1, "activities": 1, "pending": 0})
 
+    def assignment_fixture(self):
+        self.import_source(self.source(), None)
+        tree = self.learnhouse_api.courses[0]
+        rows = tree["chapters"][1]["activities"]
+        for kind in ("TYPE_DYNAMIC", "TYPE_ASSIGNMENT"):
+            rows.append({"id": self.learnhouse_api.new_id(), "activity_uuid": uuid("activity_"),
+                         "course_id": tree["id"], "activity_type": kind})
+        self.learnhouse_api.writes.clear()
+        return tree, rows, {"document_id": self.outline_api.exercise,
+                            "activity_uuid": rows[-1]["activity_uuid"], "label": "課題"}
+
+    def test_assignment_link_order_repeat_and_remove(self):
+        tree, rows, link = self.assignment_fixture()
+        exercise, extra, assignment = rows
+        original = copy.deepcopy(assignment)
+        self.outline_api.docs[self.outline_api.exercise]["text"] += "\n\n```text\n課題\n```\n"
+        for _ in range(2):
+            source = importer.bind_assignments(self.source(), tree, [link])
+            saved, _, activities = self.import_source(source, tree)
+            self.assertEqual(saved["chapters"][1]["activities"], [exercise, assignment, extra])
+            content = activities[self.outline_api.exercise]["content"]["content"][-1]["attrs"]["source"]
+            href = f"/course/{tree['course_uuid'][7:]}/activity/{assignment['activity_uuid'][9:]}"
+            self.assertIn(f"[課題]({href})", content)
+            self.assertIn("```text\n課題\n```", content)
+            self.assertEqual(assignment, original)
+        self.assertEqual(sum(path.endswith("/order") for _, path, _ in self.learnhouse_api.writes), 1)
+        self.assertFalse(any(assignment["activity_uuid"] in path for _, path, _ in self.learnhouse_api.writes))
+        saved, _, _ = self.import_source(self.source(), tree)
+        self.assertEqual(saved["chapters"][1]["activities"], [exercise, assignment, extra])
+        self.assertNotIn("[課題]", str(exercise["content"]))
+
+    def test_two_assignments_follow_document_order_even_with_reversed_config(self):
+        tree, rows, link = self.assignment_fixture()
+        source = self.source()
+        second = uuid()
+        source.groups["practice"].append(importer.Lesson(
+            {"id": second, "title": "演習2", "text": "課題"}, importer.activity_content("課題")))
+        other = dict(rows[-1], id=self.learnhouse_api.new_id(), activity_uuid=uuid("activity_"))
+        rows.append(other)
+        links = [dict(link, document_id=second, activity_uuid=other["activity_uuid"]), link]
+        for duplicate in ([link, dict(link, document_id=second)], [link, dict(links[0], document_id=link["document_id"])]):
+            with self.assertRaises(importer.CourseImportError):
+                importer.bind_assignments(source, tree, duplicate)
+        for _ in range(2):
+            bound = importer.bind_assignments(source, tree, links)
+            saved, _, activities = self.import_source(bound, tree)
+            self.assertEqual([a["id"] for a in saved["chapters"][1]["activities"]],
+                             [rows[0]["id"], rows[2]["id"], activities[second]["id"], other["id"], rows[1]["id"]])
+        self.assertEqual(sum(path.endswith("/order") for _, path, _ in self.learnhouse_api.writes), 1)
+
+    def test_invalid_assignment_links_stop_before_any_writes(self):
+        tree, rows, link = self.assignment_fixture()
+        tree["name"] = "変更前"
+        tree["chapters"][1]["activities"].append(dict(rows[-1], course_id=999, id=999,
+                                                       activity_uuid=uuid("activity_")))
+        env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
+               "LEARNHOUSE_ORG_ID": "1", "OUTLINE_API_TOKEN": "mock"}
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "links.json"
+            output = Path(directory) / "receipt"
+            for links in ([], [{}], [link, link], [dict(link, document_id=self.outline_api.first)],
+                          [dict(link, activity_uuid=uuid("activity_"))], [dict(link, label="欠落")],
+                          [dict(link, activity_uuid=rows[1]["activity_uuid"])],
+                          [dict(link, activity_uuid=rows[-1]["activity_uuid"])]):
+                config.write_text(json.dumps(links))
+                with (self.subTest(links=links), patch.dict(os.environ, env),
+                      patch.object(importer, "Api", side_effect=[self.learnhouse_api, self.outline_api]),
+                      patch("sys.argv", ["import", self.outline_api.registry, "--assignment-links", str(config),
+                                         "--out", str(output)]), contextlib.redirect_stderr(io.StringIO()),
+                      patch.object(importer, "prepare_images") as images, self.assertRaises(SystemExit) as exc):
+                    importer.main()
+                self.assertEqual(exc.exception.code, 1)
+                images.assert_not_called()
+                self.assertFalse(output.exists())
+                self.assertEqual(self.learnhouse_api.writes, [])
+
+    def test_assignment_link_requires_unique_plain_paragraph_and_target(self):
+        tree, rows, link = self.assignment_fixture()
+        for text in ("課題\n\n課題", "# 課題", "[課題](/other)", "> 課題", "説明\n課題", "- 課題"):
+            with self.subTest(text=text), self.assertRaises(importer.CourseImportError):
+                importer.link_paragraph(text, "課題", "/example")
+        with self.assertRaises(importer.CourseImportError):
+            json.loads('{"label":"first","label":"second"}', object_pairs_hook=importer.assignment_link_fields)
+        rows.append(copy.deepcopy(rows[-1]))
+        with self.assertRaises(importer.CourseImportError):
+            importer.bind_assignments(self.source(), tree, [link])
+
     def test_main_dry_run_only_prints_counts(self):
         env = {"LEARNHOUSE_API_URL": "http://localhost:18032", "LEARNHOUSE_API_TOKEN": "mock",
                "LEARNHOUSE_ORG_ID": "1", "OUTLINE_API_TOKEN": "mock"}
