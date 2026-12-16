@@ -3,6 +3,7 @@
 上流の core/events/database.py から分離し、上流更新時の衝突箇所を最小化する。
 """
 
+import asyncio
 from contextvars import ContextVar
 import logging
 import os
@@ -64,9 +65,13 @@ async def open_measured_db_session(
     route = getattr(request.scope.get("route"), "path", "")
     if not (1 <= len(run) <= 48 and run.isascii() and run.replace("-", "").isalnum()):
         run = "background"
+    owner = asyncio.current_task()
     marker = load_trial.set((run, f"{request.method}:{route}"))
     try:
         async with session_factory() as session:
             yield session
     finally:
-        load_trial.reset(marker)
+        # On early exit the event loop may close this generator in a new
+        # task. A ContextVar token belongs only to the original context.
+        if asyncio.current_task() is owner:
+            load_trial.reset(marker)

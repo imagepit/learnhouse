@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import aclosing
 import logging
 from types import SimpleNamespace
@@ -64,6 +65,18 @@ async def test_measured_pool_logs_connection_errors(tmp_path, monkeypatch, caplo
     finally:
         imagepit_db_metrics.load_trial.reset(marker)
         await engine.dispose()
+
+
+async def test_measured_session_can_be_finalized_in_another_task(monkeypatch, engine):
+    monkeypatch.setattr(imagepit_db_metrics, "measure_db_acquisition", True)
+    request = Request({"type": "http", "method": "GET", "headers": []})
+    sessions = imagepit_db_metrics.open_measured_db_session(async_sessionmaker(engine), request)
+    # When a dependency is interrupted, the loop finalizes its inner
+    # async generator in a separate task, with a different Context.
+    previous = imagepit_db_metrics.load_trial.get()
+    await asyncio.create_task(anext(sessions))
+    await sessions.aclose()
+    assert imagepit_db_metrics.load_trial.get() == previous
 
 
 @pytest.mark.parametrize(("run_header", "expected_run"), [

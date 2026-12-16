@@ -42,12 +42,6 @@
       "reason": "取り込んだ課題の版の再生成と不正な定義のロールバックを検証する"
     },
     {
-      "path": "apps/api/src/routers/code_execution.py",
-      "feature": "TypeScriptのコード穴埋め",
-      "category": "挙動の変更",
-      "reason": "採点サーバーでTypeScriptの言語IDを確認し、キュー経由で採点に必要な結果だけを取得する"
-    },
-    {
       "path": "apps/api/src/services/audit/answers.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
@@ -183,7 +177,7 @@
       "path": "apps/api/src/services/courses/activities/assignments.py",
       "feature": "課題・クイズ採点",
       "category": "挙動の変更",
-      "reason": "採点後の解説開示とMarkdown検証、Outline確認クイズ、コード穴埋めの回答検証と版ごとの採点を扱う"
+      "reason": "採点後の解説開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う"
     },
     {
       "path": "apps/api/src/services/courses/activities/versioning.py",
@@ -608,12 +602,20 @@
       "feature": "課題のひな型・空欄・版の検証と復元"
     },
     {
+      "path": "apps/api/src/services/courses/activities/code_blanks_judge0.py",
+      "feature": "穴埋めの正式採点用の設定・相互TLS・非同期提出と照会"
+    },
+    {
       "path": "apps/api/src/tests/services/test_code_blanks.py",
-      "feature": "コード穴埋めの採点・秘匿・版保持の検証"
+      "feature": "穴埋めの採点経路・秘匿・版保持と保留分を再送しないことの検証"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_code_blanks_judge0.py",
+      "feature": "穴埋めの専用設定・相互TLS・中継プロトコルの検証"
     },
     {
       "path": "apps/e2e/features/assignments/tests/code-blanks.spec.ts",
-      "feature": "コード穴埋めのブラウザー検証"
+      "feature": "穴埋めの正式採点・再挑戦・採点待ちと手動確定のブラウザー検証"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/CodeBlanks.tsx",
@@ -698,6 +700,10 @@
     {
       "path": "apps/e2e/features/assignments/load/",
       "feature": "負荷計測"
+    },
+    {
+      "path": "apps/e2e/features/assignments/load/code-blanks-load.ts",
+      "feature": "隔離環境での穴埋め提出の負荷計測"
     },
     {
       "path": "apps/e2e/features/assignments/tests/25-rich-content.spec.ts",
@@ -845,7 +851,19 @@
     },
     {
       "path": "apps/e2e/run-local-runtime.sh",
-      "feature": "ローカルJudge0"
+      "feature": "ローカルJudge0の練習と穴埋めの専用採点を検証する隔離環境"
+    },
+    {
+      "path": "apps/e2e/features/assignments/code-blanks.config.ts",
+      "feature": "穴埋めの実機検証でログイン前から隔離を適用するPlaywright設定"
+    },
+    {
+      "path": "apps/e2e/features/assignments/code-blanks-runtime.ts",
+      "feature": "穴埋めの隔離先の照合と試験用採点経路の管理"
+    },
+    {
+      "path": "apps/e2e/features/assignments/code-blanks-runtime.test.ts",
+      "feature": "穴埋めの試験先を照合できない場合の書き込み防止の検証"
     },
     {
       "path": "apps/web/components/Pages/Courses/ImagepitCourseGrading.tsx",
