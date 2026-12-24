@@ -1,16 +1,26 @@
-"""Who may see and change a study plan, and where a training day starts."""
+"""Who may see and change a study plan or a learner's records, and where a training day starts."""
 import os
 from datetime import date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.imagepit_study import StudyPlan, StudyState
+from src.db.user_organizations import UserOrganization
 from src.db.usergroup_user import UserGroupUser
 from src.db.usergroups import UserGroup
-from src.services.usergroups.common import aware, load_group, require_group_access, require_person, utcnow
+from src.services.usergroups.common import (
+    advanced_enabled,
+    aware,
+    is_org_admin,
+    load_group,
+    managed_group_ids,
+    require_group_access,
+    require_person,
+    utcnow,
+)
 from src.services.usergroups.windows import ugu_current
 
 TIMEZONE_ENV = "LEARNHOUSE_IMAGEPIT_STUDY_TIMEZONE"
@@ -61,3 +71,36 @@ async def require_plan_edit(request: Request, db: AsyncSession, user, group_id: 
     group = await load_group(db, group_id)
     await require_group_access(request, db, user, group, "members")
     return group
+
+
+async def is_member(db: AsyncSession, user_id: int, group_id: int) -> bool:
+    return (await db.execute(membership(user_id).where(UserGroupUser.usergroup_id == group_id))).first() is not None
+
+
+async def _in_org(db: AsyncSession, user_id: int, org_id: int) -> bool:
+    return (await db.execute(select(UserOrganization.id).where(
+        UserOrganization.user_id == user_id, UserOrganization.org_id == org_id,
+    ))).first() is not None
+
+
+async def followed_groups(
+    request: Request, db: AsyncSession, user, learner_id: int, org_id: int,
+) -> set[int] | None:
+    """Groups through which the caller may read a learner's records.
+
+    None stands for all of them: group admins follow everyone in the
+    organization. Managers get the groups whose progress they follow and that
+    the learner belongs to right now; without one they are refused.
+    """
+    caller_id = require_person(user)
+    if await is_org_admin(request, db, user, org_id):
+        if not await _in_org(db, learner_id, org_id):
+            raise HTTPException(404, "User not found")
+        return None
+    groups: set[int] = set()
+    if await _in_org(db, caller_id, org_id) and await advanced_enabled(db, org_id):
+        groups = await managed_group_ids(db, caller_id, org_id, "progress")
+        groups &= set((await db.execute(membership(learner_id))).scalars().all())
+    if not groups:
+        raise HTTPException(403, "You don't have permission to see this learner's records")
+    return groups

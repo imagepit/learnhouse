@@ -1,4 +1,8 @@
-"""IMAGEPIT: study plans of user groups. Signed-in people only, no API tokens."""
+"""IMAGEPIT: study plans of user groups, and what learners study and write.
+
+Signed-in people only, no API tokens. A learner's own days and what others see
+of them are separate routes with separate answers: drafts stay on the first.
+"""
 from datetime import date
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -6,18 +10,26 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.core.events.database import get_db_session
 from src.db.imagepit_study import (
+    StudyCommentCreate,
+    StudyCommentRead,
     StudyCourseOption,
     StudyDraftEntry,
     StudyDraftRequest,
+    StudyJournalRead,
+    StudyJournalSave,
+    StudyLearnerDay,
+    StudyOwnDay,
     StudyPlanCreate,
+    StudyPlanItem,
     StudyPlanRead,
     StudyPlanSummary,
     StudyPlanUpdate,
     StudySection,
+    StudySectionVisit,
 )
 from src.db.users import PublicUser
 from src.security.auth import get_current_user
-from src.services.imagepit_study import plans
+from src.services.imagepit_study import journals, plans, records
 
 
 def _private(response: Response) -> None:
@@ -32,8 +44,8 @@ async def list_my_study_plans(
     org_id: int,
     current_user: PublicUser = Depends(get_current_user),
     db_session: AsyncSession = Depends(get_db_session),
-) -> list[StudyPlanSummary]:
-    """Study plans of the groups the caller currently belongs to."""
+) -> list[StudyPlanItem]:
+    """Study plans of the caller's current groups, and closed ones they wrote for."""
     return await plans.list_my_plans(db_session, current_user, org_id)
 
 
@@ -131,3 +143,102 @@ async def list_study_sections(
 ) -> list[StudySection]:
     """Lessons and headings of one chapter, to pick for a day."""
     return await plans.section_options(request, db_session, current_user, group_id, path_uuid, chapter_uuid)
+
+
+# ── what learners study and write ───────────────────────────────────────
+
+
+@router.post("/sections", status_code=204)
+async def record_study_section(
+    request: Request,
+    data: StudySectionVisit,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> None:
+    """Record that an enrolled learner has read in a section today."""
+    await records.record_section(request, db_session, current_user, data)
+
+
+@router.get("/plans/{plan_id}/days")
+async def list_my_study_days(
+    plan_id: int,
+    start: date,
+    end: date,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> list[StudyOwnDay]:
+    """What the caller studied and wrote, drafts included, on days that have anything."""
+    return await journals.own_days(db_session, current_user, plan_id, start, end)
+
+
+@router.put("/plans/{plan_id}/days/{day}/journal")
+async def save_study_journal(
+    plan_id: int,
+    day: date,
+    data: StudyJournalSave,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> StudyJournalRead:
+    """Save the caller's draft of a day, or save and share it."""
+    return await journals.save_journal(db_session, current_user, plan_id, day, data)
+
+
+@router.delete("/plans/{plan_id}/days/{day}/share")
+async def unshare_study_journal(
+    plan_id: int,
+    day: date,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> StudyJournalRead:
+    """Take a shared day back; the draft and its comments stay with the caller."""
+    return await journals.unshare_journal(db_session, current_user, plan_id, day)
+
+
+@router.get("/learners/{user_id}/plans")
+async def list_learner_study_plans(
+    request: Request,
+    user_id: int,
+    org_id: int,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> list[StudyPlanItem]:
+    """Plans on which the caller may follow a learner."""
+    return await plans.list_learner_plans(request, db_session, current_user, user_id, org_id)
+
+
+@router.get("/learners/{user_id}/plans/{plan_id}/days")
+async def list_learner_study_days(
+    request: Request,
+    user_id: int,
+    plan_id: int,
+    start: date,
+    end: date,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> list[StudyLearnerDay]:
+    """What a learner studied and shared, on days that have anything."""
+    return await journals.learner_days(request, db_session, current_user, user_id, plan_id, start, end)
+
+
+@router.post("/learners/{user_id}/plans/{plan_id}/days/{day}/comments", status_code=201)
+async def comment_on_study_journal(
+    request: Request,
+    user_id: int,
+    plan_id: int,
+    day: date,
+    data: StudyCommentCreate,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> list[StudyCommentRead]:
+    """Comment on a shared day. Returns all comments of the day."""
+    return await journals.add_comment(request, db_session, current_user, user_id, plan_id, day, data)
+
+
+@router.delete("/comments/{comment_id}", status_code=204)
+async def delete_study_comment(
+    comment_id: int,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> None:
+    """Delete one of the caller's own comments."""
+    await journals.delete_comment(db_session, current_user, comment_id)

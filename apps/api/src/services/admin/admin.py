@@ -1472,6 +1472,10 @@ async def remove_user_from_org_admin(
     from src.services.courses.activities.learner_notes import purge_member_notes
 
     await purge_member_notes(db_session, token_user.org_id, [user_id])
+    # IMAGEPIT: 学習計画の記録も、組織に所属している間だけ残す
+    from src.services.imagepit_study.journals import purge_member_study
+
+    await purge_member_study(db_session, token_user.org_id, [user_id])
     await db_session.commit()
 
     try:
@@ -3030,6 +3034,10 @@ async def anonymize_user(
         .where(UserAuditEvent.user_id == user_id)
         .values(ip=None, user_agent=None)
     )
+    # IMAGEPIT: 匿名化した人の学習の記録、計画と振り返りを削除する
+    from src.services.imagepit_study.journals import purge_member_study
+
+    await purge_member_study(db_session, token_user.org_id, [user_id])
     await db_session.commit()
 
     _purge_user_ai_chats(user_id)
