@@ -19,6 +19,7 @@ import { getCourseThumbnailMediaDirectory } from '@services/media/media'
 import { unenrollMember, type MemberCourse, type MemberSummary } from '@services/organizations/memberPanel'
 import { ListSkeleton, P, PanelSection, ProgressBar, QuietEmpty, dateOnly } from '../panelUi'
 import { useInvalidateMember, usePanelAuth } from '../panelState'
+import LearnerStudyView from '@components/Pages/Trail/ImagepitStudy/LearnerStudyView'
 
 export default function LearningTab({
   userId,
@@ -37,6 +38,7 @@ export default function LearningTab({
 }) {
   const { t, i18n } = useTranslation()
   const { orgId, token } = usePanelAuth()
+  const params = useParams() as any
   const invalidate = useInvalidateMember()
   const [leaving, setLeaving] = useState<MemberCourse | null>(null)
 
@@ -54,6 +56,15 @@ export default function LearningTab({
 
   return (
     <div className="flex flex-col gap-5">
+      {/* IMAGEPIT: 受講者の計画と、共有された振り返りを開く */}
+      {canManage && (
+        <PanelSection
+          title={t('imagepit.study.learner.record')}
+          end={<LearnerStudyView learnerId={userId} name={name} orgId={orgId} orgslug={params?.orgslug} accessToken={token} />}
+        >
+          <p className="text-sm text-neutral-500">{t('imagepit.study.learner.description')}</p>
+        </PanelSection>
+      )}
       <PanelSection
         title={t(`${P}.learning.courses_title`, { count: summary.courses.length })}
         flush

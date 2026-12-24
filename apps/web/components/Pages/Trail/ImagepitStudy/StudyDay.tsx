@@ -1,29 +1,59 @@
 'use client'
-import React from 'react'
+import React, { useState } from 'react'
 import Link from 'next/link'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, CalendarX, CaretLeft, CaretRight } from '@phosphor-icons/react'
-import { Button, Chip, Panel, StatusPill, type Status } from '@/design'
+import { BookOpen, CalendarX, CaretLeft, CaretRight, Flag } from '@phosphor-icons/react'
+import { Button, Chip, Panel, SegmentedControl, Skeleton, StatusPill, type Status } from '@/design'
 import { addDays, formatDay, lessonPath } from '@/lib/imagepitStudy'
 import { getUriWithOrg } from '@services/config/config'
-import type { StudyEntry, StudyPlan, StudySection, StudyState } from '@services/imagepitStudy'
+import type {
+  OwnJournal, SharedJournal, StudyEntry, StudyLog, StudyLogDay, StudyPlan, StudyPlanItem, StudySection, StudyState,
+} from '@services/imagepitStudy'
+import StudyComments from './StudyComments'
+import StudyJournal, { SharedStudyJournal, type LeaveGuard, type StudyView } from './StudyJournal'
+import StudyRecord from './StudyRecord'
 
 const STATE: Record<StudyState, Status> = { done: 'neutral', current: 'success', planned: 'info' }
 const LINK = 'rounded hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/30'
 
-/** What the learner studies on the chosen day, with links into the lessons. */
+/** The chosen day: what is planned, with links into the lessons, and what came of it. */
 export default function StudyDayPanel({
+  item,
   plan,
+  log,
   day,
   orgslug,
+  accessToken,
+  learnerId,
+  guardRef,
+  loadError,
   onSelect,
+  onJournal,
+  onReload,
 }: {
+  item: StudyPlanItem
   plan: StudyPlan
+  /** Missing until it has loaded. */
+  log?: StudyLog
   day: string
   orgslug: string
+  accessToken?: string
+  /** Set when someone else reads the learner's day. */
+  learnerId?: number
+  guardRef?: LeaveGuard
+  loadError: boolean
   onSelect: (_day: string) => void
+  onJournal: (_day: string, _journal: StudyLogDay['journal']) => void
+  onReload: () => Promise<unknown>
 }) {
   const { t, i18n } = useTranslation()
+  const [chosen, setChosen] = useState<{ day: string; view: StudyView } | null>(null)
+  const [replies, setReplies] = useState<Record<string, string>>({})
+  const view = chosen?.day === day ? chosen.view : day < plan.today ? 'reflection' : 'plan'
+  const logged = log?.days.find((entry) => entry.date === day)
+  const journal = logged?.journal ?? null
+  const carried = logged?.carried
+  const comments = journal?.comments ?? []
   const scheduled = plan.days.find((item) => item.date === day)
   const holiday = plan.holidays.find((item) => item.date === day)
 
@@ -48,18 +78,81 @@ export default function StudyDayPanel({
         </div>
       </div>
 
-      {scheduled ? (
-        <ul className="mt-5 space-y-6">
-          {scheduled.entries.map((entry, index) => (
-            <Entry key={index} entry={entry} orgslug={orgslug} />
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-5 flex items-center gap-2 text-sm text-neutral-500">
-          <CalendarX size={18} className="shrink-0 text-neutral-400" />
-          {holiday ? holiday.name || t('imagepit.study.dayOff') : t('imagepit.study.nothingPlanned')}
-        </p>
-      )}
+      <div className="mt-4 mb-5">
+        <SegmentedControl
+          value={view}
+          onChange={(next) => setChosen({ day, view: next })}
+          options={(['plan', 'reflection'] as const).map((key) => ({ key, label: t(`imagepit.study.view.${key}`) }))}
+          ariaLabel={t('imagepit.study.view.label')}
+        />
+      </div>
+
+      <div className="space-y-6">
+        {view === 'plan' && !item.closed && (scheduled ? (
+          <ul className="space-y-6">
+            {scheduled.entries.map((entry, index) => (
+              <Entry key={index} entry={entry} orgslug={orgslug} />
+            ))}
+          </ul>
+        ) : (
+          <p className="flex items-center gap-2 text-sm text-neutral-500">
+            <CalendarX size={18} className="shrink-0 text-neutral-400" />
+            {holiday ? holiday.name || t('imagepit.study.dayOff') : t('imagepit.study.nothingPlanned')}
+          </p>
+        ))}
+        {loadError && !log ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-neutral-600">
+            {t('imagepit.study.record.loadError')}
+            <Button onClick={() => void onReload()}>{t('imagepit.study.retry')}</Button>
+          </div>
+        ) : !log ? (
+          <Skeleton className="h-40 rounded-xl" />
+        ) : (
+          <>
+            {view === 'plan' && carried && (
+              <div className="rounded-xl bg-emerald-50 px-3.5 py-3">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                  <Flag size={14} />
+                  {t('imagepit.study.carried', {
+                    day: formatDay(carried.date, i18n.language, { month: 'long', day: 'numeric' }),
+                  })}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-neutral-800" dir="auto">{carried.text}</p>
+              </div>
+            )}
+            {view === 'reflection' && <StudyRecord results={logged?.results ?? []} orgslug={orgslug} />}
+            {learnerId ? (
+              <SharedStudyJournal day={day} view={view} journal={journal as SharedJournal | null} />
+            ) : (
+              <StudyJournal
+                key={day}
+                plan={item}
+                day={day}
+                view={view}
+                journal={journal as OwnJournal | null}
+                accessToken={accessToken}
+                guardRef={guardRef}
+                onChange={(next) => onJournal(day, next)}
+                onReload={onReload}
+              />
+            )}
+            {learnerId && journal ? (
+              <StudyComments
+                key={day}
+                comments={comments}
+                write={{
+                  planId: item.id, day, learnerId, accessToken,
+                  text: replies[day] ?? '',
+                  onText: (text) => setReplies((current) => ({ ...current, [day]: text })),
+                  onChange: (next) => onJournal(day, { ...(journal as SharedJournal), comments: next }),
+                }}
+              />
+            ) : (
+              comments.length > 0 && <StudyComments comments={comments} />
+            )}
+          </>
+        )}
+      </div>
     </Panel>
   )
 }

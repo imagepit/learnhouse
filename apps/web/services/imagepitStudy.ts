@@ -47,6 +47,54 @@ export type StudyPlan = StudyPlanSummary & {
   days: StudyDay[]
 }
 
+/** A plan as listed next to what was studied. `closed`: only the records are left. */
+export type StudyPlanItem = Pick<StudyPlanSummary, 'id' | 'name' | 'first_date' | 'last_date' | 'today'> & {
+  closed: boolean
+  /** The group to change the schedule in, for viewers who may. */
+  edit_group_id: number | null
+}
+
+export type StudyResult = {
+  kind: 'section' | 'lesson' | 'quiz' | 'exercise' | 'assignment'
+  state: 'learned' | 'read' | 'reread' | 'completed' | 'submitted' | 'passed' | 'failed'
+  off_plan: 'review' | 'extra' | null
+  course_name: string
+  course_uuid: string | null
+  chapter_name: string
+  activity_uuid: string | null
+  activity_name: string
+  section_id: string
+  title: string
+}
+
+export type StudyNotes = { plan: string; learned: string; noticed: string; tomorrow: string; consult: boolean }
+
+export type StudyComment = { id: number; author_name: string; mine: boolean; body: string; created_at: string }
+
+/** A day as shared with those who follow the learner. */
+export type SharedJournal = { shared: StudyNotes; shared_on: string; comments: StudyComment[] }
+
+/** A day as its author sees it, the draft included. */
+export type OwnJournal = {
+  version: number
+  draft: StudyNotes
+  updated_on: string
+  shared: StudyNotes | null
+  shared_on: string | null
+  comments: StudyComment[]
+}
+
+export type StudyLogDay<Journal = OwnJournal | SharedJournal> = {
+  date: string
+  results: StudyResult[]
+  /** The aim written on the study day before. */
+  carried: { date: string; text: string } | null
+  journal: Journal | null
+}
+
+/** What was studied and written between two days. Days with nothing are left out. */
+export type StudyLog = { start: string; end: string; days: StudyLogDay[] }
+
 export type StudyCourseOption = {
   course_uuid: string
   name: string
@@ -103,6 +151,11 @@ export const studyKeys = {
   whole: (planId: number, version: number) => ['imagepit-study', 'whole', planId, version] as const,
   courses: (groupId: number, pathUuid: string) => ['imagepit-study', 'courses', groupId, pathUuid] as const,
   sections: (groupId: number, chapterUuid: string) => ['imagepit-study', 'sections', groupId, chapterUuid] as const,
+  learner: (learnerId: number, orgId: number) => ['imagepit-study', 'learner', learnerId, orgId] as const,
+  /** `learnerId` is 0 for one's own days. */
+  logs: (learnerId: number, planId: number) => ['imagepit-study', 'log', learnerId, planId] as const,
+  log: (learnerId: number, planId: number, start: string) =>
+    ['imagepit-study', 'log', learnerId, planId, start] as const,
 }
 
 async function request<T>(method: string, path: string, token: string | undefined, body?: unknown): Promise<T> {
@@ -119,7 +172,45 @@ async function request<T>(method: string, path: string, token: string | undefine
 const query = (params: Record<string, string>) => new URLSearchParams(params).toString()
 
 export const listMyStudyPlans = (orgId: number, token?: string) =>
-  request<StudyPlanSummary[]>('GET', `plans?org_id=${orgId}`, token)
+  request<StudyPlanItem[]>('GET', `plans?org_id=${orgId}`, token)
+
+export const listLearnerStudyPlans = (learnerId: number, orgId: number, token?: string) =>
+  request<StudyPlanItem[]>('GET', `learners/${learnerId}/plans?org_id=${orgId}`, token)
+
+const planPath = (planId: number, learnerId?: number) => `${learnerId ? `learners/${learnerId}/` : ''}plans/${planId}`
+
+/** One's own days, or with `learnerId` those of someone the caller follows. */
+export async function readStudyLog(
+  planId: number,
+  start: string,
+  end: string,
+  learnerId?: number,
+  token?: string
+): Promise<StudyLog> {
+  const days = await request<StudyLogDay[]>('GET', `${planPath(planId, learnerId)}/days?${query({ start, end })}`, token)
+  return { start, end, days }
+}
+
+export const recordStudySection = (
+  data: { activity_uuid: string; section_id: string; finished: boolean },
+  token?: string
+) => request<void>('POST', 'sections', token, data)
+
+export const saveStudyJournal = (
+  planId: number,
+  day: string,
+  data: Partial<StudyNotes> & { version: number; share: boolean },
+  token?: string
+) => request<OwnJournal>('PUT', `plans/${planId}/days/${day}/journal`, token, data)
+
+export const unshareStudyJournal = (planId: number, day: string, token?: string) =>
+  request<OwnJournal>('DELETE', `plans/${planId}/days/${day}/share`, token)
+
+export const addStudyComment = (planId: number, day: string, learnerId: number, body: string, token?: string) =>
+  request<StudyComment[]>('POST', `${planPath(planId, learnerId)}/days/${day}/comments`, token, { body })
+
+export const deleteStudyComment = (commentId: number, token?: string) =>
+  request<void>('DELETE', `comments/${commentId}`, token)
 
 export const readStudyPlan = (planId: number, start: string, end: string, token?: string) =>
   request<StudyPlan>('GET', `plans/${planId}?${query({ start, end })}`, token)

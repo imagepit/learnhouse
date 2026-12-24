@@ -4311,7 +4311,7 @@ export interface paths {
         };
         /**
          * List My Study Plans
-         * @description Study plans of the groups the caller currently belongs to.
+         * @description Study plans of the caller's current groups, and closed ones they wrote for.
          */
         get: operations["list_my_study_plans_api_v1_imagepit_study_plans_get"];
         put?: never;
@@ -4426,6 +4426,166 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Study Section
+         * @description Record that an enrolled learner has read in a section today.
+         */
+        post: operations["record_study_section_api_v1_imagepit_study_sections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/plans/{plan_id}/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Study Days
+         * @description What the caller studied and wrote, drafts included, on days that have anything.
+         */
+        get: operations["list_my_study_days_api_v1_imagepit_study_plans__plan_id__days_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/plans/{plan_id}/days/{day}/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Study Journal
+         * @description Save the caller's draft of a day, or save and share it.
+         */
+        put: operations["save_study_journal_api_v1_imagepit_study_plans__plan_id__days__day__journal_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/plans/{plan_id}/days/{day}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unshare Study Journal
+         * @description Take a shared day back; the draft and its comments stay with the caller.
+         */
+        delete: operations["unshare_study_journal_api_v1_imagepit_study_plans__plan_id__days__day__share_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/learners/{user_id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Learner Study Plans
+         * @description Plans on which the caller may follow a learner.
+         */
+        get: operations["list_learner_study_plans_api_v1_imagepit_study_learners__user_id__plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/learners/{user_id}/plans/{plan_id}/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Learner Study Days
+         * @description What a learner studied and shared, on days that have anything.
+         */
+        get: operations["list_learner_study_days_api_v1_imagepit_study_learners__user_id__plans__plan_id__days_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/learners/{user_id}/plans/{plan_id}/days/{day}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Comment On Study Journal
+         * @description Comment on a shared day. Returns all comments of the day.
+         */
+        post: operations["comment_on_study_journal_api_v1_imagepit_study_learners__user_id__plans__plan_id__days__day__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Study Comment
+         * @description Delete one of the caller's own comments.
+         */
+        delete: operations["delete_study_comment_api_v1_imagepit_study_comments__comment_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -27275,12 +27435,46 @@ export interface components {
              */
             limit?: number;
         };
+        /**
+         * StudyCarriedNote
+         * @description What the learner set out to do, written on the study day before.
+         */
+        StudyCarriedNote: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Text */
+            text: string;
+        };
         /** StudyChapterOption */
         StudyChapterOption: {
             /** Chapter Uuid */
             chapter_uuid: string;
             /** Name */
             name: string;
+        };
+        /** StudyCommentCreate */
+        StudyCommentCreate: {
+            /** Body */
+            body: string;
+        };
+        /** StudyCommentRead */
+        StudyCommentRead: {
+            /** Id */
+            id: number;
+            /** Author Name */
+            author_name: string;
+            /** Mine */
+            mine: boolean;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** StudyCourseOption */
         StudyCourseOption: {
@@ -27396,6 +27590,100 @@ export interface components {
              */
             name?: string;
         };
+        /**
+         * StudyJournalRead
+         * @description A day as its author sees it.
+         */
+        StudyJournalRead: {
+            /** Version */
+            version: number;
+            draft: components["schemas"]["StudyNotes"];
+            /**
+             * Updated On
+             * Format: date
+             */
+            updated_on: string;
+            shared: components["schemas"]["StudyNotes"] | null;
+            /** Shared On */
+            shared_on: string | null;
+            /** Comments */
+            comments: components["schemas"]["StudyCommentRead"][];
+        };
+        /**
+         * StudyJournalSave
+         * @description Fields left out keep their saved text. ``version`` is 0 for a new day.
+         */
+        StudyJournalSave: {
+            /** Version */
+            version: number;
+            /** Plan */
+            plan?: string | null;
+            /** Learned */
+            learned?: string | null;
+            /** Noticed */
+            noticed?: string | null;
+            /** Tomorrow */
+            tomorrow?: string | null;
+            /** Consult */
+            consult?: boolean | null;
+            /**
+             * Share
+             * @default false
+             */
+            share?: boolean;
+        };
+        /** StudyLearnerDay */
+        StudyLearnerDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Results */
+            results: components["schemas"]["StudyResult"][];
+            carried: components["schemas"]["StudyCarriedNote"] | null;
+            journal: components["schemas"]["StudySharedJournalRead"] | null;
+        };
+        /** StudyNotes */
+        StudyNotes: {
+            /**
+             * Plan
+             * @default
+             */
+            plan?: string;
+            /**
+             * Learned
+             * @default
+             */
+            learned?: string;
+            /**
+             * Noticed
+             * @default
+             */
+            noticed?: string;
+            /**
+             * Tomorrow
+             * @default
+             */
+            tomorrow?: string;
+            /**
+             * Consult
+             * @default false
+             */
+            consult?: boolean;
+        };
+        /** StudyOwnDay */
+        StudyOwnDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Results */
+            results: components["schemas"]["StudyResult"][];
+            carried: components["schemas"]["StudyCarriedNote"] | null;
+            journal: components["schemas"]["StudyJournalRead"] | null;
+        };
         /** StudyPlanCreate */
         StudyPlanCreate: {
             /** Path Uuid */
@@ -27403,6 +27691,38 @@ export interface components {
             /** Name */
             name: string;
             schedule: components["schemas"]["StudySchedule"];
+        };
+        /**
+         * StudyPlanItem
+         * @description A plan a learner follows, or followed, as listed next to their records.
+         */
+        StudyPlanItem: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * First Date
+             * Format: date
+             */
+            first_date: string;
+            /**
+             * Last Date
+             * Format: date
+             */
+            last_date: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /**
+             * Closed
+             * @default false
+             */
+            closed?: boolean;
+            /** Edit Group Id */
+            edit_group_id?: number | null;
         };
         /**
          * StudyPlanRead
@@ -27493,6 +27813,44 @@ export interface components {
             schedule?: components["schemas"]["StudySchedule"] | null;
         };
         /**
+         * StudyResult
+         * @description One thing a learner did on a day.
+         */
+        StudyResult: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "section" | "lesson" | "quiz" | "exercise" | "assignment";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "learned" | "read" | "reread" | "completed" | "submitted" | "passed" | "failed";
+            /** Off Plan */
+            off_plan?: ("review" | "extra") | null;
+            /** Course Name */
+            course_name: string;
+            /** Course Uuid */
+            course_uuid: string | null;
+            /** Chapter Name */
+            chapter_name: string;
+            /** Activity Uuid */
+            activity_uuid: string | null;
+            /** Activity Name */
+            activity_name: string;
+            /**
+             * Section Id
+             * @default
+             */
+            section_id?: string;
+            /**
+             * Title
+             * @default
+             */
+            title?: string;
+        };
+        /**
          * StudySchedule
          * @description Entries of the same date keep the order they are listed in.
          */
@@ -27527,6 +27885,32 @@ export interface components {
              * @default
              */
             section_id?: string;
+        };
+        /** StudySectionVisit */
+        StudySectionVisit: {
+            /** Activity Uuid */
+            activity_uuid: string;
+            /** Section Id */
+            section_id: string;
+            /**
+             * Finished
+             * @default false
+             */
+            finished?: boolean;
+        };
+        /**
+         * StudySharedJournalRead
+         * @description A day as others see it. Drafts, even that there is one, never get here.
+         */
+        StudySharedJournalRead: {
+            shared: components["schemas"]["StudyNotes"];
+            /**
+             * Shared On
+             * Format: date
+             */
+            shared_on: string;
+            /** Comments */
+            comments: components["schemas"]["StudyCommentRead"][];
         };
         /**
          * SuggestStructureRequest
@@ -40974,7 +41358,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudyPlanSummary"][];
+                    "application/json": components["schemas"]["StudyPlanItem"][];
                 };
             };
             /** @description Validation Error */
@@ -41244,6 +41628,273 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StudySection"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_study_section_api_v1_imagepit_study_sections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudySectionVisit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_study_days_api_v1_imagepit_study_plans__plan_id__days_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path: {
+                plan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyOwnDay"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_study_journal_api_v1_imagepit_study_plans__plan_id__days__day__journal_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: number;
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyJournalSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyJournalRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unshare_study_journal_api_v1_imagepit_study_plans__plan_id__days__day__share_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: number;
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyJournalRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_learner_study_plans_api_v1_imagepit_study_learners__user_id__plans_get: {
+        parameters: {
+            query: {
+                org_id: number;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_learner_study_days_api_v1_imagepit_study_learners__user_id__plans__plan_id__days_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+                plan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyLearnerDay"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comment_on_study_journal_api_v1_imagepit_study_learners__user_id__plans__plan_id__days__day__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                plan_id: number;
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyCommentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyCommentRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_study_comment_api_v1_imagepit_study_comments__comment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

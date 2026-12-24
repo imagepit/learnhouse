@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import LessonSectionReader from './LessonSectionReader'
 import { splitLessonSections } from './lessonSections'
+import { courseDefaultLocale, servedLocale } from '@/lib/contentLanguage'
 import dynamic from 'next/dynamic'
 import { useEditor, EditorContent } from '@tiptap/react'
 
@@ -46,7 +47,10 @@ export default function Canva(props: Editor) {
 
   const blocks = document.content
   return <LessonExampleDrafts.Provider key={lessonKey} value={drafts}>
-    {sections.length && blocks ? <LessonSectionReader sections={sections} chapterLabel={props.chapterLabel} renderSection={section => {
+    {sections.length && blocks ? <LessonSectionReader sections={sections} chapterLabel={props.chapterLabel}
+      // IMAGEPIT: 翻訳版は小見出しのIDが原文と違うため、学習の記録を取らない
+      studyActivity={servedLocale(props.activity) === courseDefaultLocale(props.activity) ? activityUuid : undefined}
+      renderSection={section => {
       const preceding = sections.slice(0, sections.indexOf(section))
       const startIndex = preceding.reduce((count, item) => count + (item.content.content?.length ?? 0), 0)
       return (
