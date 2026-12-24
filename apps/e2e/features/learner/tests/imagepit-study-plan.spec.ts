@@ -192,6 +192,8 @@ test.describe('as a learner of the group', () => {
 
     await page.getByRole('button', { name: 'Previous day' }).click()
     await expect(panel.getByText('Done')).toBeVisible()
+    // Past days open on the reflection.
+    await panel.getByRole('tab', { name: "Today's plan" }).click()
     await expect(panel.getByText(`Chapter 2: ${chapterName(0, 2)}`)).toBeVisible()
 
     // Tomorrow was moved away; the day after is next. The arrow keys move too.
