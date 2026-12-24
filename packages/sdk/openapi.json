@@ -13991,6 +13991,485 @@
         }
       }
     },
+    "/api/v1/imagepit/study/plans": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List My Study Plans",
+        "description": "Study plans of the groups the caller currently belongs to.",
+        "operationId": "list_my_study_plans_api_v1_imagepit_study_plans_get",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyPlanSummary"
+                  },
+                  "title": "Response List My Study Plans Api V1 Imagepit Study Plans Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/plans/{plan_id}": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Read Study Plan",
+        "description": "One plan between two dates, at most six weeks at a time.",
+        "operationId": "read_study_plan_api_v1_imagepit_study_plans__plan_id__get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyPlanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Update Study Plan",
+        "description": "Rename a plan or replace its days after today.",
+        "operationId": "update_study_plan_api_v1_imagepit_study_plans__plan_id__put",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyPlanUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyPlanSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Delete Study Plan",
+        "description": "Delete a plan that has not started yet.",
+        "operationId": "delete_study_plan_api_v1_imagepit_study_plans__plan_id__delete",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/groups/{group_id}/plans": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List Group Study Plans",
+        "description": "Study plans of a group, for those who follow its progress.",
+        "operationId": "list_group_study_plans_api_v1_imagepit_study_groups__group_id__plans_get",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyPlanSummary"
+                  },
+                  "title": "Response List Group Study Plans Api V1 Imagepit Study Groups  Group Id  Plans Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Create Study Plan",
+        "operationId": "create_study_plan_api_v1_imagepit_study_groups__group_id__plans_post",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyPlanCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyPlanSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/groups/{group_id}/draft": {
+      "post": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Draft Study Plan",
+        "description": "Lay a path's chapters out on study days without saving anything.",
+        "operationId": "draft_study_plan_api_v1_imagepit_study_groups__group_id__draft_post",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyDraftEntry"
+                  },
+                  "title": "Response Draft Study Plan Api V1 Imagepit Study Groups  Group Id  Draft Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/groups/{group_id}/courses": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List Study Courses",
+        "description": "Courses and chapters of a path that can be scheduled.",
+        "operationId": "list_study_courses_api_v1_imagepit_study_groups__group_id__courses_get",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "path_uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyCourseOption"
+                  },
+                  "title": "Response List Study Courses Api V1 Imagepit Study Groups  Group Id  Courses Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/groups/{group_id}/sections": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List Study Sections",
+        "description": "Lessons and headings of one chapter, to pick for a day.",
+        "operationId": "list_study_sections_api_v1_imagepit_study_groups__group_id__sections_get",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "path_uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path Uuid"
+            }
+          },
+          {
+            "name": "chapter_uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Chapter Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudySection"
+                  },
+                  "title": "Response List Study Sections Api V1 Imagepit Study Groups  Group Id  Sections Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/courses/export/batch": {
       "post": {
         "tags": [
@@ -79356,6 +79835,579 @@
         },
         "type": "object",
         "title": "StorageOrgConfig"
+      },
+      "StudyChapterOption": {
+        "properties": {
+          "chapter_uuid": {
+            "type": "string",
+            "title": "Chapter Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chapter_uuid",
+          "name"
+        ],
+        "title": "StudyChapterOption"
+      },
+      "StudyCourseOption": {
+        "properties": {
+          "course_uuid": {
+            "type": "string",
+            "title": "Course Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/StudyChapterOption"
+            },
+            "type": "array",
+            "title": "Chapters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "course_uuid",
+          "name",
+          "required",
+          "chapters"
+        ],
+        "title": "StudyCourseOption"
+      },
+      "StudyDayRead": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "current",
+              "planned"
+            ],
+            "title": "State"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/StudyEntryRead"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "state",
+          "entries"
+        ],
+        "title": "StudyDayRead"
+      },
+      "StudyDraftEntry": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "course_uuid": {
+            "type": "string",
+            "title": "Course Uuid"
+          },
+          "course_name": {
+            "type": "string",
+            "title": "Course Name"
+          },
+          "chapter_uuid": {
+            "type": "string",
+            "title": "Chapter Uuid"
+          },
+          "chapter_name": {
+            "type": "string",
+            "title": "Chapter Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "course_uuid",
+          "course_name",
+          "chapter_uuid",
+          "chapter_name"
+        ],
+        "title": "StudyDraftEntry"
+      },
+      "StudyDraftRequest": {
+        "properties": {
+          "path_uuid": {
+            "type": "string",
+            "title": "Path Uuid"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "weekdays": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Weekdays"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/StudyHoliday"
+            },
+            "type": "array",
+            "maxItems": 400,
+            "title": "Holidays"
+          },
+          "days_per_chapter": {
+            "type": "integer",
+            "maximum": 60,
+            "minimum": 1,
+            "title": "Days Per Chapter",
+            "default": 1
+          },
+          "elective_uuids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Elective Uuids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path_uuid",
+          "start_date",
+          "weekdays"
+        ],
+        "title": "StudyDraftRequest"
+      },
+      "StudyEntry": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "course_uuid": {
+            "type": "string",
+            "title": "Course Uuid"
+          },
+          "chapter_uuid": {
+            "type": "string",
+            "title": "Chapter Uuid"
+          },
+          "theme": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Theme",
+            "default": ""
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/StudySectionRef"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "course_uuid",
+          "chapter_uuid"
+        ],
+        "title": "StudyEntry"
+      },
+      "StudyEntryRead": {
+        "properties": {
+          "course_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Uuid"
+          },
+          "course_name": {
+            "type": "string",
+            "title": "Course Name"
+          },
+          "chapter_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Uuid"
+          },
+          "chapter_name": {
+            "type": "string",
+            "title": "Chapter Name"
+          },
+          "chapter_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Number"
+          },
+          "theme": {
+            "type": "string",
+            "title": "Theme"
+          },
+          "whole_chapter": {
+            "type": "boolean",
+            "title": "Whole Chapter"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/StudySection"
+            },
+            "type": "array",
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "course_uuid",
+          "course_name",
+          "chapter_uuid",
+          "chapter_name",
+          "chapter_number",
+          "theme",
+          "whole_chapter",
+          "sections"
+        ],
+        "title": "StudyEntryRead"
+      },
+      "StudyHoliday": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "title": "StudyHoliday"
+      },
+      "StudyPlanCreate": {
+        "properties": {
+          "path_uuid": {
+            "type": "string",
+            "title": "Path Uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/StudySchedule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path_uuid",
+          "name",
+          "schedule"
+        ],
+        "title": "StudyPlanCreate"
+      },
+      "StudyPlanRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path_uuid": {
+            "type": "string",
+            "title": "Path Uuid"
+          },
+          "path_name": {
+            "type": "string",
+            "title": "Path Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "first_date": {
+            "type": "string",
+            "format": "date",
+            "title": "First Date"
+          },
+          "last_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Date"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "course_uuids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Course Uuids"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/StudyHoliday"
+            },
+            "type": "array",
+            "title": "Holidays"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/StudyDayRead"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path_uuid",
+          "path_name",
+          "version",
+          "first_date",
+          "last_date",
+          "today",
+          "start",
+          "end",
+          "course_uuids",
+          "holidays",
+          "days"
+        ],
+        "title": "StudyPlanRead",
+        "description": "One plan between ``start`` and ``end``, both included."
+      },
+      "StudyPlanSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path_uuid": {
+            "type": "string",
+            "title": "Path Uuid"
+          },
+          "path_name": {
+            "type": "string",
+            "title": "Path Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "first_date": {
+            "type": "string",
+            "format": "date",
+            "title": "First Date"
+          },
+          "last_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Date"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path_uuid",
+          "path_name",
+          "version",
+          "first_date",
+          "last_date",
+          "today"
+        ],
+        "title": "StudyPlanSummary"
+      },
+      "StudyPlanUpdate": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudySchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "name",
+          "today"
+        ],
+        "title": "StudyPlanUpdate"
+      },
+      "StudySchedule": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/StudyEntry"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Entries"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/StudyHoliday"
+            },
+            "type": "array",
+            "maxItems": 400,
+            "title": "Holidays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "title": "StudySchedule",
+        "description": "Entries of the same date keep the order they are listed in."
+      },
+      "StudySection": {
+        "properties": {
+          "activity_uuid": {
+            "type": "string",
+            "title": "Activity Uuid"
+          },
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "activity_name": {
+            "type": "string",
+            "title": "Activity Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "missing": {
+            "type": "boolean",
+            "title": "Missing",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity_uuid",
+          "section_id",
+          "activity_name",
+          "title"
+        ],
+        "title": "StudySection"
+      },
+      "StudySectionRef": {
+        "properties": {
+          "activity_uuid": {
+            "type": "string",
+            "title": "Activity Uuid"
+          },
+          "section_id": {
+            "type": "string",
+            "title": "Section Id",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity_uuid"
+        ],
+        "title": "StudySectionRef"
       },
       "SuggestStructureRequest": {
         "properties": {
