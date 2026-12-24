@@ -1,10 +1,10 @@
 'use client'
-import React, { useRef } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CaretLeft, CaretRight } from '@phosphor-icons/react'
 import { Button, Panel } from '@/design'
-import { addDays, addMonths, formatDay, monthOf, monthWeeks, weekBands, weekdayOf } from '@/lib/imagepitStudy'
-import type { StudyPlan } from '@services/imagepitStudy'
+import { addDays, addMonths, dayMarks, formatDay, monthOf, monthWeeks, weekBands, weekdayOf } from '@/lib/imagepitStudy'
+import type { StudyLog, StudyPlan } from '@services/imagepitStudy'
 
 // Weekends without lessons leave their room to the working days.
 const EVEN = 'repeat(7, minmax(0, 1fr))'
@@ -12,15 +12,21 @@ const NARROW_WEEKEND = 'repeat(5, minmax(0, 8fr)) repeat(2, minmax(0, 5fr))'
 const weekendColor = (day: string) => [undefined, 'text-sky-700', 'text-rose-700'][Math.max(0, weekdayOf(day) - 4)]
 const BAND_COLORS = ['bg-teal-700', 'bg-sky-700', 'bg-amber-700', 'bg-rose-700', 'bg-emerald-700', 'bg-neutral-600']
 
+// Round and square, so that the marks differ without their color.
+const MARKS = { studied: 'rounded-full bg-emerald-600', reflected: 'bg-amber-600' }
+const MARK = 'block h-1.5 w-1.5'
+
 /** A month of the plan. Courses are bars; each day shows its own theme below. */
 export default function StudyCalendar({
   plan,
+  log,
   month,
   selected,
   onSelect,
   onMonth,
 }: {
   plan: StudyPlan
+  log?: StudyLog
   month: string
   selected: string
   onSelect: (_day: string) => void
@@ -28,8 +34,10 @@ export default function StudyCalendar({
 }) {
   const { t, i18n } = useTranslation()
   const grid = useRef<HTMLDivElement>(null)
+  const keyed = useRef(false)
   const weeks = monthWeeks(month)
   const days = new Map(plan.days.map((day) => [day.date, day]))
+  const marks = new Map(log?.days.map((day) => [day.date, dayMarks(day)]))
   const holidays = new Map(plan.holidays.map((holiday) => [holiday.date, holiday.name || t('imagepit.study.dayOff')]))
   // One day of the grid is a tab stop; the arrow keys move from there.
   const shown = weeks.flat()
@@ -42,6 +50,8 @@ export default function StudyCalendar({
       day === plan.today && t('imagepit.study.today'),
       holidays.get(day),
       ...(days.get(day)?.entries.map((entry) => `${entry.course_name} ${entry.theme || entry.chapter_name}`) ?? []),
+      marks.get(day)?.studied && t('imagepit.study.marks.studied'),
+      marks.get(day)?.reflected && t('imagepit.study.marks.reflected'),
     ]
       .filter(Boolean)
       .join(', ')
@@ -52,11 +62,14 @@ export default function StudyCalendar({
     const from = (event.target as HTMLElement).dataset.day
     if (!step || !from) return
     event.preventDefault()
-    const next = addDays(from, step)
-    onSelect(next)
-    // The next day may be in a month that has yet to render.
-    requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-day="${next}"]`)?.focus())
+    keyed.current = true
+    onSelect(addDays(from, step))
   }
+  // The day follows once it is chosen: notes may be saved first, or its month has yet to render.
+  useEffect(() => {
+    if (keyed.current) grid.current?.querySelector<HTMLElement>(`[data-day="${selected}"]`)?.focus()
+    keyed.current = false
+  }, [selected])
 
   return (
     <Panel as="section" className="min-w-0 p-3 sm:p-5 lg:order-last">
@@ -110,7 +123,7 @@ export default function StudyCalendar({
                       tabIndex={day === tabStop ? 0 : -1}
                       onClick={() => onSelect(day)}
                       style={{ ...place, gridRow: '1 / -1' }}
-                      className={`flex items-start p-1.5 text-start text-xs font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-neutral-900 sm:text-sm ${
+                      className={`relative flex items-start p-1.5 text-start text-xs font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-neutral-900 sm:text-sm ${
                         column ? 'border-s border-neutral-200' : ''
                       } ${chosen ? 'bg-emerald-50' : quiet || weekdayOf(day) > 4 ? 'bg-neutral-50' : 'bg-white hover:bg-neutral-50'} ${
                         today ? 'ring-2 ring-inset ring-emerald-600' : ''
@@ -124,6 +137,11 @@ export default function StudyCalendar({
                         {Number(day.slice(8))}
                       </span>
                       {today && <span className="ms-1 hidden pt-1 text-xs text-emerald-800 sm:inline">{t('imagepit.study.today')}</span>}
+                      <span className="absolute end-1 top-2 space-y-1 sm:end-2 sm:flex sm:gap-1 sm:space-y-0 sm:pt-1.5">
+                        {(['studied', 'reflected'] as const).map((mark) => marks.get(day)?.[mark] && (
+                          <span key={mark} data-mark={mark} className={`${MARK} ${MARKS[mark]}`} />
+                        ))}
+                      </span>
                     </button>
                     <span
                       aria-hidden
@@ -164,6 +182,14 @@ export default function StudyCalendar({
           )
         })}
       </div>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
+        {(['studied', 'reflected'] as const).map((mark) => (
+          <li key={mark} className="flex items-center gap-1.5">
+            <span className={`${MARK} ${MARKS[mark]}`} />
+            {t(`imagepit.study.marks.${mark}`)}
+          </li>
+        ))}
+      </ul>
     </Panel>
   )
 }

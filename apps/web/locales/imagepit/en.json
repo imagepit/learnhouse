@@ -94,6 +94,89 @@
       "everyone": "Saving applies the changes to the study plan of everyone in the group.",
       "saved": "Study schedule saved.",
       "incomplete": "Some entries have no date or chapter.",
+      "view": {
+        "label": "What to show",
+        "plan": "Today's plan",
+        "reflection": "Reflection"
+      },
+      "marks": {
+        "studied": "Studied",
+        "reflected": "Reflection written"
+      },
+      "closed": "Closed schedule",
+      "carried": "\"Aim for tomorrow\" from {{day}}",
+      "saveError": "Could not save. Check your connection and try again.",
+      "record": {
+        "title": "What was studied",
+        "empty": "No learning was recorded on this day.",
+        "deleted": "Deleted material",
+        "loadError": "Could not load the records of this day.",
+        "kind": {
+          "lesson": "Lesson",
+          "quiz": "Quiz",
+          "exercise": "Exercise",
+          "assignment": "Assignment"
+        },
+        "state": {
+          "learned": "Studied",
+          "read": "Read",
+          "reread": "Read again",
+          "completed": "Completed",
+          "submitted": "Submitted",
+          "passed": "Passed",
+          "failed": "Not passed"
+        },
+        "offPlan": {
+          "review": "Review",
+          "extra": "Not planned"
+        }
+      },
+      "journal": {
+        "plan": "Today's plan",
+        "learned": "What I learned",
+        "noticed": "What I noticed",
+        "tomorrow": "Aim for tomorrow",
+        "consult": "I would like to talk to my manager",
+        "blank": "Nothing written",
+        "notYet": "You can write a reflection once this day has come.",
+        "nothingShared": "Nothing has been shared for this day.",
+        "save": "Save draft",
+        "share": "Save and share",
+        "unshare": "Stop sharing",
+        "reload": "Show what is saved",
+        "state": {
+          "unsaved": "Not saved",
+          "draft": "Draft",
+          "shared": "Shared",
+          "changed": "Changed since shared"
+        },
+        "updatedOn": "Updated on {{day}}",
+        "sharedOn": "Shared on {{day}}",
+        "shareHint": "Only you can see a draft. Once shared, your managers and the administrators can read the plan and the reflection of this day.",
+        "sharedHint": "Your managers and the administrators see the day as you shared it. Share it again to show them your changes.",
+        "closedHint": "This schedule is closed, so nothing more can be written. Only you and the administrators can read what you shared.",
+        "outsideHint": "This day is outside the schedule, so nothing more can be written. Your managers and the administrators can still read what you shared.",
+        "privateHint": "Nothing more can be written on this day. Only you can see the draft."
+      },
+      "comments": {
+        "title": "Comments",
+        "empty": "No comments yet.",
+        "write": "Write a comment",
+        "send": "Comment",
+        "remove": "Delete comment",
+        "deletedAuthor": "Deleted user"
+      },
+      "learner": {
+        "record": "Learning record",
+        "open": "Open",
+        "openNamed": "Open the learning record of {{name}}",
+        "title": "Learning record of {{name}}",
+        "description": "The study schedule and its results, with the plans and reflections the learner has shared.",
+        "schedule": "Change the schedule",
+        "none": "There is no study plan to show.",
+        "noneHint": "Once a study schedule is created for a group of this learner, it appears here.",
+        "loadError": "Could not load the learning record."
+      },
       "errors": {
         "STUDY_PLAN_CHANGED": "Someone else changed the schedule, or the date has changed. Go back to the list and open it again.",
         "STUDY_PLAN_EXISTS": "This learning path already has a schedule for the group.",
@@ -103,7 +186,10 @@
         "STUDY_DAY_STARTED": "The schedule for {{day}} cannot be changed. Choose a date from tomorrow on.",
         "STUDY_HOLIDAY_CONFLICT": "{{day}} is a day off. Change either the entry or the day off.",
         "STUDY_MATERIAL_UNAVAILABLE": "The chapter on {{day}} is not in this learning path. Choose another one.",
-        "STUDY_SECTION_UNAVAILABLE": "A section on {{day}} is not in the chosen chapter. Choose the sections again."
+        "STUDY_SECTION_UNAVAILABLE": "A section on {{day}} is not in the chosen chapter. Choose the sections again.",
+        "STUDY_JOURNAL_CHANGED": "This day was updated on another screen. What you typed is still here. Copy what you need, then show what is saved.",
+        "STUDY_JOURNAL_CLOSED": "Could not save because the date has changed. Plans can be written until the day is over, and reflections from that day on. Copy what you need, then show what is saved.",
+        "STUDY_JOURNAL_OUTSIDE": "Could not save because this day is no longer part of the study schedule."
       }
     }
   },

@@ -1,10 +1,11 @@
 'use client'
-import React from 'react'
+import React, { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { CalendarBlank, ChartBar } from '@phosphor-icons/react'
 import { SubTabs, useSubTab } from '@/design'
 import { listMyStudyPlans, studyKeys } from '@services/imagepitStudy'
+import type { LeaveGuard } from './StudyJournal'
 import StudyPlan from './StudyPlan'
 
 const TABS = ['progress', 'plan'] as const
@@ -34,6 +35,11 @@ export default function StudyTabs({
     staleTime: 30_000,
   })
   const tabbed = !!plans?.length
+  // Unsaved notes are saved before the tab with them closes.
+  const guardRef: LeaveGuard = useRef(() => true)
+  const select = async (next: Tab) => {
+    if (await guardRef.current()) setTab(next)
+  }
   const panel = (key: Tab) => ({
     role: 'tabpanel',
     id: `study-panel-${key}`,
@@ -50,7 +56,7 @@ export default function StudyTabs({
             { key: 'plan', label: t('imagepit.study.title'), icon: <CalendarBlank size={15} /> },
           ]}
           value={tab}
-          onChange={setTab}
+          onChange={(next) => void select(next)}
           ariaLabel={t('imagepit.study.tabs')}
           idPrefix="study"
           className="pt-2 pb-5"
@@ -60,7 +66,7 @@ export default function StudyTabs({
       <div {...(tabbed ? panel('progress') : {})}>{children}</div>
       {tabbed && (
         <div {...panel('plan')}>
-          {tab === 'plan' && <StudyPlan plans={plans} orgslug={orgslug} accessToken={accessToken} />}
+          {tab === 'plan' && <StudyPlan plans={plans} orgslug={orgslug} accessToken={accessToken} guardRef={guardRef} />}
         </div>
       )}
     </>

@@ -13997,7 +13997,7 @@
           "imagepit-study"
         ],
         "summary": "List My Study Plans",
-        "description": "Study plans of the groups the caller currently belongs to.",
+        "description": "Study plans of the caller's current groups, and closed ones they wrote for.",
         "operationId": "list_my_study_plans_api_v1_imagepit_study_plans_get",
         "parameters": [
           {
@@ -14018,7 +14018,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/StudyPlanSummary"
+                    "$ref": "#/components/schemas/StudyPlanItem"
                   },
                   "title": "Response List My Study Plans Api V1 Imagepit Study Plans Get"
                 }
@@ -14456,6 +14456,468 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/sections": {
+      "post": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Record Study Section",
+        "description": "Record that an enrolled learner has read in a section today.",
+        "operationId": "record_study_section_api_v1_imagepit_study_sections_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudySectionVisit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/plans/{plan_id}/days": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List My Study Days",
+        "description": "What the caller studied and wrote, drafts included, on days that have anything.",
+        "operationId": "list_my_study_days_api_v1_imagepit_study_plans__plan_id__days_get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyOwnDay"
+                  },
+                  "title": "Response List My Study Days Api V1 Imagepit Study Plans  Plan Id  Days Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/plans/{plan_id}/days/{day}/journal": {
+      "put": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Save Study Journal",
+        "description": "Save the caller's draft of a day, or save and share it.",
+        "operationId": "save_study_journal_api_v1_imagepit_study_plans__plan_id__days__day__journal_put",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyJournalSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyJournalRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/plans/{plan_id}/days/{day}/share": {
+      "delete": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Unshare Study Journal",
+        "description": "Take a shared day back; the draft and its comments stay with the caller.",
+        "operationId": "unshare_study_journal_api_v1_imagepit_study_plans__plan_id__days__day__share_delete",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyJournalRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/learners/{user_id}/plans": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List Learner Study Plans",
+        "description": "Plans on which the caller may follow a learner.",
+        "operationId": "list_learner_study_plans_api_v1_imagepit_study_learners__user_id__plans_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyPlanItem"
+                  },
+                  "title": "Response List Learner Study Plans Api V1 Imagepit Study Learners  User Id  Plans Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/learners/{user_id}/plans/{plan_id}/days": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List Learner Study Days",
+        "description": "What a learner studied and shared, on days that have anything.",
+        "operationId": "list_learner_study_days_api_v1_imagepit_study_learners__user_id__plans__plan_id__days_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyLearnerDay"
+                  },
+                  "title": "Response List Learner Study Days Api V1 Imagepit Study Learners  User Id  Plans  Plan Id  Days Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/learners/{user_id}/plans/{plan_id}/days/{day}/comments": {
+      "post": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Comment On Study Journal",
+        "description": "Comment on a shared day. Returns all comments of the day.",
+        "operationId": "comment_on_study_journal_api_v1_imagepit_study_learners__user_id__plans__plan_id__days__day__comments_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyCommentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyCommentRead"
+                  },
+                  "title": "Response Comment On Study Journal Api V1 Imagepit Study Learners  User Id  Plans  Plan Id  Days  Day  Comments Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/comments/{comment_id}": {
+      "delete": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Delete Study Comment",
+        "description": "Delete one of the caller's own comments.",
+        "operationId": "delete_study_comment_api_v1_imagepit_study_comments__comment_id__delete",
+        "parameters": [
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Comment Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -79836,6 +80298,26 @@
         "type": "object",
         "title": "StorageOrgConfig"
       },
+      "StudyCarriedNote": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "text"
+        ],
+        "title": "StudyCarriedNote",
+        "description": "What the learner set out to do, written on the study day before."
+      },
       "StudyChapterOption": {
         "properties": {
           "chapter_uuid": {
@@ -79853,6 +80335,55 @@
           "name"
         ],
         "title": "StudyChapterOption"
+      },
+      "StudyCommentCreate": {
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "title": "StudyCommentCreate"
+      },
+      "StudyCommentRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "author_name": {
+            "type": "string",
+            "title": "Author Name"
+          },
+          "mine": {
+            "type": "boolean",
+            "title": "Mine"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "author_name",
+          "mine",
+          "body",
+          "created_at"
+        ],
+        "title": "StudyCommentRead"
       },
       "StudyCourseOption": {
         "properties": {
@@ -80133,6 +80664,259 @@
         ],
         "title": "StudyHoliday"
       },
+      "StudyJournalRead": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/StudyNotes"
+          },
+          "updated_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Updated On"
+          },
+          "shared": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyNotes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shared_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared On"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/StudyCommentRead"
+            },
+            "type": "array",
+            "title": "Comments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "draft",
+          "updated_on",
+          "shared",
+          "shared_on",
+          "comments"
+        ],
+        "title": "StudyJournalRead",
+        "description": "A day as its author sees it."
+      },
+      "StudyJournalSave": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "learned": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learned"
+          },
+          "noticed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Noticed"
+          },
+          "tomorrow": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tomorrow"
+          },
+          "consult": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consult"
+          },
+          "share": {
+            "type": "boolean",
+            "title": "Share",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "StudyJournalSave",
+        "description": "Fields left out keep their saved text. ``version`` is 0 for a new day."
+      },
+      "StudyLearnerDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/StudyResult"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "carried": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyCarriedNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "journal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudySharedJournalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "results",
+          "carried",
+          "journal"
+        ],
+        "title": "StudyLearnerDay"
+      },
+      "StudyNotes": {
+        "properties": {
+          "plan": {
+            "type": "string",
+            "title": "Plan",
+            "default": ""
+          },
+          "learned": {
+            "type": "string",
+            "title": "Learned",
+            "default": ""
+          },
+          "noticed": {
+            "type": "string",
+            "title": "Noticed",
+            "default": ""
+          },
+          "tomorrow": {
+            "type": "string",
+            "title": "Tomorrow",
+            "default": ""
+          },
+          "consult": {
+            "type": "boolean",
+            "title": "Consult",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "StudyNotes"
+      },
+      "StudyOwnDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/StudyResult"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "carried": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyCarriedNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "journal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyJournalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "results",
+          "carried",
+          "journal"
+        ],
+        "title": "StudyOwnDay"
+      },
       "StudyPlanCreate": {
         "properties": {
           "path_uuid": {
@@ -80156,6 +80940,59 @@
           "schedule"
         ],
         "title": "StudyPlanCreate"
+      },
+      "StudyPlanItem": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "first_date": {
+            "type": "string",
+            "format": "date",
+            "title": "First Date"
+          },
+          "last_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Date"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "closed": {
+            "type": "boolean",
+            "title": "Closed",
+            "default": false
+          },
+          "edit_group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edit Group Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "first_date",
+          "last_date",
+          "today"
+        ],
+        "title": "StudyPlanItem",
+        "description": "A plan a learner follows, or followed, as listed next to their records."
       },
       "StudyPlanRead": {
         "properties": {
@@ -80332,6 +81169,105 @@
         ],
         "title": "StudyPlanUpdate"
       },
+      "StudyResult": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "section",
+              "lesson",
+              "quiz",
+              "exercise",
+              "assignment"
+            ],
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "learned",
+              "read",
+              "reread",
+              "completed",
+              "submitted",
+              "passed",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "off_plan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "extra"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Off Plan"
+          },
+          "course_name": {
+            "type": "string",
+            "title": "Course Name"
+          },
+          "course_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Uuid"
+          },
+          "chapter_name": {
+            "type": "string",
+            "title": "Chapter Name"
+          },
+          "activity_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Uuid"
+          },
+          "activity_name": {
+            "type": "string",
+            "title": "Activity Name"
+          },
+          "section_id": {
+            "type": "string",
+            "title": "Section Id",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "state",
+          "course_name",
+          "course_uuid",
+          "chapter_name",
+          "activity_uuid",
+          "activity_name"
+        ],
+        "title": "StudyResult",
+        "description": "One thing a learner did on a day."
+      },
       "StudySchedule": {
         "properties": {
           "entries": {
@@ -80408,6 +81344,56 @@
           "activity_uuid"
         ],
         "title": "StudySectionRef"
+      },
+      "StudySectionVisit": {
+        "properties": {
+          "activity_uuid": {
+            "type": "string",
+            "title": "Activity Uuid"
+          },
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "finished": {
+            "type": "boolean",
+            "title": "Finished",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity_uuid",
+          "section_id"
+        ],
+        "title": "StudySectionVisit"
+      },
+      "StudySharedJournalRead": {
+        "properties": {
+          "shared": {
+            "$ref": "#/components/schemas/StudyNotes"
+          },
+          "shared_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Shared On"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/StudyCommentRead"
+            },
+            "type": "array",
+            "title": "Comments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shared",
+          "shared_on",
+          "comments"
+        ],
+        "title": "StudySharedJournalRead",
+        "description": "A day as others see it. Drafts, even that there is one, never get here."
       },
       "SuggestStructureRequest": {
         "properties": {

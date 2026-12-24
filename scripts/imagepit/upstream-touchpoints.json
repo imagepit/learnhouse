@@ -381,7 +381,7 @@
       "path": "apps/web/components/Objects/Activities/DynamicCanva/DynamicCanva.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
-      "reason": "LessonSectionReaderの組み込み。受講レッスンの実行例を有効化"
+      "reason": "LessonSectionReaderの組み込み。受講レッスンの実行例を有効化。学習を記録する教材の識別子を渡す"
     },
     {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/activityExtensions.ts",
@@ -615,7 +615,7 @@
       "path": "apps/api/src/services/admin/admin.py",
       "feature": "必須課題によるコース修了",
       "category": "挙動の変更",
-      "reason": "管理操作でも条件未達の修了と重複通知を防ぐ"
+      "reason": "管理操作でも条件未達の修了と重複通知を防ぐ。除籍と匿名化で本人の学習の記録と振り返りを削除"
     },
     {
       "path": "apps/api/src/services/paths/paths.py",
@@ -766,6 +766,24 @@
       "feature": "学習計画",
       "category": "差し込み口",
       "reason": "グループ詳細に学習日程のタブを追加"
+    },
+    {
+      "path": "apps/api/src/services/orgs/users.py",
+      "feature": "計画と振り返り",
+      "category": "差し込み口",
+      "reason": "組織から外した人の学習の記録と振り返りを削除"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/tabs/ProgressTab.tsx",
+      "feature": "計画と振り返り",
+      "category": "差し込み口",
+      "reason": "受講者の行に学習記録を開くボタンを追加"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Users/UserPanel/tabs/LearningTab.tsx",
+      "feature": "計画と振り返り",
+      "category": "差し込み口",
+      "reason": "メンバー詳細に学習記録を開くボタンを追加"
     }
   ],
   "added": [
@@ -1180,6 +1198,50 @@
     {
       "path": "apps/web/tests/imagepit-study-plan.test.mjs",
       "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_study_journal.py",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_study/journals.py",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_study/records.py",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_study_journal.py",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_study_records.py",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/e2e/features/learner/tests/imagepit-study-journal.spec.ts",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/LearnerStudyView.tsx",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyComments.tsx",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyJournal.tsx",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyRecord.tsx",
+      "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/web/tests/imagepit-study-journal.test.mjs",
+      "feature": "計画と振り返り"
     }
   ]
 }

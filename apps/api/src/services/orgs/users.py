@@ -242,6 +242,10 @@ async def _revoke_org_grants(
     from src.services.courses.activities.learner_notes import purge_member_notes
 
     await purge_member_notes(db_session, org.id, user_ids)
+    # IMAGEPIT: 学習計画の記録も、組織に所属している間だけ残す
+    from src.services.imagepit_study.journals import purge_member_study
+
+    await purge_member_study(db_session, org.id, user_ids)
 
 
 async def _drop_accepted_invites(

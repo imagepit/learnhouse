@@ -27,7 +27,7 @@ from src.db.users import AnonymousUser, APITokenUser, PublicUser
 from src.router import v1_router
 from src.security import auth
 from src.security.auth import get_current_user
-from src.services.imagepit_study import access, lessons, plans
+from src.services.imagepit_study import access, journals, lessons, plans
 from src.tests.services.test_usergroups_v2_core import mkgroup, mkuser
 
 NOW = str(datetime.now())
@@ -72,7 +72,8 @@ async def add_lesson(db, activity_id: int, chapter_id: int, name: str, blocks: l
 @pytest.fixture
 def clock(monkeypatch):
     state = SimpleNamespace(now=NOON)
-    monkeypatch.setattr(access, "utcnow", lambda: state.now)
+    for module in (access, journals):
+        monkeypatch.setattr(module, "utcnow", lambda: state.now)
     monkeypatch.delenv(access.TIMEZONE_ENV, raising=False)
     return state
 
@@ -231,7 +232,9 @@ async def test_only_current_members_and_progress_managers_read_a_plan(api, db, p
     assert (await api("admin", "GET", "plans/999", **dates)).status_code == 404
 
     mine = await api("learner", "GET", "plans", org_id=1)
-    assert mine.json() == [plan] and mine.headers["Cache-Control"] == "private, no-store"
+    item = {name: plan[name] for name in ("id", "name", "first_date", "last_date", "today")}
+    assert mine.json() == [{**item, "closed": False, "edit_group_id": None}]
+    assert mine.headers["Cache-Control"] == "private, no-store"
     for who in ("expired", "outsider", "admin", "other_admin"):
         assert (await api(who, "GET", "plans", org_id=1)).json() == []
     assert (await api("learner", "GET", "plans", org_id=2)).json() == []

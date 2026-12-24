@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from fastapi import HTTPException, Request
-from sqlalchemy import delete, update
+from sqlalchemy import delete, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -30,8 +30,10 @@ from src.db.imagepit_study import (
     StudyDraftRequest,
     StudyEntryRead,
     StudyHoliday,
+    StudyJournal,
     StudyPlan,
     StudyPlanCreate,
+    StudyPlanItem,
     StudyPlanRead,
     StudyPlanSummary,
     StudyPlanUpdate,
@@ -42,6 +44,7 @@ from src.db.paths import Path, PathCourse
 from src.db.usergroups import UserGroup
 from src.services.imagepit_study.access import (
     day_state,
+    followed_groups,
     membership,
     require_plan_edit,
     require_plan_view,
@@ -49,20 +52,20 @@ from src.services.imagepit_study.access import (
 )
 from src.services.imagepit_study.lessons import chapter_sections
 from src.services.paths.paths import get_path
-from src.services.usergroups.common import load_group, require_group_access, require_person
+from src.services.usergroups.common import load_group, managed_group_ids, require_group_access, require_person
 
 
-def _refuse(status: int, code: str, message: str, day: date | None = None) -> HTTPException:
+def refuse(status: int, code: str, message: str, day: date | None = None) -> HTTPException:
     detail = {"code": code, "message": message}
     return HTTPException(status, {**detail, "date": day.isoformat()} if day else detail)
 
 
 def _stale() -> HTTPException:
-    return _refuse(409, "STUDY_PLAN_CHANGED", "The plan or the training day has changed. Reload and try again.")
+    return refuse(409, "STUDY_PLAN_CHANGED", "The plan or the training day has changed. Reload and try again.")
 
 
 def _too_long() -> HTTPException:
-    return _refuse(422, "STUDY_PLAN_TOO_LONG", "A plan holds up to 1000 entries within three years.")
+    return refuse(422, "STUDY_PLAN_TOO_LONG", "A plan holds up to 1000 entries within three years.")
 
 
 # ── the learning path's courses and chapters ────────────────────────────
@@ -145,7 +148,7 @@ async def draft_schedule(
     materials = await _materials(request, db, user, group, await _path_by_uuid(db, data.path_uuid))
     electives = set(data.elective_uuids)
     if not electives <= {item.course.course_uuid for item in materials}:
-        raise _refuse(422, "STUDY_MATERIAL_UNAVAILABLE", "Choose electives from the learning path.")
+        raise refuse(422, "STUDY_MATERIAL_UNAVAILABLE", "Choose electives from the learning path.")
     lessons = [
         (item.course, chapter)
         for item in materials if item.required or item.course.course_uuid in electives
@@ -153,7 +156,7 @@ async def draft_schedule(
         for _ in range(data.days_per_chapter)
     ]
     if not lessons:
-        raise _refuse(422, "STUDY_PLAN_EMPTY", "The selected courses have no chapters.")
+        raise refuse(422, "STUDY_PLAN_EMPTY", "The selected courses have no chapters.")
     if len(lessons) > MAX_ENTRIES:
         raise _too_long()
     closed = {holiday.date for holiday in data.holidays}
@@ -178,7 +181,7 @@ def _holidays(schedule: StudySchedule) -> list[dict]:
     by_date = {holiday.date: holiday for holiday in schedule.holidays}
     for entry in schedule.entries:
         if entry.date in by_date:
-            raise _refuse(422, "STUDY_HOLIDAY_CONFLICT", "A day off cannot have entries.", entry.date)
+            raise refuse(422, "STUDY_HOLIDAY_CONFLICT", "A day off cannot have entries.", entry.date)
     return [by_date[day].model_dump(mode="json") for day in sorted(by_date)]
 
 
@@ -192,7 +195,7 @@ async def _rows(
     }
     for entry in schedule.entries:
         if (entry.course_uuid, entry.chapter_uuid) not in chapters:
-            raise _refuse(422, "STUDY_MATERIAL_UNAVAILABLE", "The chapter is not in the learning path.", entry.date)
+            raise refuse(422, "STUDY_MATERIAL_UNAVAILABLE", "The chapter is not in the learning path.", entry.date)
     # A heading edited since the last save must not block changes to other days.
     known = {
         (row.chapter_id, item["activity_uuid"], item["section_id"]): item
@@ -208,7 +211,7 @@ async def _rows(
         course, chapter = chapters[entry.course_uuid, entry.chapter_uuid]
         refs = dict.fromkeys((chapter.id, ref.activity_uuid, ref.section_id) for ref in entry.sections)
         if not refs.keys() <= known.keys():
-            raise _refuse(422, "STUDY_SECTION_UNAVAILABLE", "The section is not in the chapter.", entry.date)
+            raise refuse(422, "STUDY_SECTION_UNAVAILABLE", "The section is not in the chapter.", entry.date)
         rows.append(StudyDay(
             plan_id=plan_id, study_date=entry.date, position=position,
             course_id=course.id, chapter_id=chapter.id, course_name=course.name, chapter_name=chapter.name,
@@ -219,7 +222,7 @@ async def _rows(
 
 def _check_span(days: Collection[date]) -> None:
     if not days:
-        raise _refuse(422, "STUDY_PLAN_EMPTY", "A plan needs at least one study day.")
+        raise refuse(422, "STUDY_PLAN_EMPTY", "A plan needs at least one study day.")
     if (max(days) - min(days)).days >= MAX_SPAN_DAYS:
         raise _too_long()
 
@@ -240,7 +243,7 @@ async def create_plan(
         await db.flush()
     except IntegrityError:
         await db.rollback()
-        raise _refuse(409, "STUDY_PLAN_EXISTS", "This group already has a plan for the learning path.")
+        raise refuse(409, "STUDY_PLAN_EXISTS", "This group already has a plan for the learning path.")
     plan_id = plan.id
     db.add_all(await _rows(db, plan_id, data.schedule, materials))
     await db.commit()
@@ -267,7 +270,7 @@ async def update_plan(
     if data.schedule:
         changed = [item.date for item in (*data.schedule.entries, *data.schedule.holidays)]
         if changed and min(changed) <= today:
-            raise _refuse(422, "STUDY_DAY_STARTED", "Only days after today can change.", min(changed))
+            raise refuse(422, "STUDY_DAY_STARTED", "Only days after today can change.", min(changed))
         saved = (await db.execute(select(StudyDay).where(StudyDay.plan_id == plan_id))).scalars().all()
         _check_span([row.study_date for row in saved if row.study_date <= today]
                     + [entry.date for entry in data.schedule.entries])
@@ -297,7 +300,7 @@ async def delete_plan(request: Request, db: AsyncSession, user, plan_id: int, ve
     await require_plan_edit(request, db, user, plan.usergroup_id)
     summary = (await _summaries(db, StudyPlan.id == plan_id))[0]
     if summary.first_date <= summary.today:
-        raise _refuse(409, "STUDY_PLAN_STARTED", "A plan cannot be deleted once it has started.")
+        raise refuse(409, "STUDY_PLAN_STARTED", "A plan cannot be deleted once it has started.")
     result = await db.execute(delete(StudyPlan).where(StudyPlan.id == plan_id, StudyPlan.version == version))
     if result.rowcount != 1:
         await db.rollback()
@@ -327,10 +330,70 @@ async def _summaries(db: AsyncSession, *where) -> list[StudyPlanSummary]:
     ]
 
 
-async def list_my_plans(db: AsyncSession, user, org_id: int) -> list[StudyPlanSummary]:
-    """Plans of the groups the caller belongs to right now."""
-    groups = membership(require_person(user))
-    return await _summaries(db, StudyPlan.org_id == org_id, col(StudyPlan.usergroup_id).in_(groups))
+async def _written_plans(db: AsyncSession, *where) -> list[StudyPlanItem]:
+    """Plans known only from what was written for them, under the name they last had."""
+    rows = (await db.execute(
+        select(StudyJournal.plan_ref, StudyJournal.plan_name, StudyJournal.study_date)
+        .where(*where).order_by(StudyJournal.updated_at, StudyJournal.id)
+    )).all()
+    names = {plan_id: name for plan_id, name, _ in rows}
+    days: dict[int, list[date]] = defaultdict(list)
+    for plan_id, _, day in rows:
+        days[plan_id].append(day)
+    today = study_today()
+    return [
+        StudyPlanItem(id=plan_id, name=names[plan_id], first_date=min(dates), last_date=max(dates),
+                      today=today, closed=True)
+        for plan_id, dates in sorted(days.items(), key=lambda item: min(item[1]))
+    ]
+
+
+async def list_my_plans(db: AsyncSession, user, org_id: int) -> list[StudyPlanItem]:
+    """Plans of the groups the caller belongs to right now, then closed ones they wrote for."""
+    user_id = require_person(user)
+    current = await _summaries(
+        db, StudyPlan.org_id == org_id, col(StudyPlan.usergroup_id).in_(membership(user_id)),
+    )
+    return [StudyPlanItem(**plan.model_dump()) for plan in current] + await _written_plans(
+        db, StudyJournal.user_id == user_id, StudyJournal.org_id == org_id,
+        col(StudyJournal.plan_ref).not_in([plan.id for plan in current]),
+    )
+
+
+async def list_learner_plans(
+    request: Request, db: AsyncSession, user, learner_id: int, org_id: int,
+) -> list[StudyPlanItem]:
+    """The plans on which the caller may follow a learner.
+
+    Admins also get the plans a learner shared something on before leaving
+    the group, or before the plan was gone.
+    """
+    groups = await followed_groups(request, db, user, learner_id, org_id)
+    shared = (StudyJournal.user_id == learner_id, col(StudyJournal.shared).is_not(None))
+    if groups is None:
+        reach = or_(
+            col(StudyPlan.usergroup_id).in_(membership(learner_id)),
+            col(StudyPlan.id).in_(select(StudyJournal.plan_id).where(*shared)),
+        )
+    else:
+        reach = col(StudyPlan.usergroup_id).in_(groups)
+        groups &= await managed_group_ids(db, require_person(user), org_id, "members")
+    current = await _summaries(db, StudyPlan.org_id == org_id, reach)
+    owners = dict((await db.execute(
+        select(StudyPlan.id, StudyPlan.usergroup_id).where(col(StudyPlan.id).in_([plan.id for plan in current]))
+    )).all())
+    items = [
+        StudyPlanItem(
+            **plan.model_dump(),
+            edit_group_id=owners[plan.id] if groups is None or owners[plan.id] in groups else None,
+        )
+        for plan in current
+    ]
+    if groups is None:
+        items += await _written_plans(
+            db, *shared, StudyJournal.org_id == org_id, col(StudyJournal.plan_id).is_(None),
+        )
+    return items
 
 
 async def list_group_plans(request: Request, db: AsyncSession, user, group_id: int) -> list[StudyPlanSummary]:
@@ -353,13 +416,17 @@ async def _chapter_numbers(db: AsyncSession, course_ids: Collection[int]) -> dic
     return numbers
 
 
+def check_range(start: date, end: date) -> None:
+    if not 0 <= (end - start).days < MAX_RANGE_DAYS:
+        raise refuse(422, "STUDY_RANGE_INVALID", "Ask for up to six weeks at a time.")
+
+
 async def read_plan(
     request: Request, db: AsyncSession, user, plan_id: int, start: date, end: date,
 ) -> StudyPlanRead:
     plan = await _load_plan(db, plan_id)
     await require_plan_view(request, db, user, plan)
-    if not 0 <= (end - start).days < MAX_RANGE_DAYS:
-        raise _refuse(422, "STUDY_RANGE_INVALID", "Ask for up to six weeks at a time.")
+    check_range(start, end)
     rows = (await db.execute(
         select(StudyDay, Course.course_uuid, Course.name, Chapter.chapter_uuid, Chapter.name)
         .outerjoin(Course, col(Course.id) == StudyDay.course_id)

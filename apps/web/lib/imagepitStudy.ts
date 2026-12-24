@@ -1,6 +1,8 @@
 // IMAGEPIT: date and layout rules of the study plan calendar. Days are
 // "YYYY-MM-DD" strings handled in UTC, so the device's time zone never moves them.
-import type { StudyDay, StudyEntry, StudyPlanSummary } from '../services/imagepitStudy'
+import type {
+  OwnJournal, StudyDay, StudyEntry, StudyLog, StudyLogDay, StudyNotes, StudyPlanSummary,
+} from '../services/imagepitStudy'
 
 const DAY = 86_400_000
 const RANGE_DAYS = 42
@@ -46,11 +48,15 @@ export function planRanges(first: string, last: string): { start: string; end: s
   return ranges
 }
 
-/** The plan running today, else the next one to start, else the last one that ended. */
-export function initialPlan<T extends Pick<StudyPlanSummary, 'first_date' | 'last_date' | 'today'>>(
+/**
+ * The plan running today, else the next one to start, else the last one that
+ * ended. Closed plans, of which only the records are left, come after the rest.
+ */
+export function initialPlan<T extends Pick<StudyPlanSummary, 'first_date' | 'last_date' | 'today'> & { closed?: boolean }>(
   plans: readonly T[]
 ): T | undefined {
-  const byStart = [...plans].sort((a, b) => a.first_date.localeCompare(b.first_date))
+  const open = plans.filter((plan) => !plan.closed)
+  const byStart = [...(open.length ? open : plans)].sort((a, b) => a.first_date.localeCompare(b.first_date))
   return (
     byStart.find((plan) => plan.first_date <= plan.today && plan.today <= plan.last_date) ??
     byStart.find((plan) => plan.first_date > plan.today) ??
@@ -107,4 +113,78 @@ export function weekBands(week: readonly string[], days: ReadonlyMap<string, Stu
 export function lessonPath(courseUuid: string, activityUuid: string, sectionId = ''): string {
   const hash = sectionId ? `#${new URLSearchParams({ section: sectionId })}` : ''
   return `/course/${courseUuid.replace('course_', '')}/activity/${activityUuid.replace('activity_', '')}${hash}`
+}
+
+// ── what was studied and written ──
+
+/** How long a section stays on screen before it counts as studied. */
+export const STUDIED_AFTER = 10_000
+
+/** Calls `done` after `ms` on screen; time in a hidden tab does not count. Returns the way to stop. */
+export function afterVisibleFor(
+  ms: number,
+  done: () => void,
+  page: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'> = document
+): () => void {
+  let left = ms
+  let since: number | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const stop = () => {
+    clearTimeout(timer)
+    page.removeEventListener('visibilitychange', update)
+  }
+  function update() {
+    clearTimeout(timer)
+    if (since !== null) left -= Date.now() - since
+    since = page.visibilityState === 'visible' ? Date.now() : null
+    if (since === null) return
+    timer = setTimeout(() => {
+      stop()
+      done()
+    }, Math.max(0, left))
+  }
+  page.addEventListener('visibilitychange', update)
+  update()
+  return stop
+}
+
+export const REFLECTION = ['learned', 'noticed', 'tomorrow'] as const
+
+export const EMPTY_NOTES: StudyNotes = { plan: '', learned: '', noticed: '', tomorrow: '', consult: false }
+
+/** The fields that differ, with their new content. */
+export function changedNotes(from: StudyNotes, to: StudyNotes): Partial<StudyNotes> {
+  const keys = Object.keys(EMPTY_NOTES) as (keyof StudyNotes)[]
+  return Object.fromEntries(keys.filter((key) => from[key] !== to[key]).map((key) => [key, to[key]]))
+}
+
+const isBlank = (notes: StudyNotes) => !notes.consult && !notes.plan.trim() && REFLECTION.every((key) => !notes[key].trim())
+
+export type JournalState = 'empty' | 'draft' | 'shared' | 'changed'
+
+/** Where a saved day stands: "changed" is shared, but rewritten since. */
+export function journalState(journal: Pick<OwnJournal, 'draft' | 'shared'> | null): JournalState {
+  if (!journal) return 'empty'
+  if (!journal.shared) return isBlank(journal.draft) ? 'empty' : 'draft'
+  return Object.keys(changedNotes(journal.shared, journal.draft)).length ? 'changed' : 'shared'
+}
+
+/** The note under a day: who reads it, and whether it can still be written. */
+export function journalHint(shared: boolean, writable: boolean, closed: boolean) {
+  if (writable) return shared ? 'sharedHint' : 'shareHint'
+  if (!shared) return 'privateHint'
+  return closed ? 'closedHint' : 'outsideHint'
+}
+
+/** The marks of a day on the calendar. A plan alone is no reflection. */
+export function dayMarks(day: StudyLogDay): { studied: boolean; reflected: boolean } {
+  const notes = day.journal && ('draft' in day.journal ? day.journal.draft : day.journal.shared)
+  return { studied: day.results.length > 0, reflected: !!notes && REFLECTION.some((key) => notes[key].trim() !== '') }
+}
+
+/** The log with one day's journal replaced, as returned by a save. */
+export function withJournal(log: StudyLog, date: string, journal: StudyLogDay['journal']): StudyLog {
+  if (date < log.start || log.end < date) return log
+  const day = log.days.find((item) => item.date === date) ?? { date, results: [], carried: null, journal }
+  return { ...log, days: [...log.days.filter((item) => item.date !== date), { ...day, journal }] }
 }

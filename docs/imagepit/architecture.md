@@ -109,7 +109,35 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 
 - 権限は上流の`require_group_access`、有効な所属は`ugu_current`、学習パスと受講できるコースの判定は`get_path`を使います。
 - 小見出しのIDは章リーダーの[lessonSections.ts](../../apps/web/components/Objects/Activities/DynamicCanva/lessonSections.ts)と同じ規則でAPIが作ります。[共用の期待値](../../apps/api/src/tests/fixtures/imagepit_lesson_sections.json)をAPIとWebの両方のテストで照合します。片方の規則を変えるときは、もう片方と期待値も変更してください。PostgreSQLでは見出しのノードだけをSQLで取り出し、本文全体は読み込みません。
-- `router.py`はAPIの登録、`trail.tsx`は受講者のタブ、`GroupDetail.tsx`は担当者のタブを接続します。このほかに変わる上流ファイルは、生成したSDKの型だけです。
+- `router.py`はAPIの登録、`trail.tsx`は受講者のタブ、`GroupDetail.tsx`は担当者のタブを接続します。
+
+### 学習の記録と振り返り
+
+画面とAPIの仕様は[計画と振り返り](spec.md#計画と振り返り)を参照してください。
+
+| 表 | 保存する内容 |
+| --- | --- |
+| `imagepit_study_record` | 受講者、教材、小見出し、学習日ごとに1行。先へ進んだかどうかと、コース・章・教材・小見出しの名称。日程とは結び付けない |
+| `imagepit_study_journal` | 受講者、日程、学習日ごとに1行。下書き（`draft`）、共有した時点の内容（`shared`）、版番号。日程の外部キーは削除時に`NULL`になり、`plan_ref`と`plan_name`に番号と名称が残る |
+| `imagepit_study_comment` | 振り返りへのコメント、投稿者、日時。投稿者のアカウントを削除しても本文は残る |
+
+1日の履修結果は、読み取るときに次の記録から組み立てます。結果を別の表に書き写さないので、完了の取り消しや再採点はそのまま表示に反映されます。
+
+| 履修結果 | 発生元 |
+| --- | --- |
+| 小見出しの学習と読了 | 章リーダーが`POST /api/v1/imagepit/study/sections`で通知し、`imagepit_study_record`に保存 |
+| 教材の完了 | `user_audit_event`の`activity_completed`と、現在の`trailstep`。監査の記録がない古い完了は`trailstep`の作成日時をUTCとして読む |
+| 課題の提出と採点 | `user_audit_event`の`assignment_submitted`と`assignment_graded` |
+
+修了判定、受講履歴、提出、採点のデータは読み取るだけで、変更しません。
+
+本人用の`GET /plans/{plan_id}/days`と、担当者・管理者用の`GET /learners/{user_id}/plans/{plan_id}/days`は、応答の型も分けています。担当者用の型には下書きの項目がなく、取得するSQLも共有済みの行に限ります。
+
+既存のコードには次の箇所で接続します。
+
+- `DynamicCanva.tsx`は、元の言語の教材だけ章リーダーに教材の識別子を渡します。
+- `ProgressTab.tsx`と`LearningTab.tsx`は、受講者1人の画面を開くボタンを追加します。
+- `orgs/users.py`と`admin/admin.py`は、除籍と匿名化のときに本人の記録を削除します。
 
 ### Outline連携
 
