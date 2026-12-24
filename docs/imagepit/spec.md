@@ -15,6 +15,7 @@
 | 記述式の複数行回答 | 手動採点の短答設問で、講師が複数行の回答欄を選べる | [#54](https://github.com/imagepit/learnhouse/issues/54) |
 | 受講画面の言語 | 日本語と英語で実行例、回答の保存・提出、採点待ち、修了を案内 | [#55](https://github.com/imagepit/learnhouse/issues/55) |
 | 成績表・レポート | 章ごとの課題・成績表示と、企業・開催回別PDF・CSV | `b8b17345`、`1b6412be`、`463143bc`、`26afd6b2` |
+| 学習計画 | グループごとに学習パスの章を日付へ割り当て、受講者のダッシュボードにカレンダーで表示 | [#67](https://github.com/imagepit/learnhouse/issues/67) |
 | ローカルJudge0 | 単一ファイルPythonと公開テストを受講者PCで練習 | `5be122a8` |
 | TypeScriptのコード穴埋め課題 | 許可したコースの正式採点を専用Judge0に送り、実行できなかった提出を講師が手動で確定 | [#59](https://github.com/imagepit/learnhouse/issues/59) |
 | 計測・配備・復旧 | DB接続取得の計測、同時負荷試験、Community版のGitOps配備、Driveバックアップ | `895adcdf`、`8b72a5eb`、`f9ebdb51` |
@@ -172,6 +173,39 @@ PDF・CSVには企業、開催回、受講者、受講進捗、課題の成績�
 
 APIは`GET /api/v1/courses/{course_uuid}/gradebook`、候補一覧は同パスの`GET /report-cohorts`、出力は`POST /report.pdf`または`POST /report.csv`です。出力時には対象の`group_id`、`company`、`session`をJSONで指定します。実装は[APIルーター](../../apps/api/src/routers/courses/courses.py)、[成績集計](../../apps/api/src/services/courses/course_gradebook.py)、[企業別出力](../../apps/api/src/services/courses/course_report.py)にあります。
 
+## 学習計画と学習日程
+
+担当者はグループ詳細の「学習日程」で、学習パスの章を学習する日に割り当てます。グループの受講者はダッシュボードの「学習計画」でカレンダーを開き、選んだ日のコース、章、小見出しを確認します。日程がない受講者のダッシュボードにはタブを表示せず、内容も変えません。
+
+| 操作 | できる人 |
+| --- | --- |
+| 閲覧 | 所属が有効期限内の受講者本人（親グループから継承した所属を含む）、進捗閲覧権限を持つ責任者、グループを更新できる管理者 |
+| 作成・変更・削除 | メンバー管理権限を持つ責任者、グループを更新できる管理者 |
+
+「学習日程」のタブはメンバー管理権限を持つ人に表示します。保存した日程を画面で開くには進捗閲覧権限も必要です。日程を任せる責任者には両方の権限を付けてください。
+
+### 日程の作成と変更
+
+1. 学習パス、開始日、学習する曜日、休講日、1章あたりの日数を指定し、「予定案を作成」を選びます。必修コースの章が学習パスの順に並びます。選択コースは担当者が選んで加えます。
+2. 予定案の日付、章、テーマ、小見出しを確認し、必要な箇所を変更します。1つの章を複数の日に分けるときは、日ごとに小見出しを選びます。小見出しを選ばない日は、章全体が対象です。
+3. 「保存」を選びます。グループ全員の学習計画に同じ内容が表示されます。
+
+日程はグループと学習パスの組ごとに1件です。同じ学習パスで2回目の研修を行う場合や、1人だけ別の日程にする場合は、グループを分けます。祝日は自動で登録しないので、担当者が休講日として登録します。
+
+作成時は過去の日付も登録できます。保存した後に変更できるのは、翌日以降の予定と休講日です。日程の名称はいつでも変更できます。日程を削除できるのは、最初の学習日の前日までです。ほかの担当者が先に保存していた場合や、編集中に日付が変わった場合は409を返し、保存済みの内容を上書きしません。1件の日程に登録できるのは、最初の学習日から3年以内の1000件までです。
+
+### 日付と表示
+
+日付は`LEARNHOUSE_IMAGEPIT_STUDY_TIMEZONE`で指定した時刻帯の0時に切り替わります。未設定なら`Asia/Tokyo`を使います。解決できない値を指定すると、UTCで代用せずにAPIがエラーを返します。前日までの予定を「終了」、当日を「学習中」、翌日以降を「予定」と表示します。今日の日付と状態はAPIが返すので、端末の時刻帯が違っても表示は変わりません。
+
+受講者に日程が複数ある場合は、今日を含む日程、次に開始する日程、直近に終了した日程の順に選んで表示します。ほかの日程には画面で切り替えられます。カレンダーでは、同じコースが続く期間を1本の帯にまとめ、休講日と週の境で区切ります。
+
+章と小見出しから教材を開けます。小見出しとして扱うのは、章リーダーを使う教材のH2です。H2がない教材とほかの教材は、教材全体を1件とします。小見出しは元の言語で表示し、翻訳版で開く受講者には教材の先頭を表示します。
+
+日程に登録した章のコース名、教材名、小見出しは、受講者がそのコースを開けない場合も表示します。APIは教材の本文を返しません。公開前やロック中の教材を開けるかどうかは、従来の閲覧制限で決まります。コース、章、教材を削除した後は、保存時の名称と「教材が見つかりません」を表示します。
+
+APIは`/api/v1/imagepit/study`にあり、ログインした利用者だけが使えます。1回に取得できる期間は6週間までです。実装は[APIルーター](../../apps/api/src/routers/imagepit_study.py)、[日程の保存と取得](../../apps/api/src/services/imagepit_study/plans.py)、[権限と日付](../../apps/api/src/services/imagepit_study/access.py)、[小見出しの取り出し](../../apps/api/src/services/imagepit_study/lessons.py)、[受講者の画面](../../apps/web/components/Pages/Trail/ImagepitStudy/StudyPlan.tsx)、[担当者の画面](../../apps/web/components/Dashboard/Pages/Users/OrgUserGroups/tabs/ImagepitStudyPlanTab.tsx)にあります。
+
 ## 受講者PCのJudge0
 
 単一ファイルのPython（言語ID `71`）とTypeScript（`74`）のレッスンでローカル実行を使えます。プレイグラウンドではテストがない場合に標準入力欄の値を使い、65,536文字（UTF-16コード単位）を超えると送信を止めます。テストがある場合は各テストの入力を使います。
@@ -240,6 +274,7 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `LEARNHOUSE_OUTLINE_IMAGE_WORKER_ORIGIN`、`LEARNHOUSE_OUTLINE_IMAGE_PREVIEW_KEY` | 任意の画像変換を有効化。WorkerのHTTPSオリジンと64桁16進数の専用鍵 |
 | Workerの`PREVIEW_KEY`、`OUTLINE_ORIGINALS`、`IMAGES` | APIと共有するWorker Secret、非公開R2 binding、Images binding |
 | `LEARNHOUSE_REPORT_FONT` | PDF出力用のフォントパス。既定はイメージ内のNoto CJK |
+| `LEARNHOUSE_IMAGEPIT_STUDY_TIMEZONE` | 学習計画の日付を区切る時刻帯（IANAの名前）。既定は`Asia/Tokyo` |
 | `LEARNHOUSE_MEASURE_DB_ACQUIRE` | `1`で同時負荷試験のDB接続取得計測を有効化 |
 
 根拠は[PoCの非Secret設定](../../deploy/k8s/learnhouse.env)、[Secret参照](../../deploy/k8s/workload.yaml)、[内部認証API](../../apps/web/app/api/auth/[...path]/route.ts)、[画像サービス](../../apps/api/src/services/media/outline_images.py)、[Worker設定](../../apps/outline-image-worker/wrangler.toml)です。画像変換用の任意Secretは[Argo CD Application](../../deploy/application.yaml)からも参照します。
@@ -252,6 +287,7 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `apps/api/src/db/courses/assignments.py`と`apps/api/migrations/versions` | Markdownの形式を保持する列とマイグレーション。旧データは`plain`を既定とする |
 | `apps/web/components/Objects/Activities`と課題エディター | 章リーダー、順次クイズ、正解・解説表示条件、ローカル実行UI |
 | `apps/api/src/services/courses/course_gradebook.py`と`course_report.py` | 成績表と企業別出力。コース権限、組織、対象グループを検査 |
+| `apps/api/src/services/imagepit_study`と`apps/web/components/Pages/Trail/ImagepitStudy` | 学習計画。独自の2表に保存し、権限と所属期限は上流のユーザーグループの関数で検査 |
 | `apps/api/src/routers/external_activity_images.py`と`apps/api/src/services/media/outline_images.py` | 閲覧権限とアクティビティの画像情報に基づく短命URL発行 |
 | `apps/outline-image-worker` | 変換Workerは別配備。R2と同じCloudflareアカウントに置き、設定とSecretを用意する |
 | `apps/web/app/api/auth` | サーバー側認証で内部APIを使用 |
