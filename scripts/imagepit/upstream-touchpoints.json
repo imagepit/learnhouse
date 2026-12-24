@@ -145,9 +145,9 @@
     },
     {
       "path": "apps/api/src/router.py",
-      "feature": "Outline画像配信 / 成績表・企業別レポート",
+      "feature": "Outline画像配信 / 成績表・企業別レポート / 学習計画",
       "category": "差し込み口",
-      "reason": "external_activity_imagesとimagepit_gradebookルーターをv1_routerへ登録"
+      "reason": "external_activity_images、imagepit_gradebook、imagepit_studyの各ルーターをv1_routerへ登録"
     },
     {
       "path": "apps/api/src/routers/courses/activities/activities.py",
@@ -733,9 +733,9 @@
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/trail/trail.tsx",
-      "feature": "必須課題によるコース修了",
+      "feature": "必須課題によるコース修了 / 学習計画",
       "category": "挙動の変更",
-      "reason": "一覧に戻ったときの受講履歴更新と取得失敗時の集計を修正"
+      "reason": "一覧に戻ったときの受講履歴更新と取得失敗時の集計を修正。学習計画のタブで既存の内容を包む"
     },
     {
       "path": "apps/web/components/Pages/Trail/MyCourses.tsx",
@@ -760,6 +760,12 @@
       "feature": "必須課題によるコース修了",
       "category": "挙動の変更",
       "reason": "独自翻訳を含めて通知種別と文言の対応を確認"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/GroupDetail.tsx",
+      "feature": "学習計画",
+      "category": "差し込み口",
+      "reason": "グループ詳細に学習日程のタブを追加"
     }
   ],
   "added": [
@@ -1102,6 +1108,78 @@
     {
       "path": "apps/e2e/features/assignments/tests/course-completion-policy.spec.ts",
       "feature": "受講者と講師の画面、再挑戦、再ログインを検証"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_study_plan.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/db/imagepit_study.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/routers/imagepit_study.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_study/__init__.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_study/access.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_study/lessons.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_study/plans.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/tests/fixtures/imagepit_lesson_sections.json",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_study_plan.py",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/e2e/features/learner/tests/imagepit-study-plan.spec.ts",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/tabs/ImagepitStudyPlanTab.tsx",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyCalendar.tsx",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyDay.tsx",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyPlan.tsx",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyTabs.tsx",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/lib/imagepitStudy.ts",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/services/imagepitStudy.ts",
+      "feature": "学習計画"
+    },
+    {
+      "path": "apps/web/tests/imagepit-study-plan.test.mjs",
+      "feature": "学習計画"
     }
   ]
 }

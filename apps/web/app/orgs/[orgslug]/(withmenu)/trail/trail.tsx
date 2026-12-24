@@ -4,6 +4,7 @@ import { useOrg } from '@components/Contexts/OrgContext'
 import ListShortcuts from '@components/Objects/Shortcuts/ListShortcuts'
 import UserCertificates from '@components/Pages/Trail/UserCertificates'
 import UserPaths from '@components/Pages/Trail/UserPaths'
+import StudyTabs from '@components/Pages/Trail/ImagepitStudy/StudyTabs'
 import GeneralWrapperStyled from '@components/Objects/StyledElements/Wrappers/GeneralWrapper'
 import TrailOverview, { type TrailStats } from '@components/Pages/Trail/TrailOverview'
 import ActivityHeatmap from '@components/Pages/Trail/ActivityHeatmap'
@@ -117,6 +118,7 @@ function Trail(params: any) {
     <FeatureGate feature="courses" orgslug={orgslug} context="public">
       <GeneralWrapperStyled>
         <ListShortcuts />
+        <StudyTabs orgslug={orgslug} orgId={orgID} accessToken={access_token}>
         {/* Compact first screen: greeting + numbers, then the courses,
             then assignments beside the activity graph. */}
         <div className="space-y-10 sm:space-y-14 pt-2 pb-16">
@@ -145,6 +147,7 @@ function Trail(params: any) {
           <UserPaths orgslug={orgslug} />
           <UserCertificates orgslug={orgslug} badges={badgeList} />
         </div>
+        </StudyTabs>
       </GeneralWrapperStyled>
     </FeatureGate>
   )

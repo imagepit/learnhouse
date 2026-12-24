@@ -1,0 +1,361 @@
+[
+ {
+  "name": "Japanese titles, repeated titles and subheadings",
+  "document": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "text": "導入"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "テストの計画"
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "text": "本文"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 3
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "テストの計画"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "テストの計画"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "テストの計画"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "まとめ"
+      }
+     ]
+    }
+   ]
+  },
+  "sections": [
+   {
+    "id": "section-テストの計画",
+    "title": "テストの計画"
+   },
+   {
+    "id": "section-テストの計画-2",
+    "title": "テストの計画"
+   },
+   {
+    "id": "section-テストの計画-3",
+    "title": "テストの計画"
+   },
+   {
+    "id": "section-まとめ",
+    "title": "まとめ"
+   }
+  ]
+ },
+ {
+  "name": "full-width, punctuation, spaces and marks",
+  "document": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "  ＡＰＩ　設計（１）：エラー処理！ "
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "What’s next? — Node.js & \"npm\""
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "太字",
+       "marks": [
+        {
+         "type": "bold"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "text": "と"
+      },
+      {
+       "type": "hardBreak"
+      },
+      {
+       "type": "text",
+       "text": "code_name"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "Café ÀÉ ½ Ⅳ"
+      }
+     ]
+    }
+   ]
+  },
+  "sections": [
+   {
+    "id": "section-api-設計-1-エラー処理",
+    "title": "ＡＰＩ　設計（１）：エラー処理！"
+   },
+   {
+    "id": "section-what-s-next-node-js-npm",
+    "title": "What’s next? — Node.js & \"npm\""
+   },
+   {
+    "id": "section-太字とcode-name",
+    "title": "太字とcode_name"
+   },
+   {
+    "id": "section-café-àé-1-2-iv",
+    "title": "Café ÀÉ ½ Ⅳ"
+   }
+  ]
+ },
+ {
+  "name": "titles without letters or numbers",
+  "document": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     }
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "！？"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "   "
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "untitled"
+      }
+     ]
+    }
+   ]
+  },
+  "sections": [
+   {
+    "id": "section-untitled",
+    "title": "1"
+   },
+   {
+    "id": "section-untitled-2",
+    "title": "！？"
+   },
+   {
+    "id": "section-untitled-3",
+    "title": "3"
+   },
+   {
+    "id": "section-untitled-4",
+    "title": "untitled"
+   }
+  ]
+ },
+ {
+  "name": "only top-level level 2 headings count",
+  "document": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 1
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "表題"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "content": [
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "囲みの中"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 3
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "先頭の小見出し"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "本編"
+      }
+     ]
+    }
+   ]
+  },
+  "sections": [
+   {
+    "id": "section-本編",
+    "title": "本編"
+   }
+  ]
+ },
+ {
+  "name": "no sections",
+  "document": {
+   "type": "doc",
+   "content": [
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 1
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "表題"
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "text": "本文"
+      }
+     ]
+    }
+   ]
+  },
+  "sections": []
+ }
+]

@@ -4302,6 +4302,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imagepit/study/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Study Plans
+         * @description Study plans of the groups the caller currently belongs to.
+         */
+        get: operations["list_my_study_plans_api_v1_imagepit_study_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Study Plan
+         * @description One plan between two dates, at most six weeks at a time.
+         */
+        get: operations["read_study_plan_api_v1_imagepit_study_plans__plan_id__get"];
+        /**
+         * Update Study Plan
+         * @description Rename a plan or replace its days after today.
+         */
+        put: operations["update_study_plan_api_v1_imagepit_study_plans__plan_id__put"];
+        post?: never;
+        /**
+         * Delete Study Plan
+         * @description Delete a plan that has not started yet.
+         */
+        delete: operations["delete_study_plan_api_v1_imagepit_study_plans__plan_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/groups/{group_id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Group Study Plans
+         * @description Study plans of a group, for those who follow its progress.
+         */
+        get: operations["list_group_study_plans_api_v1_imagepit_study_groups__group_id__plans_get"];
+        put?: never;
+        /** Create Study Plan */
+        post: operations["create_study_plan_api_v1_imagepit_study_groups__group_id__plans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/groups/{group_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Study Plan
+         * @description Lay a path's chapters out on study days without saving anything.
+         */
+        post: operations["draft_study_plan_api_v1_imagepit_study_groups__group_id__draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/groups/{group_id}/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Study Courses
+         * @description Courses and chapters of a path that can be scheduled.
+         */
+        get: operations["list_study_courses_api_v1_imagepit_study_groups__group_id__courses_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/groups/{group_id}/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Study Sections
+         * @description Lessons and headings of one chapter, to pick for a day.
+         */
+        get: operations["list_study_sections_api_v1_imagepit_study_groups__group_id__sections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/export/batch": {
         parameters: {
             query?: never;
@@ -27146,6 +27275,259 @@ export interface components {
              */
             limit?: number;
         };
+        /** StudyChapterOption */
+        StudyChapterOption: {
+            /** Chapter Uuid */
+            chapter_uuid: string;
+            /** Name */
+            name: string;
+        };
+        /** StudyCourseOption */
+        StudyCourseOption: {
+            /** Course Uuid */
+            course_uuid: string;
+            /** Name */
+            name: string;
+            /** Required */
+            required: boolean;
+            /** Chapters */
+            chapters: components["schemas"]["StudyChapterOption"][];
+        };
+        /** StudyDayRead */
+        StudyDayRead: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "done" | "current" | "planned";
+            /** Entries */
+            entries: components["schemas"]["StudyEntryRead"][];
+        };
+        /** StudyDraftEntry */
+        StudyDraftEntry: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Course Uuid */
+            course_uuid: string;
+            /** Course Name */
+            course_name: string;
+            /** Chapter Uuid */
+            chapter_uuid: string;
+            /** Chapter Name */
+            chapter_name: string;
+        };
+        /** StudyDraftRequest */
+        StudyDraftRequest: {
+            /** Path Uuid */
+            path_uuid: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** Weekdays */
+            weekdays: number[];
+            /** Holidays */
+            holidays?: components["schemas"]["StudyHoliday"][];
+            /**
+             * Days Per Chapter
+             * @default 1
+             */
+            days_per_chapter?: number;
+            /** Elective Uuids */
+            elective_uuids?: string[];
+        };
+        /** StudyEntry */
+        StudyEntry: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Course Uuid */
+            course_uuid: string;
+            /** Chapter Uuid */
+            chapter_uuid: string;
+            /**
+             * Theme
+             * @default
+             */
+            theme?: string;
+            /** Sections */
+            sections?: components["schemas"]["StudySectionRef"][];
+        };
+        /** StudyEntryRead */
+        StudyEntryRead: {
+            /** Course Uuid */
+            course_uuid: string | null;
+            /** Course Name */
+            course_name: string;
+            /** Chapter Uuid */
+            chapter_uuid: string | null;
+            /** Chapter Name */
+            chapter_name: string;
+            /** Chapter Number */
+            chapter_number: number | null;
+            /** Theme */
+            theme: string;
+            /** Whole Chapter */
+            whole_chapter: boolean;
+            /** Sections */
+            sections: components["schemas"]["StudySection"][];
+        };
+        /** StudyHoliday */
+        StudyHoliday: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Name
+             * @default
+             */
+            name?: string;
+        };
+        /** StudyPlanCreate */
+        StudyPlanCreate: {
+            /** Path Uuid */
+            path_uuid: string;
+            /** Name */
+            name: string;
+            schedule: components["schemas"]["StudySchedule"];
+        };
+        /**
+         * StudyPlanRead
+         * @description One plan between ``start`` and ``end``, both included.
+         */
+        StudyPlanRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Path Uuid */
+            path_uuid: string;
+            /** Path Name */
+            path_name: string;
+            /** Version */
+            version: number;
+            /**
+             * First Date
+             * Format: date
+             */
+            first_date: string;
+            /**
+             * Last Date
+             * Format: date
+             */
+            last_date: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Course Uuids */
+            course_uuids: string[];
+            /** Holidays */
+            holidays: components["schemas"]["StudyHoliday"][];
+            /** Days */
+            days: components["schemas"]["StudyDayRead"][];
+        };
+        /** StudyPlanSummary */
+        StudyPlanSummary: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Path Uuid */
+            path_uuid: string;
+            /** Path Name */
+            path_name: string;
+            /** Version */
+            version: number;
+            /**
+             * First Date
+             * Format: date
+             */
+            first_date: string;
+            /**
+             * Last Date
+             * Format: date
+             */
+            last_date: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** StudyPlanUpdate */
+        StudyPlanUpdate: {
+            /** Version */
+            version: number;
+            /** Name */
+            name: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            schedule?: components["schemas"]["StudySchedule"] | null;
+        };
+        /**
+         * StudySchedule
+         * @description Entries of the same date keep the order they are listed in.
+         */
+        StudySchedule: {
+            /** Entries */
+            entries: components["schemas"]["StudyEntry"][];
+            /** Holidays */
+            holidays?: components["schemas"]["StudyHoliday"][];
+        };
+        /** StudySection */
+        StudySection: {
+            /** Activity Uuid */
+            activity_uuid: string;
+            /** Section Id */
+            section_id: string;
+            /** Activity Name */
+            activity_name: string;
+            /** Title */
+            title: string;
+            /**
+             * Missing
+             * @default false
+             */
+            missing?: boolean;
+        };
+        /** StudySectionRef */
+        StudySectionRef: {
+            /** Activity Uuid */
+            activity_uuid: string;
+            /**
+             * Section Id
+             * @default
+             */
+            section_id?: string;
+        };
         /**
          * SuggestStructureRequest
          * @description Request to AI for structure suggestion.
@@ -40562,6 +40944,305 @@ export interface operations {
                 content: {
                     "application/pdf": unknown;
                     "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_study_plans_api_v1_imagepit_study_plans_get: {
+        parameters: {
+            query: {
+                org_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_study_plan_api_v1_imagepit_study_plans__plan_id__get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path: {
+                plan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_study_plan_api_v1_imagepit_study_plans__plan_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPlanUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_study_plan_api_v1_imagepit_study_plans__plan_id__delete: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                plan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_group_study_plans_api_v1_imagepit_study_groups__group_id__plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_study_plan_api_v1_imagepit_study_groups__group_id__plans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPlanCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_study_plan_api_v1_imagepit_study_groups__group_id__draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyDraftEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_study_courses_api_v1_imagepit_study_groups__group_id__courses_get: {
+        parameters: {
+            query: {
+                path_uuid: string;
+            };
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyCourseOption"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_study_sections_api_v1_imagepit_study_groups__group_id__sections_get: {
+        parameters: {
+            query: {
+                path_uuid: string;
+                chapter_uuid: string;
+            };
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudySection"][];
                 };
             };
             /** @description Validation Error */
