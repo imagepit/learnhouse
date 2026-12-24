@@ -3,8 +3,9 @@ from src.routers import admin as admin_router_module
 from src.routers import code_execution
 from src.routers import code_submissions
 from src.routers import health
-# IMAGEPIT: Outline画像配信と成績表・企業別レポートの独自ルーター登録
+# IMAGEPIT: Outline画像配信、成績表・企業別レポート、学習計画の独自ルーター登録
 from src.routers import external_activity_images
+from src.routers import imagepit_study
 from src.routers.courses import imagepit_gradebook
 from src.routers import instance
 from src.routers import plans
@@ -255,6 +256,12 @@ v1_router.include_router(
     tags=["admin"],
 )
 v1_router.include_router(imagepit_gradebook.router, prefix="/courses", tags=["courses"])
+v1_router.include_router(
+    imagepit_study.router,
+    prefix="/imagepit/study",
+    tags=["imagepit-study"],
+    dependencies=[Depends(require_authenticated_user)]
+)
 v1_router.include_router(courses.router, prefix="/courses", tags=["courses"])
 v1_router.include_router(
     migration_router_module.router,
