@@ -32,7 +32,7 @@ from src.services.notifications.events import course_path
 from src.services.webhooks.dispatch import dispatch_webhooks
 
 logger = logging.getLogger(__name__)
-Pair = tuple[int, int]  # course_id, user_id
+Pair = tuple[int, int]  # course_id or assignment_id, user_id
 
 
 def submission_order():
@@ -180,6 +180,34 @@ def _reason(assignment: Assignment, maximum: int, sub: Submission | None) -> Com
         return "unavailable"
 
 
+async def _current_submissions(
+    db: AsyncSession, assignment_ids: Iterable[int], user_ids: Iterable[int],
+) -> dict[Pair, Submission]:
+    """The latest attempt, by assignment and user."""
+    current: dict[Pair, Submission] = {}
+    for sub in (await db.execute(
+        select(Submission)
+        .where(col(Submission.assignment_id).in_(assignment_ids), col(Submission.user_id).in_(user_ids))
+        .order_by(*submission_order()).execution_options(populate_existing=True)
+    )).scalars():
+        current.setdefault((sub.assignment_id, sub.user_id), sub)
+    return current
+
+
+async def assignment_states(
+    db: AsyncSession, course_ids: Iterable[int], user_id: int,
+) -> list[tuple[Assignment, Submission | None, CompletionReason | None]]:
+    """Published assignments that give points, each with the learner's latest attempt
+    and what keeps it from counting as passed: None when it is."""
+    assignments = [item for item in (await _assignments(db, set(course_ids))).values() if item[1] > 0]
+    current = await _current_submissions(db, [assignment.id for assignment, _ in assignments], [user_id])
+    states = []
+    for assignment, maximum in assignments:
+        sub = current.get((assignment.id, user_id))
+        states.append((assignment, sub, _reason(assignment, maximum, sub)))
+    return states
+
+
 async def completion_results(db: AsyncSession, pairs: Iterable[Pair]) -> dict[Pair, CompletionResult]:
     """A bounded set of queries for an entire trail or gradebook. No private task data."""
     pairs = set(pairs)
@@ -217,13 +245,7 @@ async def completion_results(db: AsyncSession, pairs: Iterable[Pair]) -> dict[Pa
 
     assignments = await _assignments(db, set(rules))
     ids = [a.id for (cid, uuid), (a, _) in assignments.items() if uuid in rules[cid]]
-    current = {}
-    for sub in (await db.execute(
-        select(Submission)
-        .where(col(Submission.assignment_id).in_(ids), col(Submission.user_id).in_({uid for _, uid in pairs}))
-        .order_by(*submission_order()).execution_options(populate_existing=True)
-    )).scalars():
-        current.setdefault((sub.user_id, sub.assignment_id), sub)
+    current = await _current_submissions(db, ids, {uid for _, uid in pairs})
 
     results = {}
     for cid, uid in pairs:
@@ -243,7 +265,7 @@ async def completion_results(db: AsyncSession, pairs: Iterable[Pair]) -> dict[Pa
             reason = "unavailable"
             if entry:
                 assignment, maximum = entry
-                reason = _reason(assignment, maximum, current.get((uid, assignment.id)))
+                reason = _reason(assignment, maximum, current.get((assignment.id, uid)))
             if reason and reason not in reasons:
                 reasons.append(reason)
         results[pair] = CompletionResult(completed=not reasons, reasons=reasons)

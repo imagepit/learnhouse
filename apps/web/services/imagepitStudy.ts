@@ -95,6 +95,71 @@ export type StudyLogDay<Journal = OwnJournal | SharedJournal> = {
 /** What was studied and written between two days. Days with nothing are left out. */
 export type StudyLog = { start: string; end: string; days: StudyLogDay[] }
 
+export type StudyReportItem = { path_uuid: string; name: string }
+
+export type StudyCount = { done: number; total: number }
+
+/** Lesson sections read, and quizzes and exercises passed. */
+export type StudyCounts = { sections: StudyCount; quizzes: StudyCount; exercises: StudyCount }
+
+/** Totals up to and including a day. */
+export type StudyTrendDay = { date: string; sections: number; quizzes: number; exercises: number }
+
+export type StudyReportLesson = {
+  activity_uuid: string
+  name: string
+  /** The learner cannot open it yet; `sections` is then empty. */
+  locked: boolean
+  read: StudyCount
+  /** One without an id or a title for a lesson that is not split. `read_on` is null when the day is unknown. */
+  sections: { section_id: string; title: string; read: boolean; read_on: string | null }[]
+}
+
+export type StudyReportWork = {
+  activity_uuid: string
+  name: string
+  kind: 'quiz' | 'exercise'
+  /** Where the latest attempt stands; `passed` stays true through later ones. */
+  state: 'not_submitted' | 'pending' | 'retrying' | 'failed' | 'passed'
+  passed: boolean
+  passed_on: string | null
+  locked: boolean
+}
+
+export type StudyReportChapter = {
+  name: string
+  counts: StudyCounts
+  lessons: StudyReportLesson[]
+  work: StudyReportWork[]
+}
+
+export type StudyReportCourse = {
+  course_uuid: string
+  /** Empty, like `chapters`, when `hidden`: the learner may not see the course. */
+  name: string
+  hidden: boolean
+  required: boolean
+  state: 'not_started' | 'in_progress' | 'paused' | 'completed'
+  counts: StudyCounts
+  chapters: StudyReportChapter[]
+}
+
+/** What a learner has read and passed on a learning path. */
+export type StudyReport = StudyReportItem & {
+  today: string
+  percent: number
+  courses_done: number
+  courses_needed: number
+  /** Assignments passed before whose latest attempt is not. */
+  retaking: number
+  counts: StudyCounts
+  /** Four weeks up to today, and the day before them. */
+  days: StudyTrendDay[]
+  /** A plan of this path with something to study today. */
+  plan_id: number | null
+  courses: StudyReportCourse[]
+}
+
 export type StudyCourseOption = {
   course_uuid: string
   name: string
@@ -156,6 +221,9 @@ export const studyKeys = {
   logs: (learnerId: number, planId: number) => ['imagepit-study', 'log', learnerId, planId] as const,
   log: (learnerId: number, planId: number, start: string) =>
     ['imagepit-study', 'log', learnerId, planId, start] as const,
+  /** `learnerId` is 0 for one's own reports. */
+  reports: (learnerId: number, orgId: number) => ['imagepit-study', 'reports', learnerId, orgId] as const,
+  report: (learnerId: number, pathUuid: string) => ['imagepit-study', 'report', learnerId, pathUuid] as const,
 }
 
 async function request<T>(method: string, path: string, token: string | undefined, body?: unknown): Promise<T> {
@@ -190,6 +258,15 @@ export async function readStudyLog(
   const days = await request<StudyLogDay[]>('GET', `${planPath(planId, learnerId)}/days?${query({ start, end })}`, token)
   return { start, end, days }
 }
+
+const reportPath = (learnerId?: number) => `${learnerId ? `learners/${learnerId}/` : ''}reports`
+
+/** Learning paths with a report: one's own, or with `learnerId` those the caller may follow. */
+export const listStudyReports = (orgId: number, learnerId?: number, token?: string) =>
+  request<StudyReportItem[]>('GET', `${reportPath(learnerId)}?org_id=${orgId}`, token)
+
+export const readStudyReport = (pathUuid: string, learnerId?: number, token?: string) =>
+  request<StudyReport>('GET', `${reportPath(learnerId)}/${pathUuid}`, token)
 
 export const recordStudySection = (
   data: { activity_uuid: string; section_id: string; finished: boolean },

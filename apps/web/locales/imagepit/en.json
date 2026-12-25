@@ -171,11 +171,75 @@
         "open": "Open",
         "openNamed": "Open the learning record of {{name}}",
         "title": "Learning record of {{name}}",
-        "description": "The study schedule and its results, with the plans and reflections the learner has shared.",
+        "description": "The study schedule and its results, the plans and reflections the learner has shared, and their learning results.",
         "schedule": "Change the schedule",
         "none": "There is no study plan to show.",
         "noneHint": "Once a study schedule is created for a group of this learner, it appears here.",
-        "loadError": "Could not load the learning record."
+        "loadError": "Could not load the learning record.",
+        "tabs": "Learning record views"
+      },
+      "report": {
+        "title": "Learning results",
+        "choosePath": "Learning path to show",
+        "loadError": "The learning results could not be loaded.",
+        "none": "There are no learning paths to show.",
+        "noneHint": "Learning paths appear here once the learner has started one.",
+        "completion": "Completed",
+        "coursesDone": "Courses completed: {{done}} / {{needed}}",
+        "retaking": "Retaking work that was passed before. It counts as unfinished until it is passed again, so the completion rate may go down. The number passed does not.",
+        "kinds": {
+          "sections": "Sections read",
+          "quizzes": "Quizzes passed",
+          "exercises": "Exercises passed"
+        },
+        "short": {
+          "sections": "Text",
+          "quizzes": "Quizzes",
+          "exercises": "Exercises"
+        },
+        "total": "{{count}}",
+        "period": "Period to show",
+        "days": "{{count}} days",
+        "growth": "{{count}} more in {{days}} days.",
+        "noGrowth": "No change in {{days}} days.",
+        "table": "Show the numbers as a table",
+        "date": "Date",
+        "added": "Added",
+        "cumulative": "Total",
+        "today": "Achieved today",
+        "openPlan": "Open today's study plan",
+        "courses": "Courses",
+        "order": "Order of courses",
+        "orders": {
+          "path": "Path order",
+          "underWay": "In progress first"
+        },
+        "noCourses": "There are no published courses.",
+        "hidden": "Course you cannot view",
+        "elective": "Elective",
+        "courseState": {
+          "not_started": "Not started",
+          "in_progress": "In progress",
+          "paused": "Paused",
+          "completed": "Completed"
+        },
+        "read": "Read",
+        "unread": "Not read",
+        "locked": "Not open yet",
+        "kind": {
+          "quiz": "Quiz",
+          "exercise": "Exercise"
+        },
+        "state": {
+          "not_submitted": "Not submitted",
+          "pending": "Awaiting grading",
+          "retrying": "Retaking",
+          "failed": "Not passed",
+          "passed": "Passed"
+        },
+        "passedBefore": "Passed before",
+        "work": "Work on it",
+        "workNamed": "Work on \"{{name}}\""
       },
       "errors": {
         "STUDY_PLAN_CHANGED": "Someone else changed the schedule, or the date has changed. Go back to the list and open it again.",

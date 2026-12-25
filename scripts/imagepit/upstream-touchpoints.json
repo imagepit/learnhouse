@@ -619,9 +619,9 @@
     },
     {
       "path": "apps/api/src/services/paths/paths.py",
-      "feature": "必須課題によるコース修了",
+      "feature": "必須課題によるコース修了 / 学習成果レポート",
       "category": "挙動の変更",
-      "reason": "学習パスが必須課題の未達を見落とさないようにする"
+      "reason": "学習パスが必須課題の未達を見落とさないようにする。受講者を指定して進捗を返す関数を加え、レポートと数値をそろえる"
     },
     {
       "path": "apps/api/src/services/orgs/member_enrollments.py",
@@ -1242,6 +1242,34 @@
     {
       "path": "apps/web/tests/imagepit-study-journal.test.mjs",
       "feature": "計画と振り返り"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_study/report.py",
+      "feature": "学習成果レポート"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_study_report.py",
+      "feature": "学習成果レポート"
+    },
+    {
+      "path": "apps/e2e/features/learner/tests/imagepit-study-report.spec.ts",
+      "feature": "学習成果レポート"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyCourses.tsx",
+      "feature": "学習成果レポート"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyReport.tsx",
+      "feature": "学習成果レポート"
+    },
+    {
+      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyTrend.tsx",
+      "feature": "学習成果レポート"
+    },
+    {
+      "path": "apps/web/tests/imagepit-study-report.test.mjs",
+      "feature": "学習成果レポート"
     }
   ]
 }

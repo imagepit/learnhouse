@@ -1,7 +1,8 @@
 // IMAGEPIT: date and layout rules of the study plan calendar. Days are
 // "YYYY-MM-DD" strings handled in UTC, so the device's time zone never moves them.
 import type {
-  OwnJournal, StudyDay, StudyEntry, StudyLog, StudyLogDay, StudyNotes, StudyPlanSummary,
+  OwnJournal, StudyCount, StudyDay, StudyEntry, StudyLog, StudyLogDay, StudyNotes, StudyPlanSummary, StudyReport,
+  StudyReportCourse, StudyReportWork, StudyTrendDay,
 } from '../services/imagepitStudy'
 
 const DAY = 86_400_000
@@ -187,4 +188,71 @@ export function withJournal(log: StudyLog, date: string, journal: StudyLogDay['j
   if (date < log.start || log.end < date) return log
   const day = log.days.find((item) => item.date === date) ?? { date, results: [], carried: null, journal }
   return { ...log, days: [...log.days.filter((item) => item.date !== date), { ...day, journal }] }
+}
+
+// ── learning results ──
+
+export const REPORT_KINDS = ['sections', 'quizzes', 'exercises'] as const
+export type ReportKind = (typeof REPORT_KINDS)[number]
+
+export const percentOf = ({ done, total }: StudyCount) => (total ? Math.round((100 * done) / total) : 0)
+
+/** One line over the last `length` days, today included: the total and the rise of each day, and of them all. */
+export function reportTrend(days: readonly StudyTrendDay[], kind: ReportKind, length: number) {
+  // The day before the first one tells how much that one added.
+  const [before, ...shown] = days.slice(-length - 1).map((day) => ({ date: day.date, total: day[kind] }))
+  let last = before.total
+  const points = shown.map((point) => {
+    const added = point.total - last
+    last = point.total
+    return { ...point, added }
+  })
+  return { points, added: last - before.total }
+}
+
+/** Two to five round numbers that enclose the values. */
+export function trendTicks(values: readonly number[]): number[] {
+  const low = Math.min(...values)
+  const high = Math.max(...values)
+  let step = 1
+  // 1, 2, 5, 10, 20, 50...
+  for (let next = 0; Math.ceil(high / step) - Math.floor(low / step) > 4; next += 1) step *= [2, 2.5, 2][next % 3]
+  const first = Math.floor(low / step)
+  const count = Math.max(Math.ceil(high / step) - first, 1) + 1
+  return Array.from({ length: count }, (_, index) => (first + index) * step)
+}
+
+/** Path order, or with the courses under way first. */
+export function orderCourses<T extends Pick<StudyReportCourse, 'state'>>(courses: readonly T[], underWayFirst: boolean): T[] {
+  const rank = (course: T) => (underWayFirst && course.state === 'in_progress' ? 0 : 1)
+  return [...courses].sort((a, b) => rank(a) - rank(b))
+}
+
+/** Work the learner can turn to now. The assignment page decides whether another try is allowed. */
+export const needsWork = (work: Pick<StudyReportWork, 'state' | 'locked'>) =>
+  !work.locked && (work.state === 'not_submitted' || work.state === 'retrying' || work.state === 'failed')
+
+export type TodayResult = {
+  kind: 'text' | 'quiz' | 'exercise'
+  activity_uuid: string
+  name: string
+  /** The sections read today, by title. */
+  titles: string[]
+  course: string
+}
+
+/** What was read or passed for the first time today, in path order. */
+export function todayResults({ today, courses }: Pick<StudyReport, 'today' | 'courses'>): TodayResult[] {
+  return courses.flatMap(({ name: course, chapters }) =>
+    chapters.flatMap(({ lessons, work }) => [
+      ...lessons.flatMap(({ activity_uuid, name, sections }): TodayResult[] => {
+        const read = sections.filter((section) => section.read_on === today)
+        const titles = read.map((section) => section.title).filter(Boolean)
+        return read.length ? [{ kind: 'text', activity_uuid, name, titles, course }] : []
+      }),
+      ...work
+        .filter((item) => item.passed_on === today)
+        .map(({ kind, activity_uuid, name }) => ({ kind, activity_uuid, name, titles: [], course })),
+    ])
+  )
 }

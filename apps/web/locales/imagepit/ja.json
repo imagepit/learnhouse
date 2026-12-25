@@ -168,11 +168,75 @@
         "open": "開く",
         "openNamed": "{{name}}さんの学習記録を開く",
         "title": "{{name}}さんの学習記録",
-        "description": "学習の予定と履修結果、本人が共有した計画と振り返りを確認できます。",
+        "description": "学習の予定と履修結果、本人が共有した計画と振り返り、学習成果レポートを確認できます。",
         "schedule": "学習日程を変更",
         "none": "表示できる学習計画はありません。",
         "noneHint": "所属するグループの学習日程が作成されると、ここに表示されます。",
-        "loadError": "学習記録を読み込めませんでした。"
+        "loadError": "学習記録を読み込めませんでした。",
+        "tabs": "学習記録の表示"
+      },
+      "report": {
+        "title": "学習成果レポート",
+        "choosePath": "表示する学習パス",
+        "loadError": "学習成果レポートを読み込めませんでした。",
+        "none": "表示できる学習パスはありません。",
+        "noneHint": "受講者が学習パスの受講を始めると、ここに表示されます。",
+        "completion": "修了率",
+        "coursesDone": "修了したコース　{{done}} / {{needed}}",
+        "retaking": "合格した課題に再挑戦しています。もう一度合格するまで課題が未完了に戻るため、修了率が下がることがあります。合格数は減りません。",
+        "kinds": {
+          "sections": "テキストの読了",
+          "quizzes": "クイズの合格",
+          "exercises": "演習の合格"
+        },
+        "short": {
+          "sections": "テキスト",
+          "quizzes": "クイズ",
+          "exercises": "演習"
+        },
+        "total": "{{count}}件",
+        "period": "表示する期間",
+        "days": "{{count}}日間",
+        "growth": "{{days}}日間で{{count}}件増えました。",
+        "noGrowth": "{{days}}日間で増えた件数はありません。",
+        "table": "数値を表で表示",
+        "date": "日付",
+        "added": "増えた件数",
+        "cumulative": "累計",
+        "today": "今日の成果",
+        "openPlan": "今日の学習計画を開く",
+        "courses": "コース別の状況",
+        "order": "コースの並び順",
+        "orders": {
+          "path": "学習パスの順",
+          "underWay": "受講中を先頭"
+        },
+        "noCourses": "公開中のコースはありません。",
+        "hidden": "閲覧できないコース",
+        "elective": "選択",
+        "courseState": {
+          "not_started": "未受講",
+          "in_progress": "受講中",
+          "paused": "休止中",
+          "completed": "修了"
+        },
+        "read": "読了",
+        "unread": "未読",
+        "locked": "まだ開けません",
+        "kind": {
+          "quiz": "クイズ",
+          "exercise": "演習"
+        },
+        "state": {
+          "not_submitted": "未提出",
+          "pending": "採点待ち",
+          "retrying": "再挑戦中",
+          "failed": "不合格",
+          "passed": "合格"
+        },
+        "passedBefore": "合格済み",
+        "work": "取り組む",
+        "workNamed": "「{{name}}」に取り組む"
       },
       "errors": {
         "STUDY_PLAN_CHANGED": "ほかの人が日程を変更したか、日付が変わりました。一覧に戻って開き直してください。",

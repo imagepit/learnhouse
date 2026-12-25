@@ -344,6 +344,19 @@ async def _viewer_progress(
     )
 
 
+async def learner_path_progress(
+    db_session: AsyncSession, path: Path, user_id: int
+) -> tuple[list[tuple[PathCourse, Course]], set[int], PathProgress]:
+    """IMAGEPIT: the path's courses, which of them a learner has completed, and
+    the progress their own path page shows."""
+    rows = await _load_path_courses(db_session, path)
+    courses = [c for _, c in rows]
+    results = await completion_results(db_session, ((c.id, user_id) for c in courses))
+    completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results)
+    progress = await _viewer_progress(db_session, path, rows, user_id, completed_ids, bool(results))
+    return rows, completed_ids, progress
+
+
 async def _path_to_read(
     db_session: AsyncSession,
     path: Path,
