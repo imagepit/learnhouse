@@ -43,10 +43,13 @@ function useStudyMonth(item: StudyPlanItem, month: string, { accessToken, learne
   return { plan, log, schedule: closed ?? plan.data }
 }
 
-/** The plans of a learner, one at a time, the current one first. With `learnerId`, as someone who follows them. */
-export default function StudyPlan({ plans, ...viewer }: { plans: StudyPlanItem[] } & Viewer) {
+/**
+ * The plans of a learner, one at a time, `initialId` or else the current one first.
+ * With `learnerId`, as someone who follows them.
+ */
+export default function StudyPlan({ plans, initialId, ...viewer }: { plans: StudyPlanItem[]; initialId?: number } & Viewer) {
   const { t } = useTranslation()
-  const [chosen, setChosen] = useState<number | null>(null)
+  const [chosen, setChosen] = useState(initialId)
   const plan = plans.find((item) => item.id === chosen) ?? initialPlan(plans)
   if (!plan) return null
   const choose = async (id: number) => {
