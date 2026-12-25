@@ -4591,6 +4591,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imagepit/study/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Study Reports
+         * @description Learning paths the caller takes.
+         */
+        get: operations["list_my_study_reports_api_v1_imagepit_study_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/reports/{path_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read My Study Report
+         * @description What the caller has read and passed on a path.
+         */
+        get: operations["read_my_study_report_api_v1_imagepit_study_reports__path_uuid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/learners/{user_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Learner Study Reports
+         * @description Learning paths on which the caller may follow a learner.
+         */
+        get: operations["list_learner_study_reports_api_v1_imagepit_study_learners__user_id__reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imagepit/study/learners/{user_id}/reports/{path_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Learner Study Report
+         * @description The report as the learner sees it.
+         */
+        get: operations["read_learner_study_report_api_v1_imagepit_study_learners__user_id__reports__path_uuid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courses/export/batch": {
         parameters: {
             query?: never;
@@ -27476,6 +27556,28 @@ export interface components {
              */
             created_at: string;
         };
+        /** StudyCount */
+        StudyCount: {
+            /**
+             * Done
+             * @default 0
+             */
+            done?: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total?: number;
+        };
+        /**
+         * StudyCounts
+         * @description Lesson sections read, and quizzes and exercises passed.
+         */
+        StudyCounts: {
+            sections?: components["schemas"]["StudyCount"];
+            quizzes?: components["schemas"]["StudyCount"];
+            exercises?: components["schemas"]["StudyCount"];
+        };
         /** StudyCourseOption */
         StudyCourseOption: {
             /** Course Uuid */
@@ -27812,6 +27914,118 @@ export interface components {
             today: string;
             schedule?: components["schemas"]["StudySchedule"] | null;
         };
+        /** StudyReport */
+        StudyReport: {
+            /** Path Uuid */
+            path_uuid: string;
+            /** Name */
+            name: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Percent */
+            percent: number;
+            /** Courses Done */
+            courses_done: number;
+            /** Courses Needed */
+            courses_needed: number;
+            /** Retaking */
+            retaking: number;
+            counts: components["schemas"]["StudyCounts"];
+            /** Days */
+            days: components["schemas"]["StudyTrendDay"][];
+            /** Plan Id */
+            plan_id: number | null;
+            /** Courses */
+            courses: components["schemas"]["StudyReportCourse"][];
+        };
+        /** StudyReportChapter */
+        StudyReportChapter: {
+            /** Name */
+            name: string;
+            counts: components["schemas"]["StudyCounts"];
+            /** Lessons */
+            lessons: components["schemas"]["StudyReportLesson"][];
+            /** Work */
+            work: components["schemas"]["StudyReportWork"][];
+        };
+        /** StudyReportCourse */
+        StudyReportCourse: {
+            /** Course Uuid */
+            course_uuid: string;
+            /** Name */
+            name: string;
+            /** Hidden */
+            hidden: boolean;
+            /** Required */
+            required: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_started" | "in_progress" | "paused" | "completed";
+            counts: components["schemas"]["StudyCounts"];
+            /** Chapters */
+            chapters: components["schemas"]["StudyReportChapter"][];
+        };
+        /**
+         * StudyReportItem
+         * @description A learning path a report can be opened for.
+         */
+        StudyReportItem: {
+            /** Path Uuid */
+            path_uuid: string;
+            /** Name */
+            name: string;
+        };
+        /** StudyReportLesson */
+        StudyReportLesson: {
+            /** Activity Uuid */
+            activity_uuid: string;
+            /** Name */
+            name: string;
+            /** Locked */
+            locked: boolean;
+            read: components["schemas"]["StudyCount"];
+            /** Sections */
+            sections: components["schemas"]["StudyReportSection"][];
+        };
+        /** StudyReportSection */
+        StudyReportSection: {
+            /** Section Id */
+            section_id: string;
+            /** Title */
+            title: string;
+            /** Read */
+            read: boolean;
+            /** Read On */
+            read_on: string | null;
+        };
+        /** StudyReportWork */
+        StudyReportWork: {
+            /** Activity Uuid */
+            activity_uuid: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quiz" | "exercise";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_submitted" | "pending" | "retrying" | "failed" | "passed";
+            /** Passed */
+            passed: boolean;
+            /** Passed On */
+            passed_on: string | null;
+            /** Locked */
+            locked: boolean;
+        };
         /**
          * StudyResult
          * @description One thing a learner did on a day.
@@ -27911,6 +28125,23 @@ export interface components {
             shared_on: string;
             /** Comments */
             comments: components["schemas"]["StudyCommentRead"][];
+        };
+        /**
+         * StudyTrendDay
+         * @description What was read and passed up to and including a day.
+         */
+        StudyTrendDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Sections */
+            sections: number;
+            /** Quizzes */
+            quizzes: number;
+            /** Exercises */
+            exercises: number;
         };
         /**
          * SuggestStructureRequest
@@ -41895,6 +42126,133 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_study_reports_api_v1_imagepit_study_reports_get: {
+        parameters: {
+            query: {
+                org_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyReportItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_my_study_report_api_v1_imagepit_study_reports__path_uuid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_learner_study_reports_api_v1_imagepit_study_learners__user_id__reports_get: {
+        parameters: {
+            query: {
+                org_id: number;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyReportItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_learner_study_report_api_v1_imagepit_study_learners__user_id__reports__path_uuid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                path_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyReport"];
+                };
             };
             /** @description Validation Error */
             422: {

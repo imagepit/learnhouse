@@ -14932,6 +14932,204 @@
         }
       }
     },
+    "/api/v1/imagepit/study/reports": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List My Study Reports",
+        "description": "Learning paths the caller takes.",
+        "operationId": "list_my_study_reports_api_v1_imagepit_study_reports_get",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyReportItem"
+                  },
+                  "title": "Response List My Study Reports Api V1 Imagepit Study Reports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/reports/{path_uuid}": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Read My Study Report",
+        "description": "What the caller has read and passed on a path.",
+        "operationId": "read_my_study_report_api_v1_imagepit_study_reports__path_uuid__get",
+        "parameters": [
+          {
+            "name": "path_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/learners/{user_id}/reports": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "List Learner Study Reports",
+        "description": "Learning paths on which the caller may follow a learner.",
+        "operationId": "list_learner_study_reports_api_v1_imagepit_study_learners__user_id__reports_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudyReportItem"
+                  },
+                  "title": "Response List Learner Study Reports Api V1 Imagepit Study Learners  User Id  Reports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imagepit/study/learners/{user_id}/reports/{path_uuid}": {
+      "get": {
+        "tags": [
+          "imagepit-study"
+        ],
+        "summary": "Read Learner Study Report",
+        "description": "The report as the learner sees it.",
+        "operationId": "read_learner_study_report_api_v1_imagepit_study_learners__user_id__reports__path_uuid__get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "path_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/courses/export/batch": {
       "post": {
         "tags": [
@@ -80385,6 +80583,38 @@
         ],
         "title": "StudyCommentRead"
       },
+      "StudyCount": {
+        "properties": {
+          "done": {
+            "type": "integer",
+            "title": "Done",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "StudyCount"
+      },
+      "StudyCounts": {
+        "properties": {
+          "sections": {
+            "$ref": "#/components/schemas/StudyCount"
+          },
+          "quizzes": {
+            "$ref": "#/components/schemas/StudyCount"
+          },
+          "exercises": {
+            "$ref": "#/components/schemas/StudyCount"
+          }
+        },
+        "type": "object",
+        "title": "StudyCounts",
+        "description": "Lesson sections read, and quizzes and exercises passed."
+      },
       "StudyCourseOption": {
         "properties": {
           "course_uuid": {
@@ -81169,6 +81399,318 @@
         ],
         "title": "StudyPlanUpdate"
       },
+      "StudyReport": {
+        "properties": {
+          "path_uuid": {
+            "type": "string",
+            "title": "Path Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "percent": {
+            "type": "integer",
+            "title": "Percent"
+          },
+          "courses_done": {
+            "type": "integer",
+            "title": "Courses Done"
+          },
+          "courses_needed": {
+            "type": "integer",
+            "title": "Courses Needed"
+          },
+          "retaking": {
+            "type": "integer",
+            "title": "Retaking"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/StudyCounts"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/StudyTrendDay"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "courses": {
+            "items": {
+              "$ref": "#/components/schemas/StudyReportCourse"
+            },
+            "type": "array",
+            "title": "Courses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path_uuid",
+          "name",
+          "today",
+          "percent",
+          "courses_done",
+          "courses_needed",
+          "retaking",
+          "counts",
+          "days",
+          "plan_id",
+          "courses"
+        ],
+        "title": "StudyReport"
+      },
+      "StudyReportChapter": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/StudyCounts"
+          },
+          "lessons": {
+            "items": {
+              "$ref": "#/components/schemas/StudyReportLesson"
+            },
+            "type": "array",
+            "title": "Lessons"
+          },
+          "work": {
+            "items": {
+              "$ref": "#/components/schemas/StudyReportWork"
+            },
+            "type": "array",
+            "title": "Work"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "counts",
+          "lessons",
+          "work"
+        ],
+        "title": "StudyReportChapter"
+      },
+      "StudyReportCourse": {
+        "properties": {
+          "course_uuid": {
+            "type": "string",
+            "title": "Course Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "hidden": {
+            "type": "boolean",
+            "title": "Hidden"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "in_progress",
+              "paused",
+              "completed"
+            ],
+            "title": "State"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/StudyCounts"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/StudyReportChapter"
+            },
+            "type": "array",
+            "title": "Chapters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "course_uuid",
+          "name",
+          "hidden",
+          "required",
+          "state",
+          "counts",
+          "chapters"
+        ],
+        "title": "StudyReportCourse"
+      },
+      "StudyReportItem": {
+        "properties": {
+          "path_uuid": {
+            "type": "string",
+            "title": "Path Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path_uuid",
+          "name"
+        ],
+        "title": "StudyReportItem",
+        "description": "A learning path a report can be opened for."
+      },
+      "StudyReportLesson": {
+        "properties": {
+          "activity_uuid": {
+            "type": "string",
+            "title": "Activity Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked"
+          },
+          "read": {
+            "$ref": "#/components/schemas/StudyCount"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/StudyReportSection"
+            },
+            "type": "array",
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity_uuid",
+          "name",
+          "locked",
+          "read",
+          "sections"
+        ],
+        "title": "StudyReportLesson"
+      },
+      "StudyReportSection": {
+        "properties": {
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "read": {
+            "type": "boolean",
+            "title": "Read"
+          },
+          "read_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "section_id",
+          "title",
+          "read",
+          "read_on"
+        ],
+        "title": "StudyReportSection"
+      },
+      "StudyReportWork": {
+        "properties": {
+          "activity_uuid": {
+            "type": "string",
+            "title": "Activity Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "quiz",
+              "exercise"
+            ],
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_submitted",
+              "pending",
+              "retrying",
+              "failed",
+              "passed"
+            ],
+            "title": "State"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "passed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed On"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity_uuid",
+          "name",
+          "kind",
+          "state",
+          "passed",
+          "passed_on",
+          "locked"
+        ],
+        "title": "StudyReportWork"
+      },
       "StudyResult": {
         "properties": {
           "kind": {
@@ -81394,6 +81936,36 @@
         ],
         "title": "StudySharedJournalRead",
         "description": "A day as others see it. Drafts, even that there is one, never get here."
+      },
+      "StudyTrendDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "sections": {
+            "type": "integer",
+            "title": "Sections"
+          },
+          "quizzes": {
+            "type": "integer",
+            "title": "Quizzes"
+          },
+          "exercises": {
+            "type": "integer",
+            "title": "Exercises"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "sections",
+          "quizzes",
+          "exercises"
+        ],
+        "title": "StudyTrendDay",
+        "description": "What was read and passed up to and including a day."
       },
       "SuggestStructureRequest": {
         "properties": {

@@ -1,4 +1,4 @@
-"""IMAGEPIT: study plans of user groups, and what learners study and write.
+"""IMAGEPIT: study plans of user groups, and what learners study, write and achieve.
 
 Signed-in people only, no API tokens. A learner's own days and what others see
 of them are separate routes with separate answers: drafts stay on the first.
@@ -24,12 +24,14 @@ from src.db.imagepit_study import (
     StudyPlanRead,
     StudyPlanSummary,
     StudyPlanUpdate,
+    StudyReport,
+    StudyReportItem,
     StudySection,
     StudySectionVisit,
 )
 from src.db.users import PublicUser
 from src.security.auth import get_current_user
-from src.services.imagepit_study import journals, plans, records
+from src.services.imagepit_study import journals, plans, records, report
 
 
 def _private(response: Response) -> None:
@@ -242,3 +244,50 @@ async def delete_study_comment(
 ) -> None:
     """Delete one of the caller's own comments."""
     await journals.delete_comment(db_session, current_user, comment_id)
+
+
+# ── learning results on a path ──────────────────────────────────────────
+
+
+@router.get("/reports")
+async def list_my_study_reports(
+    org_id: int,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> list[StudyReportItem]:
+    """Learning paths the caller takes."""
+    return await report.list_my_reports(db_session, current_user, org_id)
+
+
+@router.get("/reports/{path_uuid}")
+async def read_my_study_report(
+    path_uuid: str,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> StudyReport:
+    """What the caller has read and passed on a path."""
+    return await report.read_my_report(db_session, current_user, path_uuid)
+
+
+@router.get("/learners/{user_id}/reports")
+async def list_learner_study_reports(
+    request: Request,
+    user_id: int,
+    org_id: int,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> list[StudyReportItem]:
+    """Learning paths on which the caller may follow a learner."""
+    return await report.list_learner_reports(request, db_session, current_user, user_id, org_id)
+
+
+@router.get("/learners/{user_id}/reports/{path_uuid}")
+async def read_learner_study_report(
+    request: Request,
+    user_id: int,
+    path_uuid: str,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> StudyReport:
+    """The report as the learner sees it."""
+    return await report.read_learner_report(request, db_session, current_user, user_id, path_uuid)

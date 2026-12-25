@@ -96,12 +96,21 @@ class _Place:
 
 
 @dataclass
-class _Work:
+class Attempt:
+    """The grades of one attempt: whether the last one passes, and the first day one did."""
+
+    passed: bool = False
+    passed_on: Optional[date] = None
+
+
+@dataclass
+class Work:
     """What the audit log says about one assignment."""
 
     submitted: set[date] = field(default_factory=set)
     # The last grade of each day.
     passed: dict[date, bool] = field(default_factory=dict)
+    attempts: dict[int, Attempt] = field(default_factory=lambda: defaultdict(Attempt))
     course_name: str = ""
 
 
@@ -127,11 +136,13 @@ def _passed(grade: dict) -> bool:
     return (grade.get("max_grade") or 0) > 0 and (grade.get("grade") or 0) > 0 and grade.get("passed") is True
 
 
-async def _events(db: AsyncSession, user_id: int, org_id: int) -> tuple[dict[str, date], dict[str, str], dict[str, _Work]]:
+async def study_events(
+    db: AsyncSession, user_id: int, org_id: int,
+) -> tuple[dict[str, date], dict[str, str], dict[str, Work]]:
     """The last day each lesson was finished, its course, and all work handed in."""
     finished: dict[str, date] = {}
     courses: dict[str, str] = {}
-    work: dict[str, _Work] = defaultdict(_Work)
+    work: dict[str, Work] = defaultdict(Work)
     for event_type, target, metadata, created_at in (await db.execute(
         select(UserAuditEvent.event_type, UserAuditEvent.target_uuid, UserAuditEvent.audit_metadata,
                UserAuditEvent.created_at)
@@ -153,7 +164,11 @@ async def _events(db: AsyncSession, user_id: int, org_id: int) -> tuple[dict[str
         if event_type == Event.ASSIGNMENT_SUBMITTED:
             item.submitted.add(day)
         else:
-            item.passed[day] = _passed(metadata)
+            item.passed[day] = passed = _passed(metadata)
+            attempt = item.attempts[metadata.get("attempt_number") or 1]
+            attempt.passed = passed
+            if passed:
+                attempt.passed_on = attempt.passed_on or day
     return finished, courses, work
 
 
@@ -166,7 +181,7 @@ def _step_date(created: str) -> date:
         return date.min
 
 
-async def _completions(
+async def completion_days(
     db: AsyncSession, user_id: int, org_id: int, logged: Mapping[str, date],
 ) -> dict[str, date]:
     """Lessons that count as finished now, by the day that happened.
@@ -212,7 +227,7 @@ async def planned_lessons(db: AsyncSession, plan_id: int, start: date, end: date
     return planned
 
 
-async def _work_kinds(db: AsyncSession, assignment_uuids: Iterable[str]) -> dict[str, tuple[str, str]]:
+async def work_kinds(db: AsyncSession, assignment_uuids: Iterable[str]) -> dict[str, tuple[str, str]]:
     """Each assignment's lesson, and "quiz" when all its tasks are multiple choice."""
     quiz = func.count(AssignmentTask.id).filter(AssignmentTask.assignment_type == AssignmentTaskTypeEnum.QUIZ)
     return {
@@ -295,7 +310,7 @@ def _add_lesson(
                 chapter_name=last.chapter_name if last else "", activity_name=last.activity_name if last else "")
 
 
-def _add_work(log: _Log, uuid: str, kind: str, work: _Work) -> None:
+def _add_work(log: _Log, uuid: str, kind: str, work: Work) -> None:
     for day in work.submitted | work.passed.keys():
         state = "submitted"
         if day in work.passed:
@@ -322,14 +337,14 @@ async def day_results(
         .order_by(StudyRecord.study_date, StudyRecord.id)
     )).scalars():
         records[record.activity_uuid].append(record)
-    logged, course_names, work = await _events(db, user_id, org_id)
-    completed = await _completions(db, user_id, org_id, logged)
+    logged, course_names, work = await study_events(db, user_id, org_id)
+    completed = await completion_days(db, user_id, org_id, logged)
 
     log = _Log(start, end, planned, {})
     finished = {uuid for uuid, day in completed.items() if log.covers(day)}
     opened = {uuid for uuid, rows in records.items() if rows[-1].study_date >= start}
     work = {uuid: item for uuid, item in work.items() if any(map(log.covers, item.submitted | item.passed.keys()))}
-    kinds = await _work_kinds(db, work)
+    kinds = await work_kinds(db, work)
     log.places = await _places(db, [*finished, *opened, *(uuid for uuid, _ in kinds.values())])
 
     sections: dict[str, list[StudySection]] = defaultdict(list)

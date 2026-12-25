@@ -403,3 +403,104 @@ class StudyOwnDay(StudyLogDay):
 
 class StudyLearnerDay(StudyLogDay):
     journal: Optional[StudySharedJournalRead]
+
+
+# ── learning results on a path ──────────────────────────────────────────
+
+
+class StudyReportItem(BaseModel):
+    """A learning path a report can be opened for."""
+
+    path_uuid: str
+    name: str
+
+
+class StudyCount(BaseModel):
+    done: int = 0
+    total: int = 0
+
+
+class StudyCounts(BaseModel):
+    """Lesson sections read, and quizzes and exercises passed."""
+
+    sections: StudyCount = PydanticField(default_factory=StudyCount)
+    quizzes: StudyCount = PydanticField(default_factory=StudyCount)
+    exercises: StudyCount = PydanticField(default_factory=StudyCount)
+
+
+class StudyTrendDay(BaseModel):
+    """What was read and passed up to and including a day."""
+
+    date: date
+    sections: int
+    quizzes: int
+    exercises: int
+
+
+class StudyReportSection(BaseModel):
+    # Both empty for a lesson that is not split into sections.
+    section_id: str
+    title: str
+    read: bool
+    # None for old records without a day.
+    read_on: Optional[date]
+
+
+class StudyReportLesson(BaseModel):
+    activity_uuid: str
+    name: str
+    # The learner cannot open it yet: how many sections it has, but not which.
+    locked: bool
+    read: StudyCount
+    sections: list[StudyReportSection]
+
+
+StudyWorkState = Literal["not_submitted", "pending", "retrying", "failed", "passed"]
+
+
+class StudyReportWork(BaseModel):
+    activity_uuid: str
+    name: str
+    kind: Literal["quiz", "exercise"]
+    # Where the latest attempt stands. ``passed`` stays true through later attempts.
+    state: StudyWorkState
+    passed: bool
+    passed_on: Optional[date]
+    locked: bool
+
+
+class StudyReportChapter(BaseModel):
+    name: str
+    counts: StudyCounts
+    lessons: list[StudyReportLesson]
+    work: list[StudyReportWork]
+
+
+StudyCourseState = Literal["not_started", "in_progress", "paused", "completed"]
+
+
+class StudyReportCourse(BaseModel):
+    course_uuid: str
+    # Empty, like ``chapters``, for a course the learner may not see.
+    name: str
+    hidden: bool
+    required: bool
+    state: StudyCourseState
+    counts: StudyCounts
+    chapters: list[StudyReportChapter]
+
+
+class StudyReport(StudyReportItem):
+    today: date
+    # As on the path itself: courses completed of those needed.
+    percent: int
+    courses_done: int
+    courses_needed: int
+    # Assignments passed before whose latest attempt is not.
+    retaking: int
+    counts: StudyCounts
+    # Four weeks up to today, and the day before them to measure growth from.
+    days: list[StudyTrendDay]
+    # A plan of this path with something to study today.
+    plan_id: Optional[int]
+    courses: list[StudyReportCourse]
