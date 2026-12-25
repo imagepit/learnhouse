@@ -139,6 +139,21 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 - `ProgressTab.tsx`と`LearningTab.tsx`は、受講者1人の画面を開くボタンを追加します。
 - `orgs/users.py`と`admin/admin.py`は、除籍と匿名化のときに本人の記録を削除します。
 
+### 学習成果レポートの集計
+
+レポートは表に保存せず、開くたびに集計します。教材の追加、完了の取り消し、再採点は、次に開いたときの数値に反映されます。件数の定義は[件数の数え方](spec.md#件数の数え方)を参照してください。
+
+| 数値 | 集計元 |
+| --- | --- |
+| 修了率、コースの状態 | 上流の`PathProgress`と`trailrun`。`paths.py`の`learner_path_progress`が、指定した受講者の結果を返す |
+| テキストの読了 | 分母は学習日程と同じ小見出しの取り出し。分子は`imagepit_study_record`の読了と、履修結果と同じ教材の完了 |
+| クイズと演習の合格 | `user_audit_event`の`assignment_graded`を試行ごとに読んだ結果と、現在の提出 |
+| 課題の状態 | 修了判定と同じ条件。`imagepit_completion.py`の`assignment_states`が、必須でない課題の分も返す |
+
+本人用の`GET /reports/{path_uuid}`と、担当者・管理者用の`GET /learners/{user_id}/reports/{path_uuid}`は、同じ関数で受講者を基準に集計します。教材を開けるかどうかも受講者の権限で判定するので、だれが読んでも同じ数値になります。教材の本文は返しません。
+
+コース、章、教材、記録は学習パス全体をまとめて読み、コースの数が増えても問い合わせの回数は増えません。例外は公開日を設定したコースで、章が開いているかどうかを上流の関数がコースごとに調べます。
+
 ### Outline連携
 
 [コース取り込みスクリプト](../../deploy/import-outline-course.py) は、公開済みのOutline文書から教材本文を作ります。添付画像のサイズと型をR2で照合した後、既存のアクティビティAPIで本文と画像メタデータを保存し、読み戻します。
