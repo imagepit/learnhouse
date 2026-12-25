@@ -118,3 +118,22 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-108 | 当日に初めて読了・合格した項目を表示し、当日の予定がある日程を開けるようにする。 | docs/imagepit/spec.md § 学習成果レポート | `apps/web/tests/imagepit-study-report.test.mjs::today lists what was read or passed for the first time today`<br>`apps/api/src/tests/services/test_imagepit_study_report.py::test_the_plan_of_the_day_is_linked`<br>`apps/e2e/features/learner/tests/imagepit-study-report.spec.ts::goes from today's results to today's plan` |
 | LH-109 | レポートの問い合わせ回数は、コースの数が増えても増えない。公開日を設定したコースは除く。 | docs/imagepit/spec.md § 学習成果レポート | `apps/api/src/tests/services/test_imagepit_study_report.py::test_more_courses_take_no_more_queries` |
 | LH-110 | レポートの文言は日本語と英語の両方に用意する。 | docs/imagepit/spec.md § 学習成果レポート | `apps/web/tests/imagepit-study-report.test.mjs::every state and count has a Japanese and an English name` |
+
+## 試験とCIの対応
+
+試験の場所と、それを実行するCIのジョブの対応を示す。spec-harnessの「ハーネス」のページが、規則ごとのCIの結果を探すために使う。
+CIは `ci:ワークフローのパス::ジョブのID` で書く。フォルダは末尾に `/` を付け、1つの試験に当てはまる行が複数あれば、パスが最も長い行を使う。
+
+| テストの場所 | CI |
+| --- | --- |
+| `apps/api/src/tests/` | `ci:.github/workflows/api-tests.yaml::test` |
+| `apps/web/tests/` | `ci:.github/workflows/web-tests.yaml::unit` |
+| `apps/e2e/features/assignments/tests/local-runtime.spec.ts` | `ci:.github/workflows/e2e.yaml::imagepit-local-runtime` |
+| `apps/e2e/features/assignments/tests/lesson-exec-pair.spec.ts` | `ci:.github/workflows/e2e.yaml::imagepit-local-runtime` |
+| `apps/e2e/features/assignments/tests/code-blanks.spec.ts` | `ci:.github/workflows/e2e.yaml::imagepit-local-runtime` |
+
+次の試験は、このリポジトリのコードを確かめるCIがないので、対応を書かない。
+
+- `apps/e2e/features/assignments/tests/` の `course-completion-policy.spec.ts`、`course-grading.spec.ts`、`learner-language.spec.ts`、`multiline-answer.spec.ts` と、`apps/e2e/features/learner/tests/` の `imagepit-study-journal.spec.ts`、`imagepit-study-plan.spec.ts`、`imagepit-study-report.spec.ts`: 実行するCIの設定がない。
+- `apps/e2e/features/assignments/tests/` の `25-rich-content.spec.ts`、`26-lesson-section-reader.spec.ts`、`26-sequential-quiz.spec.ts`: 夜間のE2Eで走るが、公開済みのイメージを使うため、このリポジトリのコードの結果にならない。
+- `deploy/test_import_outline_course.py`: 実行するCIの設定がない。

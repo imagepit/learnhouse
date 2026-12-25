@@ -130,6 +130,8 @@ APIの公開仕様を変えた場合は `packages` で `bun install --frozen-loc
 
 上流ファイルの変更は[scripts/imagepit/upstream-touchpoints.json](scripts/imagepit/upstream-touchpoints.json)の`modified`に機能・分類・理由を記録し、新規ファイルは`added`に記録します。独自機能の挙動を変えたら[rules.md](scripts/imagepit/rules.md)のID・ルール・根拠・テストも更新してください。pytestは`パス::関数名`または`パス::クラス名::メソッド名`（parametrizeの添字なし）、JavaScript・TypeScriptは`パス::it/testの第1引数`（describe名なし）で指定します。`skipIf`・`runIf`付きは指定しません。テストがない場合は空欄にして、[allow-untested.txt](scripts/imagepit/allow-untested.txt)にIDと`# 追加日 理由`を1行で記録します。テスト追加時は除外行を消し、`matched`・`untested`・`excluded`・`violations`と除外件数の一致を確認します。
 
+テストの場所を変えたときと、CIのワークフローやジョブのIDを変えたときは、`rules.md`の「試験とCIの対応」も更新してください。固定しているCLI（v0.4.0）はこの表を調べないため、更新を忘れてもCIでは止まりません。
+
 [Claude CodeのStopフック](.claude/settings.json)は実行可能な`harness.sh`を`--hook`付きで呼び、ステージ済み・未ステージ・未追跡の変更を含めて検査します。正常は終了コード0、違反は2です。共有CLIやPython 3がない他のマシンでは「未実施」と表示して停止を許可します。通常実行と`CI`が設定された実行では未実施を終了コード1にします。
 
 差し戻しは`$(git rev-parse --git-common-dir)/imagepit-harness/rejections.log`へ、時刻・ブランチ・検査名・対象ID/パス・セッションのハッシュとともにJSONLで記録します。同一セッションで3回続けて差し戻した場合、4回目を記録して停止を許可しますが、違反の解消を意味しません。正常化・未実施・4回目の解除で連続回数をリセットします。セッションIDがない場合とCIでは解除しません。
