@@ -136,6 +136,10 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-126 | 新人研修は年度を必須とし、通年研修に年度を記録しない。 | [Issue #79](https://github.com/imagepit/learnhouse/issues/79) | `apps/web/tests/imagepit-course-packages.test.mjs::new hire courses require a year and annual courses omit it` |
 | LH-127 | 応答が途切れたら同じ利用者、同じ組織の処理IDを先に照会する。 | [Issue #79](https://github.com/imagepit/learnhouse/issues/79) | `apps/web/tests/imagepit-course-packages.test.mjs::reload after interruption recovers only this actor and organization` |
 | LH-128 | 元コース削除後の旧版を検査でき、期限切れと確認の取消では複製しない。 | [Issue #79](https://github.com/imagepit/learnhouse/issues/79) | `apps/web/tests/imagepit-course-packages.test.mjs::screen checks a deleted course version and cancellation creates no draft` |
+| LH-129 | 本人のOAuth管理スコープと組織Adminの両方を読み取り時にも検査する。 | [Issue #80](https://github.com/imagepit/learnhouse/issues/80) | `apps/api/src/tests/services/test_mcp_course_packages.py::test_discovery_and_direct_calls_enforce_connection_and_tenant` |
+| LH-130 | Webで保存した版をMCPで復元する。事前確認、拒否、承認の再利用では複製しない。 | [Issue #80](https://github.com/imagepit/learnhouse/issues/80) | `apps/api/src/tests/services/test_mcp_course_packages.py::test_web_save_mcp_restore_with_real_personal_approval` |
+| LH-131 | MCPで保存した教材はWebで復元でき、双方で同じ処理IDを照会できる。 | [Issue #80](https://github.com/imagepit/learnhouse/issues/80) | `apps/api/src/tests/services/test_mcp_course_packages.py::test_mcp_save_and_web_restore_share_the_operation_ledger` |
+| LH-132 | 復元を実行する直前に、承認と検証の期限、設定、所属と権限を再検査する。 | [Issue #80](https://github.com/imagepit/learnhouse/issues/80) | `apps/api/src/tests/services/test_mcp_course_packages.py::test_restore_rechecks_approval_and_permissions_before_execution` |
 
 ## 試験とCIの対応
 

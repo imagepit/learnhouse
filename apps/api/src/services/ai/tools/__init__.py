@@ -128,6 +128,8 @@ TOOL_MODULES: tuple[ToolModule, ...] = (
     ToolModule("course_build", "build", mcp_only=True),
     ToolModule("course_import", "build", mcp_only=True),
     ToolModule("course_quality", "build", mcp_only=True),
+    # IMAGEPIT: Personal OAuth administration of course packages.
+    ToolModule("course_packages", "course_packages", mcp_only=True),
     # Feature coverage (opt-in toolsets, see OPT_IN_TOOLSETS): podcasts are
     # in "library" above, webhooks/integrations, AI credits and signup
     # fields. Boards (and their drawing tools) come from EE.

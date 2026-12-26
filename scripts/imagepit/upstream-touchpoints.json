@@ -796,6 +796,30 @@
       "feature": "教材パッケージの管理画面",
       "category": "差し込み口",
       "reason": "組織のAdminに教材アーカイブの入口を表示"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/__init__.py",
+      "feature": "教材パッケージのMCP操作",
+      "category": "差し込み口",
+      "reason": "管理操作をMCP専用のツールとして登録"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/registry.py",
+      "feature": "教材パッケージのMCP操作",
+      "category": "差し込み口",
+      "reason": "事前確認の期限切れを権限エラーと区別する"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/targets.py",
+      "feature": "教材パッケージのMCP操作",
+      "category": "差し込み口",
+      "reason": "承認時に同一組織の保存版を特定する"
+    },
+    {
+      "path": "apps/api/src/services/mcp/server.py",
+      "feature": "教材パッケージのMCP操作",
+      "category": "差し込み口",
+      "reason": "再確認や処理照会に進むための案内を返す"
     }
   ],
   "added": [
@@ -1358,6 +1382,14 @@
     {
       "path": "apps/web/tests/imagepit-course-packages.test.mjs",
       "feature": "教材パッケージの管理画面"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/course_packages.py",
+      "feature": "教材パッケージのMCP操作"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_mcp_course_packages.py",
+      "feature": "教材パッケージのMCP操作"
     }
   ]
 }

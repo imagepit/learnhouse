@@ -360,7 +360,11 @@ async def _gate_and_execute(
 
     # 4c. Per-spec extra preflight (e.g. org-admin requirement).
     if spec.preflight:
-        denial = await spec.preflight(ctx, params)
+        # IMAGEPIT: Preflight may reject a stale package selection before approval.
+        try:
+            denial = await spec.preflight(ctx, params)
+        except ToolDenied as error:
+            return ToolOutcome.denied(error.code, error.reason)
         if denial:
             return ToolOutcome.denied("preflight_denied", denial)
 
