@@ -550,7 +550,10 @@ def _package_bulk_write(state):
         fixed = {getattr(key, "key", key): getattr(value, "value", None) for key, value in assignments.items()}
         rows = [fixed | mapping for mapping in mappings]
         for group in stmt._multi_values:
-            rows.extend(group)
+            # ORM inserts can use mapped columns as keys even for string input.
+            for row in group:
+                values = row.items() if isinstance(row, dict) else zip(model.__table__.columns, row, strict=False)
+                rows.append({getattr(key, "key", key): value for key, value in values})
         if model is Course:
             ids = [row["id"] for row in rows if row.get("id") is not None]
             uuids = [row["course_uuid"] for row in rows if row.get("course_uuid") is not None]

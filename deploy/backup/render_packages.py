@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 DIRECTORY = Path(__file__).resolve().parent
-PLATFORM_COMMIT = "9a928a61de7170b3a3af94d4e941b27350e61ca1"
+PLATFORM_COMMIT = "e558d21308ecfbf0b626130f99ba884950270c5c"
 IMAGE_REF = re.compile(r"[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}")
 DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 KUBE_NAME = re.compile(rf"{DNS_LABEL}(?:\.{DNS_LABEL})*")
@@ -23,8 +23,8 @@ def load_transport(platform_checkout):
 def render(args):
     jobs = (DIRECTORY / "packages.yaml").read_text(encoding="utf-8")
     for token, value, count in (
-        ("__API_IMAGE__", args.api_image, 1), ("__DRIVE_IMAGE__", args.drive_image, 1),
-        ("__API_CONFIG_MAP__", args.api_config_map, 1), ("__API_WORKDIR__", args.api_workdir, 3),
+        ("__API_IMAGE__", args.api_image, 2), ("__DRIVE_IMAGE__", args.drive_image, 1),
+        ("__API_CONFIG_MAP__", args.api_config_map, 1), ("__API_WORKDIR__", args.api_workdir, 4),
         ("__EXCHANGE_NODE__", args.exchange_node, 2),
     ):
         if jobs.count(token) != count:

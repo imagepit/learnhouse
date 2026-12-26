@@ -1,6 +1,7 @@
 """Transactional snapshots and the jobs that reference their private payloads."""
 
 import base64
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -257,6 +258,8 @@ async def test_rollback_and_savepoints_only_capture_committed_edits(db, source, 
     await db.commit()
     third = (await _versions(db))[2]
     assert third.status == "candidate" and third.origin == "collab"
+    assert await db.run_sync(package_jobs.finalize_candidates, now=third.ready_at) == 1
+    await db.commit()
     assert _lesson(third)["content"] == _page("Released savepoint")
 
 
@@ -307,7 +310,7 @@ async def test_collab_and_translation_share_a_quiet_period_and_explicit_save(db,
     )
     candidate = (await _versions(db))[-1]
     assert candidate.status == "candidate" and candidate.ready_at == start + 400
-    assert _lesson(candidate)["content"] == _page("Room edit")
+    assert json.loads(candidate.payload)["course"]["chapters"][0]["activities"][0]["content"] == _page("Room edit")
     assert b"Fresh translation" in candidate.payload
     assert await db.run_sync(package_jobs.finalize_candidates, now=start + 399) == 0
     assert await db.run_sync(package_jobs.finalize_candidates, now=start + 400) == 1
@@ -341,8 +344,11 @@ async def test_due_candidate_survives_later_edit_without_periodic_worker(db, sou
         database.note_package_edit(db.sync_session, activity.course_id, origin="collab")
         await db.commit()
     _, first, second = await _versions(db)
+    assert first.status == "preparing" and second.status == "candidate"
+    assert await db.run_sync(package_jobs.finalize_candidates, now=clock.now) == 1
+    await db.commit()
     assert first.status == "queued" and _lesson(first)["content"] == _page("First quiet version")
-    assert second.status == "candidate" and _lesson(second)["content"] == _page("Second quiet version")
+    assert json.loads(second.payload)["course"]["chapters"][0]["activities"][0]["content"] == _page("Second quiet version")
     assert len(await _jobs(db)) == 2
 
 
@@ -476,3 +482,109 @@ def test_capture_runs_in_a_synchronous_session(clock):
             session.commit()
     finally:
         engine.dispose()
+
+
+async def test_recovered_history_is_ordered_and_deduplicated_by_save_time(
+    db, source, approved, clock, org, admin_user,
+):
+    course, _, _ = source
+    course.published = True
+    await db.commit()
+    course.name = "Older version recovered later"
+    await db.commit()
+    newest, older = await _versions(db)
+    older.created_at = clock.now - 30
+    older.origin = "recovered"
+    await db.commit()
+
+    async def history(**kwargs):
+        result = await package_jobs.read_packages(db, org.id, admin_user.id, **kwargs)
+        return [v["version"] for v in result["versions"]]
+
+    assert await history() == [newest.version, older.version]
+    assert await history(before=newest.id) == [older.version]
+    assert await history(before=older.id) == []
+    with pytest.raises(HTTPException, match="not_found"):
+        await history(before=older.id + 500)
+    # Reverting the latest version to the old content must still trigger a new save.
+    clock.now += 5
+    course.name = newest.course_name
+    await db.commit()
+    assert len(await _versions(db)) == 2
+    course.name = older.course_name
+    await db.commit()
+    saved = await _versions(db)
+    assert len(saved) == 3 and saved[-1].content_sha256 == older.content_sha256
+    saved[-1].created_at = newest.created_at
+    await db.commit()
+    assert await history(before=saved[-1].id) == [newest.version, older.version]
+
+
+async def test_multi_row_insert_detects_each_published_course(db, source, approved):
+    course, _, _ = source
+    records = []
+    for index in (110, 111):
+        uid = _uuid("course", index)
+        db.add(PackageClassification(org_id=course.org_id, course_uuid=uid))
+        records.append(course.model_dump(exclude={"id"}) | {
+            "course_uuid": uid, "name": f"Imported course {index}", "published": True,
+        })
+    result = await db.execute(insert(Course).values(records).returning(Course.course_uuid))
+    assert set(result.scalars()) == {row["course_uuid"] for row in records}
+    await db.commit()
+    assert sorted(_checked(v).course["name"] for v in await _versions(db)) == [
+        "Imported course 110", "Imported course 111",
+    ]
+
+
+async def test_quiet_period_defers_all_asset_io_and_a_missing_attachment_fails_closed(
+    db, source, approved, clock, monkeypatch,
+):
+    course, _, activity = source
+    reads = []
+    asset = b"image" * 400_000
+
+    def read(key):
+        reads.append(key)
+        return asset
+
+    monkeypatch.setattr(package_assets, "_read_file", read)
+    course.thumbnail_image, course.published = "image.png", True
+    await db.commit()
+    reads.clear()
+
+    async def edit(text):
+        clock.now += 10
+        activity.content = _page(text)
+        database.note_package_edit(db.sync_session, activity.course_id, origin="collab")
+        await db.commit()
+
+    async def finish():
+        clock.now += 300
+        assert await db.run_sync(package_jobs.finalize_candidates, now=clock.now) == 1
+        await db.commit()
+
+    for index in range(5):
+        await edit(f"edit {index}")
+    assert not reads
+    assert len((await _versions(db))[-1].payload) < 20_000
+    await finish()
+    assert len(reads) == 2 and len(await _jobs(db)) == 2
+    await edit("another edit")
+    await edit("edit 4")
+    await finish()
+    assert len(await _versions(db)) == 2
+    await edit("not available")
+    monkeypatch.setattr(package_assets, "_read_file", lambda _: (_ for _ in ()).throw(TimeoutError()))
+    await finish()
+    last = (await _versions(db))[-1]
+    assert last.status == "unsaved" and last.reason == "snapshot_unavailable" and last.payload is None
+
+
+async def test_unsupported_media_is_explained_without_exposing_content(db, source, approved):
+    course, _, activity = source
+    course.published = True
+    activity.content = _doc({"type": "blockH5P", "attrs": {"h5pUrl": "https://example.invalid/private"}})
+    await db.commit()
+    version, = await _versions(db)
+    assert version.reason == "unsupported_asset" and version.payload is None

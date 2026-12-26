@@ -37,6 +37,48 @@ spec:
               type: RuntimeDefault
           imagePullSecrets:
             - name: presenton-dockerhub
+          initContainers:
+            - name: prepare-course-directories
+              image: __API_IMAGE__
+              command: [__API_WORKDIR__/.venv/bin/python, -I, -B, -c]
+              args:
+                - |
+                  import os, re, stat
+
+                  def prepare(path):
+                      # Never traverse course data or follow a symlink.
+                      if not os.path.lexists(path):
+                          os.mkdir(path, 0o2770)
+                      fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                      try:
+                          info = os.fstat(fd)
+                          if info.st_uid == 0:
+                              if info.st_gid != 1001:
+                                  os.fchown(fd, -1, 1001)
+                              mode = stat.S_IMODE(info.st_mode) | 0o2070
+                              if mode != stat.S_IMODE(info.st_mode):
+                                  os.fchmod(fd, mode)
+                          elif info.st_uid != 1001 and (info.st_gid != 1001 or info.st_mode & 0o070 != 0o070):
+                              raise PermissionError("content_owner")
+                      finally:
+                          os.close(fd)
+
+                  prepare("/content/orgs")
+                  for name in os.listdir("/content/orgs"):
+                      if re.fullmatch(r"org_[A-Za-z0-9_-]+", name):
+                          path = "/content/orgs/" + name
+                          prepare(path)
+                          prepare(path + "/courses")
+              securityContext:
+                runAsNonRoot: false
+                runAsUser: 0
+                runAsGroup: 1001
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - {name: content, mountPath: /content}
           containers:
             - name: app
               image: __API_IMAGE__
@@ -61,6 +103,12 @@ spec:
                     secretKeyRef:
                       name: learnhouse-env
                       key: LEARNHOUSE_AUTH_JWT_SECRET_KEY
+                - name: LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef: {name: learnhouse-outline-r2, key: access-key-id, optional: true}
+                - name: LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef: {name: learnhouse-outline-r2, key: secret-access-key, optional: true}
                 - name: LEARNHOUSE_CONTENT_DELIVERY_TYPE
                   value: filesystem
                 - name: PYTHONDONTWRITEBYTECODE

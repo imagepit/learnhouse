@@ -1,4 +1,5 @@
 """Org-admin course archives. Never serve the instructor ZIP over HTTP."""
+import unicodedata
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Response
@@ -51,7 +52,8 @@ class SelectedVersion(Command):
     @field_validator("draft_name")
     @classmethod
     def safe_name(cls, name):
-        if not name.strip() or "://" in name or name.startswith(("/", "~", "\\")) or not name.isprintable():
+        if (not name.strip() or "://" in name or name.strip().startswith(("/", "~", "\\"))
+                or any(unicodedata.category(c) in {"Cc", "Cs", "Zl", "Zp"} for c in name)):
             raise ValueError("invalid_draft_name")
         return name.strip()
 

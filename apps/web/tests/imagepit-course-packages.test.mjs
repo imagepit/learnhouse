@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { Window } from 'happy-dom'
-import { coursePackageClient, isPackageAdmin } from '../services/courses/coursePackages.ts'
+import { coursePackageClient, isPackageAdmin, packageAdminScope } from '../services/courses/coursePackages.ts'
 
 const browser = new Window({ url: 'http://localhost/' })
 const storage = browser.sessionStorage
@@ -163,7 +163,11 @@ async function mountScreen() {
   const props = { orgId: 4, actorId: 1, orgslug: 'demo', token: 'session', onClose() {} }
   await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Screen, props))))
   return {
-    host,
+    host, act,
+    renew: async () => {
+      await act(async () => root.render(createElement(I18nextProvider, { i18n },
+        createElement(Screen, { ...props, token: 'renewed' }))))
+    },
     click: async text => {
       const button = Array.from(host.querySelectorAll('button')).find(item => item.textContent === text)
       expect(button?.disabled).toBe(false)
@@ -191,7 +195,7 @@ test('screen distinguishes empty history, read errors and permission loss', asyn
 
 test('screen checks a deleted course version and cancellation creates no draft', async () => {
   const selected = { ...selection, course_name: selection.draft_name, created_at: 100,
-    course_uuid: 'course_deleted', category: 'annual', origin: 'manual', status: 'completed' }
+    course_uuid: 'course_deleted', category: 'annual', origin: 'recovered', status: 'completed' }
   const requests = []
   let expired = true
   globalThis.fetch = async (_, init) => {
@@ -204,6 +208,7 @@ test('screen checks a deleted course version and cancellation creates no draft',
   }
   const { host, click, close } = await mountScreen()
   try {
+    expect(host.textContent).toContain('Google ドライブから履歴を復旧')
     await click('復元する版を選ぶ')
     await click('復元前に確認')
     expect(host.textContent).toContain('確認の有効期限が切れました')
@@ -220,4 +225,97 @@ test('screen checks a deleted course version and cancellation creates no draft',
   } finally {
     await close()
   }
+})
+
+
+test('a pending login or a transition between organizations cannot reuse the open package screen', () => {
+  const session = { roles: [4, 5].map(id => ({ org: { id }, role: { id: 1 } })) }
+  expect(packageAdminScope('loading', session, 'a', 'a', 4, 1)).toBeNull()
+  expect(packageAdminScope('authenticated', session, 'a', 'b', 4, 1)).toBeNull()
+  expect(packageAdminScope('authenticated', session, 'b', 'b', 5, undefined)).toBeNull()
+  const old = packageAdminScope('authenticated', session, 'a', 'a', 4, 1)
+  expect(old).toBeTruthy()
+  expect(packageAdminScope('authenticated', session, 'b', 'b', 5, 1)).not.toEqual(old)
+})
+
+const sampleVersion = { ...selection, course_name: 'TypeScript　基礎', created_at: 99,
+  course_uuid: 'course_deleted', category: 'annual', origin: 'manual', status: 'completed' }
+
+test('confirmation preserves Japanese spacing and the approved identifiers through the draft editor link', async () => {
+  const requests = []
+  globalThis.fetch = async (_, init) => {
+    if (init.method === 'GET') return Response.json({ ...catalog, versions: [sampleVersion] })
+    const args = JSON.parse(init.body)
+    requests.push(args)
+    if (args.action === 'restore') return Response.json({ ...saved, created_at: 103, updated_at: 104 })
+    return Response.json({ ...args, kind: 'check', status: 'verified', created_at: 101, updated_at: 102,
+      expires_at: Date.now() / 1000 + 300, summary: { restore_operation_id: saved.operation_id,
+        review: ['auto_grading'], review_items: [{ setting: 'auto_grading', chapter: 2, activity: 3 }] } })
+  }
+  const { host, click, close } = await mountScreen()
+  try {
+    await click('復元する版を選ぶ')
+    await click('復元前に確認')
+    expect(host.textContent).toContain('第2章・アクティビティ3　自動採点を再設定')
+    await click('非公開の下書きを作成')
+    expect(requests[1]).toEqual({ ...restore, draft_name: 'TypeScript　基礎', check_id: requests[0].operation_id })
+    expect(host.querySelector('a[href*="/dash/courses/course/new/content"]')).toBeTruthy()
+  } finally { await close() }
+})
+
+test('more history requested while polling is loaded once when the response arrives', async () => {
+  const interval = browser.setInterval
+  let poll
+  browser.setInterval = (fn, ms, ...args) => {
+    if (ms === 3000) { poll = fn; return 0 }
+    return interval.call(browser, fn, ms, ...args)
+  }
+  const first = { ...catalog, versions: [sampleVersion], next_before: 41 }
+  let unblock
+  let pages = 0
+  let pause = false
+  globalThis.fetch = async url => {
+    if (String(url).includes('?before=41')) {
+      pages++
+      return Response.json({ ...catalog, versions: [{ ...sampleVersion, version: id(), course_name: '古い教材' }] })
+    }
+    if (pause) await new Promise(resolve => { unblock = resolve })
+    return Response.json(first)
+  }
+  const { act, host, click, close } = await mountScreen()
+  try {
+    pause = true
+    await act(async () => poll())
+    await click('以前の履歴を表示')
+    pause = false
+    await act(async () => unblock())
+    expect(host.textContent).toContain('古い教材')
+    await act(async () => poll())
+    expect(pages).toBe(1)
+  } finally {
+    browser.setInterval = interval
+    await close()
+  }
+})
+
+test('token renewal releases pending controls and a manual-only site can apply its destination', async () => {
+  let complete
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/operations/')) return Response.json({ ...requests[0], kind: 'settings', status: 'completed' })
+    if (init.method === 'GET') return Response.json({ ...catalog, settings: { ...catalog.settings, destination_assigned: true } })
+    const args = JSON.parse(init.body)
+    requests.push(args)
+    await new Promise(resolve => { complete = resolve })
+    return Response.json({ ...args, kind: 'settings', status: 'completed' })
+  }
+  const { host, click, renew, close, act } = await mountScreen()
+  try {
+    await click('保存設定')
+    await click('現在の設定を承認して適用')
+    expect(requests[0].enabled).toBe(false)
+    await renew()
+    await act(async () => complete())
+    expect([...host.querySelectorAll('button')].find(b => b.textContent === '自動保存を有効にする')?.disabled).toBe(false)
+  } finally { await close() }
 })

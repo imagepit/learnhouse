@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, tuple_
 from sqlalchemy.orm import Session, undefer
 from sqlalchemy.util.concurrency import await_only, in_greenlet
 
@@ -24,7 +24,7 @@ from src.db.organizations import Organization
 from src.db.user_organizations import UserOrganization
 from src.services.courses.transfer.package_assets import collect_assets
 from src.services.courses.transfer.package_check import check_package
-from src.services.courses.transfer.package_export import collect_course
+from src.services.courses.transfer.package_export import CourseSnapshot, collect_course
 from src.services.courses.transfer.package_format import (
     PackageError,
     build_package,
@@ -76,6 +76,29 @@ def _build_checked_snapshot(snapshot, version_id: str, revision: str, now: float
     return archive, checked
 
 
+_SNAPSHOT_ERRORS = (PackageError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError)
+
+
+def _snapshot_reason(error):
+    if isinstance(error, PackageError) and error.code in {"unsupported_asset", "external_asset"}:
+        return "unsupported_asset"
+    return "snapshot_unavailable"
+
+
+def _build_snapshot(snapshot, version_id, revision, now):
+    if in_greenlet():
+        return await_only(asyncio.to_thread(_build_checked_snapshot, snapshot, version_id, revision, now))
+    return _build_checked_snapshot(snapshot, version_id, revision, now)
+
+
+def _candidate_data(snapshot):
+    # Only the registry needed to resolve images is retained in the private candidate.
+    # Course/translation rows are frozen at edit time, files at finalization.
+    images = {uid: {"outline": {"images": (meta.get("outline") or {}).get("images", {})}}
+              for uid, meta in snapshot.metadata.items() if meta.get("outline")}
+    return canonical({"course": snapshot.course, "metadata": images})
+
+
 def capture(
     session: Session,
     *,
@@ -117,7 +140,7 @@ def capture(
     # A later edit can arrive before the periodic worker. Preserve the prior
     # candidate if its quiet period has already elapsed.
     if candidate is not None and candidate.ready_at <= now:
-        _package_save_job(session, candidate, now=now)
+        candidate.status = "preparing"
         session.flush()
         candidate = None
 
@@ -131,27 +154,25 @@ def capture(
     revision = version_id
     payload = None
     sha256 = content_sha256 = ""
+    deferred = origin == "collab"
     try:
         snapshot = collect_course(session, org_id=org_id, course_id=course_id)
         revision = digest(canonical(snapshot.course))
-        # SQLAlchemy calls this synchronously inside its async bridge. Keep
-        # storage I/O and ZIP validation off the application event loop.
-        if in_greenlet():
-            archive, checked = await_only(asyncio.to_thread(_build_checked_snapshot, snapshot, version_id, revision, now))
+        if deferred:
+            payload = _candidate_data(snapshot)
+            if candidate is not None and candidate.revision == revision:
+                return None
         else:
-            archive, checked = _build_checked_snapshot(snapshot, version_id, revision, now)
-        sha256 = checked.sha256
-        content_sha256 = checked.manifest["content_sha256"]
-        payload = archive
-    except (PackageError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
-        reason = "snapshot_unavailable"
+            payload, checked = _build_snapshot(snapshot, version_id, revision, now)
+            sha256 = checked.sha256
+            content_sha256 = checked.manifest["content_sha256"]
+    except _SNAPSHOT_ERRORS as error:
+        reason = _snapshot_reason(error)
 
-    deferred = origin == "collab"
-    if deferred and candidate is not None and content_sha256 and candidate.content_sha256 == content_sha256:
-        return None
-
+    # A missing entry recovered from Drive gets a new id irrespective of age.
     latest = session.scalars(
-        versions.where(PackageVersion.status != "candidate").order_by(PackageVersion.id.desc()).limit(1)
+        versions.where(PackageVersion.status != "candidate")
+        .order_by(PackageVersion.created_at.desc(), PackageVersion.id.desc()).limit(1)
     ).first()
     if candidate is not None:
         session.delete(candidate)
@@ -166,7 +187,7 @@ def capture(
         year=classification.year if classification else None,
         destination=settings.destination if settings else None,
         generation=settings.generation if settings else 0,
-        content_sha256=content_sha256, sha256=sha256, size=len(payload) if payload else 0, payload=payload,
+        content_sha256=content_sha256, sha256=sha256, size=len(payload) if payload and not deferred else 0, payload=payload,
         status="candidate" if deferred else ("unsaved" if reason else "queued"), reason=reason,
         ready_at=now + _PACKAGE_QUIET_SECONDS if deferred else now, actor_id=actor_id if manual else None,
     )
@@ -178,18 +199,33 @@ def capture(
 
 
 def finalize_candidates(session: Session, *, now: float) -> int:
-    """Reserve due candidates using their frozen payloads and settings."""
+    """Build one due version per pass so materialization has bounded memory."""
     session.flush()
-    candidates = session.scalars(
-        select(PackageVersion)
-        .where(PackageVersion.status == "candidate", PackageVersion.ready_at <= now)
-        .order_by(PackageVersion.ready_at, PackageVersion.id)
+    version = session.scalars(
+        select(PackageVersion).options(undefer(PackageVersion.payload))
+        .where(PackageVersion.status.in_(("candidate", "preparing")), PackageVersion.ready_at <= now)
+        .order_by(PackageVersion.ready_at, PackageVersion.id).limit(1)
         .with_for_update(skip_locked=True)
         .execution_options(populate_existing=True)
-    ).all()
-    for version in candidates:
-        _package_save_job(session, version, now=now)
-    return len(candidates)
+    ).first()
+    if version is None:
+        return 0
+    try:
+        frozen = CourseSnapshot(org_uuid=version.org_uuid, **json.loads(version.payload))
+        archive, checked = _build_snapshot(frozen, version.version, version.revision, version.created_at)
+        version.content_sha256 = checked.manifest["content_sha256"]
+        previous = session.scalar(select(PackageVersion.content_sha256).where(
+            PackageVersion.org_id == version.org_id, PackageVersion.course_uuid == version.course_uuid,
+            tuple_(PackageVersion.created_at, PackageVersion.id) < (version.created_at, version.id),
+        ).order_by(PackageVersion.created_at.desc(), PackageVersion.id.desc()).limit(1))
+        if version.content_sha256 == previous:
+            session.delete(version)
+            return 1
+        version.payload, version.size, version.sha256 = archive, len(archive), checked.sha256
+    except _SNAPSHOT_ERRORS as error:
+        version.payload, version.reason = None, _snapshot_reason(error)
+    _package_save_job(session, version, now=now)
+    return 1
 
 
 # Administrative commands. All surfaces use this transaction boundary.
@@ -258,7 +294,7 @@ def operation_view(job):
         "expires_at", "draft_name", "course_uuid",
     )}
     public = {"enabled", "generation", "category", "year", "version", "counts", "review", "excluded",
-              "published", "public", "operation_id", "restore_operation_id"}
+              "published", "public", "operation_id", "restore_operation_id", "review_items"}
     view["summary"] = {key: value for key, value in (job.summary or {}).items() if key in public} or None
     return view
 
@@ -271,15 +307,23 @@ async def read_packages(db, org_id, actor, *, operation_id=None, before=None):
         return operation_view(job)
     config = await _settings(db, org_id)
     uuid = await _one(db, select(Organization.org_uuid).where(Organization.id == org_id))
+    destination = destination_for(uuid)
+    needs_approval = bool(config and config.enabled and not await _admin(db, org_id, config.approved_by))
     courses = (await db.execute(select(Course.course_uuid, Course.name, Course.published,
         PackageClassification.category, PackageClassification.year).outerjoin(PackageClassification, and_(
             PackageClassification.org_id == org_id, PackageClassification.course_uuid == Course.course_uuid,
         )).where(Course.org_id == org_id).order_by(Course.name, Course.id))).mappings().all()
     query = select(PackageVersion, PackageJob.operation_id).outerjoin(PackageJob, and_(
         PackageJob.org_id == org_id, PackageJob.version == PackageVersion.version, PackageJob.kind == "save",
-    )).where(PackageVersion.org_id == org_id).order_by(PackageVersion.id.desc()).limit(51)
+    )).where(PackageVersion.org_id == org_id).order_by(
+        PackageVersion.created_at.desc(), PackageVersion.id.desc(),
+    ).limit(51)
     if before:
-        query = query.where(PackageVersion.id < before)
+        timestamp = await _one(db, select(PackageVersion.created_at).where(
+            PackageVersion.org_id == org_id, PackageVersion.id == before,
+        ))
+        _require(timestamp is not None, "not_found", 404)
+        query = query.where(tuple_(PackageVersion.created_at, PackageVersion.id) < (timestamp, before))
     rows = (await db.execute(query)).all()
     versions = [dict(operation_id=key, **{k: getattr(v, k) for k in (
         "version", "course_uuid", "course_name", "category", "year", "created_at", "origin", "size",
@@ -291,8 +335,9 @@ async def read_packages(db, org_id, actor, *, operation_id=None, before=None):
     return {
         "settings": {"enabled": bool(config and config.enabled), "scope": "published",
                      "generation": config.generation if config else 0,
+                     "destination_assigned": bool(destination), "needs_approval": needs_approval,
                      "destination_ready": bool(config and config.destination
-                                               and config.destination == destination_for(uuid))},
+                                               and config.destination == destination)},
         "courses": [dict(c) for c in courses], "versions": versions,
         "next_before": rows[49][0].id if len(rows) > 50 else None,
         "operations": [operation_view(j) for j in own],
@@ -315,7 +360,8 @@ async def _approved(db, job, version, config, now):
     prior = await _job(db, job.org_id, job.check_id)
     _require(prior and prior.kind == "check" and prior.status == "verified"
              and prior.actor_id == job.actor_id and prior.version == version.version
-             and prior.expires_at > now and prior.summary["restore_operation_id"] == job.operation_id
+             and prior.expires_at > (job.created_at if job.created_at is not None else now)
+             and prior.summary["restore_operation_id"] == job.operation_id
              and prior.summary["binding"] == _check_signature(
                  version, job.actor_id, job.draft_name, config.generation), "check_required")
 
@@ -335,17 +381,18 @@ async def _retry_save(db, job, config, key, now):
         version.category, version.year = label.category, label.year
     version.destination, version.generation = config.destination, config.generation
     version.status, version.reason, version.ready_at = "queued", None, now
+    old.attempt = 0
     _event(old, "queued", now)
     job.version, job.summary = old.version, {"operation_id": old.operation_id}
 
 
 async def package_command(db, org_id, actor, action, values):
     """Reserve the request once. A conflicting actor or parameter set cannot adopt it."""
-    now = time.time()
     await authorize_packages(db, org_id, actor)
     # Serialize command reservations without blocking foreign-key checks on new snapshots.
     uuid = await _one(db, select(Organization.org_uuid).where(Organization.id == org_id)
                       .with_for_update(key_share=True))
+    now = time.time()
     key = values["operation_id"]
     signature = digest(canonical([action, org_id, actor, values]))
     existing = await _job(db, org_id, key)

@@ -417,6 +417,20 @@ def collect_course(session: Session, *, org_id: int, course_id: int) -> CourseSn
             entry = _pick(activity, _ACTIVITY)
             if entry["activity_sub_type"] not in _ACTIVITY_TYPES.get(entry["activity_type"], ()):
                 raise PackageError("unsupported_activity", path)
+            meta = activity["extra_metadata"] or {}
+            # Outline identifiers and synchronization settings are not portable.
+            # Keep only the display mode and the existing executable-example opt-in.
+            if entry["activity_type"] == "TYPE_VIDEO" and any(meta.get(k) for k in ("captions", "chapters", "thumbnail")):
+                raise PackageError("unsupported_asset", path)
+            if entry["activity_sub_type"] == "SUBTYPE_DYNAMIC_PAGE":
+                document_id = (meta.get("outline") or {}).get("documentId")
+                display = {}
+                if meta.get("reader_layout") == "sections":
+                    display["reader_layout"] = "sections"
+                if meta.get("executable_examples") is True or (isinstance(document_id, str) and document_id):
+                    display["executable_examples"] = True
+                if display:
+                    entry["display"] = display
             entry["order"] = item["order"]
             entry["content"] = _document(strip_comment_marks(entry["content"]))
             entry["details"] = _document(entry["details"])

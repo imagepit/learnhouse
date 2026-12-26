@@ -46,6 +46,7 @@ const reasons: Record<string, string> = {
   permission_denied: 'destination',
   storage_full: 'destination',
   snapshot_unavailable: 'snapshot',
+  unsupported_asset: 'unsupported',
   settings_changed: 'settingsChanged',
   autosave_disabled: 'autosaveDisabled',
   check_required: 'checkRequired',
@@ -63,12 +64,13 @@ const reasons: Record<string, string> = {
   permission_revoked: 'access',
 }
 
-const reviewKeys = ['calendar', 'deadlines', 'groups', 'external_grading', 'notifications', 'sync', 'publication']
+const reviewKeys = ['calendar', 'deadlines', 'groups', 'external_grading', 'auto_grading', 'ai_grading', 'notifications', 'sync', 'publication']
 const excludedKeys = ['enrollments', 'progress', 'submissions', 'grades', 'credentials', 'permissions']
 const countKeys = ['chapters', 'activities', 'tasks', 'assets', 'assignments', 'required', 'languages']
 
 function statusInfo(status: string, save: boolean): [string, Status] {
   switch (status) {
+    case 'preparing':
     case 'candidate': return ['candidate', 'warning']
     case 'queued':
     case 'running': return [save ? 'savePending' : 'pending', 'info']
@@ -111,7 +113,12 @@ const localizedList = (items: string[], known: string[], namespace: string, t: T
 function RestoreSummary({ operation, t }: { operation: PackageOperation; t: Translate }) {
   const summary = operation.summary
   const counts = summary?.counts ?? {}
-  const review = localizedList(summary?.review ?? [], reviewKeys, 'review', t)
+  const details = (summary?.review_items ?? []).filter(({ setting }) => reviewKeys.includes(setting))
+  const review = details.length ? details.map(({ setting, chapter, activity }) => {
+    const label = t(`review.${setting}`)
+    if (!chapter) return label
+    return activity ? t('review.activity', { chapter, activity, label }) : t('review.chapter', { chapter, label })
+  }) : localizedList(summary?.review ?? [], reviewKeys, 'review', t)
   const excluded = localizedList(
     Array.from(new Set([...(summary?.excluded ?? []), 'enrollments', 'grades'])), excludedKeys, 'excluded', t
   )
@@ -285,6 +292,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
   const commandLock = useRef(false)
   const refreshing = useRef(false)
   const wantedPages = useRef(1)
+  const older = useRef<{ cursor: number; pages: number; rows: PackageVersion[]; next: number | null } | null>(null)
   const revision = useRef(0)
   const recovery = useRef<CheckAttempt | null>(null)
 
@@ -296,6 +304,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
       revoked.current = true
       recovery.current = null
       selectButton.current = null
+      older.current = null
       setCatalog(null)
       setTracked([])
       setSelection(null)
@@ -307,7 +316,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
     }
   }, [owns])
 
-  const refresh = useCallback(async (id: number, pages = wantedPages.current) => {
+  const refresh = useCallback(async (id: number, poll = false) => {
     if (!owns(id) || refreshing.current) return
     refreshing.current = true
     try {
@@ -315,11 +324,23 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
       if (!owns(id)) return
       const versions = [...first.versions]
       let before = first.next_before
-      for (let page = 1; page < pages && before != null; page++) {
+      // Reuse settled pages while the first page still ends at the same cursor.
+      // Read the requested depth after each await to honor clicks during polling.
+      let page = 1
+      const cached = older.current
+      if (poll && cached && cached.cursor === before && cached.rows.every(row => row.status === 'completed')) {
+        versions.push(...cached.rows)
+        before = cached.next
+        page = cached.pages
+      }
+      for (; page < wantedPages.current && before != null; page++) {
         const next = await client.list(before)
         if (!owns(id)) return
         versions.push(...next.versions)
         before = next.next_before
+      }
+      older.current = first.next_before == null ? null : {
+        cursor: first.next_before, pages: page, rows: versions.slice(first.versions.length), next: before,
       }
       setCatalog({ ...first, versions, next_before: before })
       setNow(nowInSeconds())
@@ -371,6 +392,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
     } finally {
       if (owns(id)) {
         commandLock.current = false
+        setBusy(null)
         setCheckingRecovery(false)
       }
     }
@@ -380,7 +402,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
     const id = ++epoch.current
     void refresh(id)
     void resume(id)
-    const timer = window.setInterval(() => void refresh(id), POLL_MS)
+    const timer = window.setInterval(() => void refresh(id, true), POLL_MS)
     return () => {
       epoch.current = id + 1
       refreshing.current = false
@@ -461,7 +483,9 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
       } else if (command.action === 'save' || command.action === 'retry') {
         showTab('history')
         const key = command.action === 'save' ? 'settings.saveQueued' : 'settings.retryQueued'
-        setNotice(result.reason ? { key: reasonKey(result.reason), error: true } : { key })
+        const reason = result.reason === 'destination_missing' && catalog?.settings.destination_assigned
+          ? 'settings.applyDestination' : reasonKey(result.reason)
+        setNotice(result.reason ? { key: reason, error: true } : { key })
       } else if (command.action === 'classify' || command.action === 'settings') {
         setNotice({ key: command.action === 'classify' ? 'settings.classificationSaved' : 'settings.settingsSaved' })
       }
@@ -492,7 +516,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
   const sameVersion = !!selectedVersion && selectedVersion.status === 'completed' && selectedVersion.sha256 === selection?.version.sha256
   const draftName = selection?.name.trim() ?? ''
   const validName = !!draftName && Array.from(draftName).length <= 150 &&
-    !/^[/\\~]|:\/\/|[\p{Cc}\p{Cs}]/u.test(draftName)
+    !/^[/\\~]|:\/\/|[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(draftName)
   const expired = check?.status === 'verified' && (!expires || expires <= now)
   const settingsChanged = !!check && selection?.checkGeneration !== catalog?.settings.generation
   const ready = check?.status === 'verified' && !!check.summary?.restore_operation_id &&
@@ -512,7 +536,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
   }
 
   const more = () => {
-    if (refreshing.current || !catalog?.next_before) return
+    if (moreBusy || !catalog?.next_before) return
     wantedPages.current++
     setMoreBusy(true)
     void refresh(epoch.current)
@@ -686,13 +710,15 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
                                 </div>
                                 <div className="flex flex-wrap gap-x-1.5">
                                   <dt className={muted}>{t('history.origin')}</dt>
-                                  <dd>{t(`origin.${['manual', 'publish', 'edit', 'collab'].includes(version.origin) ? version.origin : 'unknown'}`)}</dd>
+                                  <dd>{t(`origin.${['manual', 'publish', 'edit', 'collab', 'recovered'].includes(version.origin) ? version.origin : 'unknown'}`)}</dd>
                                 </div>
                               </dl>
                               <p className="break-all text-lh-meta text-lh-fg-muted">{t('history.version', { version: version.version })}</p>
                               {version.operation_id && <OperationId id={version.operation_id} t={t} />}
                               {version.reason && <p className="text-lh-ui text-lh-warning-ink">{
-                                version.reason === 'snapshot_unavailable' ? t('history.noSnapshot') : t(reasonKey(version.reason))
+                                version.reason === 'snapshot_unavailable' ? t('history.noSnapshot') :
+                                  version.reason === 'destination_missing' && catalog.settings.destination_assigned
+                                    ? t('settings.applyDestination') : t(reasonKey(version.reason))
                               }</p>}
                             </div>
                             {version.status === 'completed' && (
@@ -702,7 +728,7 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
                               </Button>
                             )}
                             {(version.status === 'failed' || version.status === 'unsaved') && version.operation_id &&
-                              version.reason !== 'snapshot_unavailable' && (
+                              version.reason !== 'snapshot_unavailable' && version.reason !== 'unsupported_asset' && (
                                 <Button size="sm" disabled={blocked} onClick={() => {
                                   if (version.operation_id) void submit({ action: 'retry', target_operation_id: version.operation_id })
                                 }}>{t('history.retrySave')}</Button>
@@ -719,11 +745,20 @@ export default function CoursePackages({ orgId, orgslug, token, actorId, onClose
                 <Panel padded className="space-y-3">
                   <h2 className={heading}>{t('settings.title')}</h2>
                   <p className={muted}>{t('settings.description')}</p>
-                  {!catalog.settings.destination_ready && <p className="text-lh-ui text-lh-warning-ink">{t('settings.destinationMissing')}</p>}
+                  {!catalog.settings.destination_ready && <p className="text-lh-ui text-lh-warning-ink">
+                    {t(catalog.settings.destination_assigned ? 'settings.applyDestination' : 'settings.destinationMissing')}
+                  </p>}
+                  {catalog.settings.needs_approval && <p className="text-lh-ui text-lh-warning-ink">{t('settings.approvalNeeded')}</p>}
                   <div className="flex flex-wrap items-center gap-3">
                     <StatusPill dot status={catalog.settings.enabled ? 'success' : 'neutral'}>
                       {t(catalog.settings.enabled ? 'settings.enabled' : 'settings.disabled')}
                     </StatusPill>
+                    {(catalog.settings.needs_approval || (!catalog.settings.destination_ready && catalog.settings.destination_assigned)) && (
+                      <Button disabled={blocked} loading={busy === 'settings'}
+                        onClick={() => void submit({ action: 'settings', enabled: catalog.settings.enabled })}>
+                        {t('settings.apply')}
+                      </Button>
+                    )}
                     <Button disabled={blocked} loading={busy === 'settings'}
                       onClick={() => void submit({ action: 'settings', enabled: !catalog.settings.enabled })}>
                       {t(catalog.settings.enabled ? 'settings.disable' : 'settings.enable')}

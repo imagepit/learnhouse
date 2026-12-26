@@ -151,6 +151,8 @@ async def test_private_archive_round_trip_and_restart(surface, subject, db, engi
 
 async def test_unsaved_version_can_retry_after_configuration(surface, db, subject, monkeypatch):
     client, _, path = surface
+    config = (await _list(surface))["settings"]
+    assert config["destination_assigned"] and not config["destination_ready"]
     save = await _send(surface, "save", course_uuid=subject)
     assert save["reason"] == "destination_missing"
     retry = {"target_operation_id": save["operation_id"]}
@@ -171,7 +173,8 @@ async def test_unsaved_version_can_retry_after_configuration(surface, db, subjec
     current = await jobs.claim_transfer(db, now=time.time())
     await _finish(db, current)
     await _send(surface, "retry", 409, **retry)
-    for name in (" ", "https://example.invalid", "/local", "bad\nname"):
+    await _send(surface, "check", draft_name="TypeScript　基礎", version=save["version"], sha256=ticket["sha256"])
+    for name in (" ", "https://example.invalid", "/local", " /local", "bad\nname", "bad\u2028name"):
         await _send(surface, "check", 422, draft_name=name, version=save["version"], sha256=ticket["sha256"])
     monkeypatch.setenv("LEARNHOUSE_PACKAGE_DESTINATIONS", "not-json")
     assert not (await _list(surface))["settings"]["destination_ready"]
@@ -218,11 +221,13 @@ async def test_preflight_expires_and_configuration_changes_invalidate_confirmati
     args = dict(selected, check_id=preflight["operation_id"],
                 operation_id=result["summary"]["restore_operation_id"])
     await _send(surface, "restore", **args)
-    assert await jobs.claim_transfer(db, now=result["expires_at"] + 1) == {"rejected": True}
-    assert (await _list(surface))["operations"][0]["reason"] == "check_required"
+    # An accepted restore may wait in the Drive queue past the preflight expiry.
+    restore = await jobs.claim_transfer(db, now=result["expires_at"] + 1)
+    await _finish(db, restore, now=result["expires_at"] + 2, raw=ticket["payload"])
+    assert (await _list(surface))["operations"][0]["status"] == "completed"
     await _send(surface, "check", **selected)
     await _send(surface, "settings", enabled=False)
     assert await jobs.claim_transfer(db, now=now) == {"rejected": True}
     assert (await _list(surface))["operations"][0]["reason"] == "check_required"
     await _send(surface, "check", 409, **(selected | {"sha256": "0" * 64}))
-    assert len((await db.execute(select(Course))).scalars().all()) == 1
+    assert len((await db.execute(select(Course))).scalars().all()) == 2

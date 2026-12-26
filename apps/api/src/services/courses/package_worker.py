@@ -123,7 +123,7 @@ async def _settle(db, root, job, version, clock):
     return (await jobs._job(db, identity["org_id"], identity["operation_id"])).status
 
 
-async def run_once(root: Path, *, factory=_async_session_factory, clock=time.time, batch=8):
+async def run_once(root: Path, *, factory=_async_session_factory, clock=time.time, batch=1):
     """Process receipts before staging new work. An empty queue is a successful pass."""
     root = _path(root)
     _valid(root.is_dir() and root != root.parent)
@@ -145,7 +145,13 @@ async def run_once(root: Path, *, factory=_async_session_factory, clock=time.tim
                 continue
             if status not in ("expired", "pending"):
                 counts["failed" if status == "failed" else "received"] += 1
-    for _ in range(batch):
+    # A single Drive process drains this queue serially. Do not start the lease
+    # of the next job while its predecessor is still waiting for a receipt.
+    async with factory() as db:
+        active = (await db.execute(select(PackageJob.id).where(
+            PackageJob.status == "running", PackageJob.lease_until > clock(),
+        ))).all()
+    for _ in range(max(0, batch - len(active))):
         async with factory() as db:
             ticket = await jobs.claim_transfer(db, now=clock())
             if not ticket:
