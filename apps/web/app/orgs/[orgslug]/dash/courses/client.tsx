@@ -35,6 +35,8 @@ import { asArray } from '@services/utils/ts/requests'
 import { getUserGroups, getUserGroupResources } from '@services/usergroups/usergroups'
 import { searchMatchesAny } from '@/lib/search/normalize'
 import { queryKeys } from '@/lib/query/keys'
+import { Button } from '@/design'
+import { isPackageAdmin } from '@services/courses/coursePackages'
 import { DashCourse, runPool, usePatchCourseInCache } from './_components/courseActions'
 import {
   COURSE_ROW_GRID,
@@ -45,6 +47,7 @@ import {
   CourseRowSkeleton,
 } from './_components/courseItems'
 import CourseCreationModals, { type CreationType } from './_components/CourseCreationModals'
+import CoursePackages from './_components/CoursePackages'
 import CourseCreationTypeSelector from '@components/Objects/Modals/Course/Create/CourseCreationTypeSelector'
 import { usePlan } from '@components/Hooks/usePlan'
 
@@ -83,6 +86,20 @@ function CoursesHome({ orgslug }: { orgslug: string }) {
   const orgId = org?.id as number | undefined
   const session = useLHSession() as any
   const accessToken = session?.data?.tokens?.access_token
+  // IMAGEPIT: 教材パッケージを開けるのはこの組織のAdminだけ。利用者の切替時に履歴を閉じる。
+  const actorId: number | string | undefined = session?.data?.user?.id
+  const packageScope = session?.status === 'authenticated' && org?.slug === orgslug &&
+    orgId !== undefined && !!actorId && (typeof actorId === 'number' || typeof actorId === 'string') &&
+    isPackageAdmin(session.data, orgId) ? JSON.stringify([orgslug, orgId, actorId]) : null
+  const [packageView, setPackageView] = useState<{ scope: string | null; open: boolean; denied?: { token: string | undefined } }>({
+    scope: packageScope, open: false,
+  })
+  const packageButton = React.useRef<HTMLButtonElement>(null)
+  const returnToPackageButton = React.useRef(false)
+  if (packageView.scope !== packageScope) {
+    setPackageView({ scope: packageScope, open: false })
+  }
+  const showPackageEntry = !!packageScope && (!packageView.denied || packageView.denied.token !== accessToken)
   const { isAdmin: isAdminStatus } = useAdminStatus()
   const isAdmin = !!isAdminStatus
   const patchCourses = usePatchCourseInCache(orgslug)
@@ -319,6 +336,31 @@ function CoursesHome({ orgslug }: { orgslug: string }) {
 
   const loading = isLoading || (!coursesData && !!accessToken && isCoursesEnabled)
 
+  React.useEffect(() => {
+    if (packageView.open || !returnToPackageButton.current) return
+    returnToPackageButton.current = false
+    packageButton.current?.focus()
+  }, [packageView.open])
+
+  if (packageScope && packageView.scope === packageScope && packageView.open && orgId !== undefined && actorId !== undefined) {
+    return (
+      <FeatureGate feature="courses" orgslug={orgslug} context="dashboard">
+        <CoursePackages
+          key={packageScope}
+          orgId={orgId}
+          orgslug={orgslug}
+          token={accessToken}
+          actorId={actorId}
+          onClose={(accessLost) => {
+            returnToPackageButton.current = !accessLost
+            setPackageView({ scope: packageScope, open: false, denied: accessLost ? { token: accessToken } : undefined })
+            refresh()
+          }}
+        />
+      </FeatureGate>
+    )
+  }
+
   return (
     <FeatureGate feature="courses" orgslug={orgslug} context="dashboard">
       <div className="flex w-full">
@@ -328,19 +370,26 @@ function CoursesHome({ orgslug }: { orgslug: string }) {
             title={t('dashboard.courses.title')}
             subtitle={t('dashboard.courses.home.subtitle')}
             actions={
-              <AuthenticatedClientElement checkMethod="roles" action="create" ressourceType="courses" orgId={orgId!}>
-                <CourseCreationModals
-                  orgslug={orgslug}
-                  orgId={orgId!}
-                  open={createOpen}
-                  onOpenChange={setCreateOpen}
-                  limitReached={courseLimitReached}
-                  limit={courseLimit}
-                  onCreated={refresh}
-                  newCourseButton={newCourseButton}
-                  startRequest={startRequest}
-                />
-              </AuthenticatedClientElement>
+              <>
+                {showPackageEntry && (
+                  <Button ref={packageButton} onClick={() => setPackageView({ scope: packageScope, open: true })}>
+                    {t('imagepit.packages.title')}
+                  </Button>
+                )}
+                <AuthenticatedClientElement checkMethod="roles" action="create" ressourceType="courses" orgId={orgId!}>
+                  <CourseCreationModals
+                    orgslug={orgslug}
+                    orgId={orgId!}
+                    open={createOpen}
+                    onOpenChange={setCreateOpen}
+                    limitReached={courseLimitReached}
+                    limit={courseLimit}
+                    onCreated={refresh}
+                    newCourseButton={newCourseButton}
+                    startRequest={startRequest}
+                  />
+                </AuthenticatedClientElement>
+              </>
             }
           />
 

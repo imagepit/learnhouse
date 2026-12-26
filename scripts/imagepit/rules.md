@@ -132,6 +132,10 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-122 | 過去の教材版をDrive側の照合結果から再登録し、選んだ旧版を非公開の下書きとして復元する。 | [Issue #78](https://github.com/imagepit/learnhouse/issues/78) | `apps/api/src/tests/services/test_package_worker.py::test_transfer_two_revisions_recover_original_and_reject_duplicates` |
 | LH-123 | 転送結果の組織と版、検査値、処理ID、実行期限を照合してから台帳に反映する。 | [Issue #78](https://github.com/imagepit/learnhouse/issues/78) | `apps/api/src/tests/services/test_package_worker.py::test_malformed_or_refused_receipt_never_completes` |
 | LH-124 | 停止や中断後の再開では、古い実行者の結果を採用せず、一時ファイルを回収する。 | [Issue #78](https://github.com/imagepit/learnhouse/issues/78) | `apps/api/src/tests/services/test_package_worker.py::test_expired_receipt_and_interrupted_staging` |
+| LH-125 | 教材パッケージは現在の組織のAdminだけが開ける。 | [Issue #79](https://github.com/imagepit/learnhouse/issues/79) | `apps/web/tests/imagepit-course-packages.test.mjs::only a confirmed Admin membership in the current organization grants entry` |
+| LH-126 | 新人研修は年度を必須とし、通年研修に年度を記録しない。 | [Issue #79](https://github.com/imagepit/learnhouse/issues/79) | `apps/web/tests/imagepit-course-packages.test.mjs::new hire courses require a year and annual courses omit it` |
+| LH-127 | 応答が途切れたら同じ利用者、同じ組織の処理IDを先に照会する。 | [Issue #79](https://github.com/imagepit/learnhouse/issues/79) | `apps/web/tests/imagepit-course-packages.test.mjs::reload after interruption recovers only this actor and organization` |
+| LH-128 | 元コース削除後の旧版を検査でき、期限切れと確認の取消では複製しない。 | [Issue #79](https://github.com/imagepit/learnhouse/issues/79) | `apps/web/tests/imagepit-course-packages.test.mjs::screen checks a deleted course version and cancellation creates no draft` |
 
 ## 試験とCIの対応
 
