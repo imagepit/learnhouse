@@ -13,6 +13,7 @@ from .package_assets import ASSET_PREFIX, parse_reference
 from .package_check import CheckedPackage, check_package
 from .package_export import export_package
 from .package_restore import _rewrite
+from src.services.courses.translations.content import apply_segments
 from .package_format import PackageError, canonical, digest
 
 
@@ -84,7 +85,7 @@ def verify_draft(package: CheckedPackage, draft: CheckedPackage, ids: dict[str, 
     if (source["course_uuid"] == target["course_uuid"] or target["public"] or target["published"]
             or draft.assets.keys() != package.assets.keys() or target["name"] != name):
         raise PackageError("draft_mismatch")
-    inverse = {v: k for k, v in ids.items()}
+    inverse = {v: k[-1] if isinstance(k, tuple) else k for k, v in ids.items()}
     source = _rewrite(source, ids)
     source.update(name=name, published=False, public=False, slug=target["slug"])
     for lang in (source["translations"] or {}).get("languages", []):
@@ -105,6 +106,16 @@ def verify_draft(package: CheckedPackage, draft: CheckedPackage, ids: dict[str, 
                 if block["block_uuid"] not in inverse and block["block_type"] == "BLOCK_IMAGE":
                     images.add(block["block_uuid"])
             activity["blocks"] = [b for b in activity["blocks"] if b["block_uuid"] not in images]
+    # Equivalent media may collapse to one block during restore. Compare the
+    # translated documents, regardless of which compact representation was used.
+    for snapshot in (source, target):
+        translated = (snapshot["translations"] or {}).get("activities", {})
+        for chapter in snapshot["chapters"]:
+            for activity in chapter["activities"]:
+                uid = activity["activity_uuid"]
+                for entry in translated.get(inverse.get(uid, uid) if snapshot is source else uid, {}).values():
+                    if "segments" in entry:
+                        entry["content"], _ = apply_segments(activity["content"], entry.pop("segments"))
     expected = _normalize(source, inverse, set())
     actual = _normalize(target, inverse, images)
     if canonical(expected) != canonical(actual):

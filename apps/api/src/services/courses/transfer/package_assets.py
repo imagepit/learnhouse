@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from botocore.exceptions import BotoCoreError, ClientError
+from markdown_it import MarkdownIt
 from src.services.media.outline_images import get_activity_image, read_outline_image
 
 from . import storage_utils
@@ -19,7 +20,25 @@ _MEDIA_NODES = {"blockImage", "blockPDF", "blockVideo", "blockAudio"}
 _IMAGE_EXTENSION = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
                     "image/webp": "webp", "image/svg+xml": "svg"}
 _SIGNED = re.compile(r"[?&](?:x-amz-[^= &]+|signature|token|access_token|x-goog-signature)=", re.I)
-_EMBED = re.compile(r"!\[[^\]\n]*\]\s*(?:\(|\[)|<(?:img|audio|video|iframe|embed|object|source)\b", re.I)
+_MARKDOWN = MarkdownIt("commonmark", {"html": False})
+_MARKDOWN_FIELDS = {
+    "source", "description", "about", "question", "questionText", "feedback", "explanation",
+    "solution", "text", "body", "prompt", "instructions", "markdown", "content",
+}
+
+
+def markdown_images(text: str):
+    """Match the rendered Markdown, ignoring literal examples in code spans and fences."""
+    if "![" not in text and not _SIGNED.search(text):
+        return
+    for block in _MARKDOWN.parse(text):
+        for token in block.children or ():
+            if token.type == "image":
+                yield token.attrGet("src") or ""
+            elif token.type == "link_open" and _SIGNED.search(token.attrGet("href") or ""):
+                raise PackageError("signed_url")
+            elif token.type == "text" and _SIGNED.search(token.content):
+                raise PackageError("signed_url")
 
 
 def component(value: str) -> str:
@@ -71,17 +90,29 @@ def check_embedded(value, location: str = "course") -> None:
             check_embedded(child, f"{location}[{i}]")
     if not isinstance(value, dict):
         return
-    if value.get("type") in ("blockEmbed", "blockLibrary", "blockYoutube", "blockYouTube"):
+    if value.get("type") in ("blockEmbed", "blockLibrary", "blockYoutube", "blockYouTube",
+                             "gallery", "imageCompare", "fileCard", "blockH5P"):
         raise PackageError("unsupported_asset", location)
     for field, child in value.items():
         if child and field in ("externalUrl", "unsplash_url", "outlineAttachmentId", "src", "srcset", "fileID",
-                               "embedUrl", "imageUrl", "image_url", "videoUrl", "audioUrl"):
+                               "embedUrl", "imageUrl", "image_url", "videoUrl", "audioUrl",
+                               "h5pUrl", "og_image", "avatarUrl"):
             raise PackageError("external_asset", location)
-        if isinstance(child, str) and field in (
-            "source", "description", "about", "question", "questionText", "feedback", "explanation", "solution", "text", "body",
-            "prompt", "instructions", "html", "markdown", "content",
-        ) and _EMBED.search(child):
-            raise PackageError("external_asset", location)
+        if field == "sqliteDbPath" and child:
+            parse_reference(child)
+        if isinstance(child, str):
+            if (field == "text" and value.get("type") == "text") or field in {
+                "template", "solution_code", "starter_code", "code", "initial_code",
+            }:
+                continue
+            if field in _MARKDOWN_FIELDS:
+                for src in markdown_images(child):
+                    if not src.startswith(ASSET_PREFIX):
+                        raise PackageError("external_asset", location)
+                    parse_reference(src)
+                continue
+            if field == "html" and re.search(r"<(?:img|audio|video|iframe|embed|object|source)\b", child, re.I):
+                raise PackageError("external_asset", location)
         check_embedded(child, f"{location}.{field}" if field in {
             "chapters", "activities", "assignment", "tasks", "translations", "questions", "solution"
         } else location)
@@ -132,11 +163,51 @@ class _Collector:
         path = f"{directory}/dynamic/blocks/{folder}/{component(block['block_uuid'])}/{name}"
         meta["file_id"] = self.add(("file", path), name, lambda: _read_file(path))
 
-    def rewrite(self, value, blocks: dict, metadata: dict) -> None:
+    def image(self, metadata, attachment):
+        image = get_activity_image(metadata, attachment)
+        if not image:
+            raise PackageError("missing_asset", "image")
+        return self.add(
+            ("image", image.object_key), f"image.{_IMAGE_EXTENSION[image.content_type]}",
+            lambda: read_outline_image(metadata, attachment, maximum=MAX_FILE_BYTES))
+
+    def markdown(self, text, metadata, root):
+        parts = root.split("/")
+        prefix = f"/api/v1/courses/{parts[4]}/activities/{parts[6]}/outline-images/"
+        local = f"/{root}/dynamic/blocks/imageBlock/"
+        for url in set(markdown_images(text)):
+            if url.startswith(prefix):
+                reference = self.image(metadata, component(url.removeprefix(prefix)))
+            elif url.startswith(local):
+                folder, _, name = url.removeprefix(local).partition("/")
+                if not re.fullmatch(r"inline_[a-f0-9]{64}", folder):
+                    raise PackageError("invalid_asset")
+                path = f"{root}/dynamic/blocks/imageBlock/{folder}/{component(name)}"
+                reference = self.add(("file", path), name, lambda: _read_file(path))
+            else:
+                raise PackageError("external_asset")
+            text = text.replace(url, reference)
+        return text
+
+    def rewrite(self, value, blocks: dict, metadata: dict, root: str) -> None:
         if isinstance(value, list):
             for child in value:
-                self.rewrite(child, blocks, metadata)
+                self.rewrite(child, blocks, metadata, root)
         elif isinstance(value, dict):
+            if sql := value.get("sqliteDbPath"):
+                prefix = root.removeprefix("content/") + "/dynamic/blocks/codePlayground/"
+                if not isinstance(sql, str) or not sql.startswith(prefix):
+                    raise PackageError("invalid_asset")
+                block, _, filename = sql.removeprefix(prefix).partition("/")
+                component(block)
+                if not component(filename).lower().endswith((".db", ".sqlite", ".sqlite3")):
+                    raise PackageError("invalid_asset")
+                path = f"content/{sql}"
+                value["sqliteDbPath"] = self.add(("file", path), filename, lambda: _read_file(path))
+            if value.get("type") == "blockRichMarkdown":
+                attrs = value.get("attrs") or {}
+                if isinstance(attrs.get("source"), str):
+                    attrs["source"] = self.markdown(attrs["source"], metadata, root)
             if value.get("type") in _MEDIA_NODES:
                 attrs = value.get("attrs") or {}
                 attachment = attrs.pop("outlineAttachmentId", None)
@@ -144,19 +215,14 @@ class _Collector:
                 if attachment:
                     if not isinstance(attachment, str) or cached or value["type"] != "blockImage":
                         raise PackageError("invalid_asset", "image")
-                    image = get_activity_image(metadata, attachment)
-                    if not image:
-                        raise PackageError("missing_asset", "image")
-                    attrs["packageImage"] = self.add(
-                        ("image", image.object_key), f"image.{_IMAGE_EXTENSION[image.content_type]}",
-                        lambda: read_outline_image(metadata, attachment, maximum=MAX_FILE_BYTES))
+                    attrs["packageImage"] = self.image(metadata, attachment)
                 elif isinstance(cached, dict) and cached.get("block_uuid") in blocks:
                     # Drop a stale editor snapshot, including DB ids and old file URLs.
                     attrs["blockObject"] = blocks[cached["block_uuid"]]
                 else:
                     raise PackageError("external_asset", "block")
             for child in value.values():
-                self.rewrite(child, blocks, metadata)
+                self.rewrite(child, blocks, metadata, root)
 
     def finish(self):
         for expected, read in self.sources.values():
@@ -194,7 +260,7 @@ def collect_assets(course: dict, *, org_uuid: str, metadata: dict[str, dict]) ->
                 for block in blocks.values():
                     collector.block(block, root)
                 for doc in (activity, translations.get(uuid)):
-                    collector.rewrite(doc, blocks, metadata.get(uuid, {}))
+                    collector.rewrite(doc, blocks, metadata.get(uuid, {}), root)
             except PackageError as exc:
                 raise PackageError(exc.code, f"chapters[{index}].activities[{number}]") from None
     check_embedded(course)
