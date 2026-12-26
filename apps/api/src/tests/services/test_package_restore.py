@@ -258,11 +258,17 @@ async def test_s3_restore_uses_exclusive_private_writes_and_exact_cleanup(monkey
         def __init__(self):
             self.objects = {"content/stays.pdf": b"another draft"}
 
-        def put_object(self, *, Bucket, Key, Body, IfNoneMatch, ContentType):
+        def head_object(self, *, Bucket, Key):
+            return {"Metadata": self.metadata if Key.endswith("timeout.pdf") else {}}
+
+        def put_object(self, *, Bucket, Key, Body, IfNoneMatch, ContentType, Metadata):
             assert Bucket == "drafts" and IfNoneMatch == "*" and ContentType == "application/pdf"
             if Key in self.objects:
                 raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
             self.objects[Key] = Body
+            self.metadata = Metadata
+            if Key.endswith("timeout.pdf"):
+                raise TimeoutError
 
         def delete_object(self, *, Bucket, Key):
             assert Bucket == "drafts"
@@ -281,6 +287,14 @@ async def test_s3_restore_uses_exclusive_private_writes_and_exact_cleanup(monkey
         await package_restore._write_files(assets, files)
     assert files == ["content/restored.pdf"]
     await package_restore.remove_draft_files(files)
+    assert client.objects == {"content/stays.pdf": b"another draft"}
+    assets = package_restore._DraftAssets({checksum: b"PDF"})
+    assets.file(f"package://assets/{checksum}/timeout.pdf", "content")
+    pending = []
+    with pytest.raises(PackageError, match="storage_write_failed"):
+        await package_restore._write_files(assets, pending)
+    assert pending == ["content/timeout.pdf"]
+    await package_restore.remove_draft_files(pending)
     assert client.objects == {"content/stays.pdf": b"another draft"}
 
 
@@ -441,6 +455,8 @@ async def test_restore_records_one_result_per_request(db, org, admin_user, teach
     from src.services.courses.transfer.package_format import PackageError, digest
 
     source = teaching_course[5]
+    source.drip_settings = {}
+    await db.flush()
     raw = await _source_archive(db, org, source)
     package = package_check.check_package(raw, expected_sha256=digest(raw), org_uuid=org.org_uuid)
     org_id, user_id = org.id, admin_user.id

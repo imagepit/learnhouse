@@ -50,7 +50,7 @@ def _normalize(value, inverse, images):
 
 def _without_schedule(course):
     settings = course["drip_settings"]
-    if settings:
+    if settings is not None:
         settings.pop("start_date", None)
         settings.pop("notify_email", None)
         settings["anchor"] = "enrollment"

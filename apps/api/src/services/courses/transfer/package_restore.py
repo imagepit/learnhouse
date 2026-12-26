@@ -139,8 +139,16 @@ class _DraftAssets:
             if storage_utils.is_s3_enabled():
                 client, bucket = storage_utils.get_storage_client(), storage_utils.get_s3_bucket_name()
                 for key, digest in self.keys.items():
-                    client.put_object(Bucket=bucket, Key=key, Body=self.assets[digest],
-                                      IfNoneMatch="*", ContentType=storage_utils._mime_type_for_key(key))
+                    marker = uuid4().hex
+                    try:
+                        client.put_object(Bucket=bucket, Key=key, Body=self.assets[digest], IfNoneMatch="*",
+                                          Metadata={"restore": marker}, ContentType=storage_utils._mime_type_for_key(key))
+                    except (OSError, BotoCoreError, ClientError):
+                        # A timed-out PUT may have succeeded. Only reclaim our own object.
+                        info = client.head_object(Bucket=bucket, Key=key)
+                        if info.get("Metadata", {}).get("restore") == marker:
+                            files.append(key)
+                        raise
                     files.append(key)
             else:
                 for key, digest in self.keys.items():
