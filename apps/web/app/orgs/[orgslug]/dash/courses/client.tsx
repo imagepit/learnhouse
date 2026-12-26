@@ -36,7 +36,7 @@ import { getUserGroups, getUserGroupResources } from '@services/usergroups/userg
 import { searchMatchesAny } from '@/lib/search/normalize'
 import { queryKeys } from '@/lib/query/keys'
 import { Button } from '@/design'
-import { isPackageAdmin } from '@services/courses/coursePackages'
+import { packageAdminScope } from '@services/courses/coursePackages'
 import { DashCourse, runPool, usePatchCourseInCache } from './_components/courseActions'
 import {
   COURSE_ROW_GRID,
@@ -88,9 +88,7 @@ function CoursesHome({ orgslug }: { orgslug: string }) {
   const accessToken = session?.data?.tokens?.access_token
   // IMAGEPIT: 教材パッケージを開けるのはこの組織のAdminだけ。利用者の切替時に履歴を閉じる。
   const actorId: number | string | undefined = session?.data?.user?.id
-  const packageScope = session?.status === 'authenticated' && org?.slug === orgslug &&
-    orgId !== undefined && !!actorId && (typeof actorId === 'number' || typeof actorId === 'string') &&
-    isPackageAdmin(session.data, orgId) ? JSON.stringify([orgslug, orgId, actorId]) : null
+  const packageScope = packageAdminScope(session?.status, session?.data, org?.slug, orgslug, orgId, actorId)
   const [packageView, setPackageView] = useState<{ scope: string | null; open: boolean; denied?: { token: string | undefined } }>({
     scope: packageScope, open: false,
   })

@@ -52,6 +52,7 @@ export type PackageOperation = {
     version?: string
     counts?: Record<string, number>
     review?: string[]
+    review_items?: { setting: string; chapter?: number; activity?: number }[]
     excluded?: string[]
     published?: boolean
     public?: boolean
@@ -61,7 +62,7 @@ export type PackageOperation = {
 }
 
 export type PackageCatalog = {
-  settings: { enabled: boolean; scope: 'published'; generation: number; destination_ready: boolean }
+  settings: { enabled: boolean; scope: 'published'; generation: number; destination_ready: boolean; destination_assigned?: boolean; needs_approval?: boolean }
   courses: PackageCourse[]
   versions: PackageVersion[]
   next_before: number | null
@@ -73,6 +74,13 @@ export function isPackageAdmin(sessionData: unknown, orgId: number | undefined):
   const roles = (sessionData as { roles?: unknown } | null)?.roles
   return !!orgId && Number.isSafeInteger(orgId) && orgId > 0 && Array.isArray(roles)
     && roles.some(entry => entry?.org?.id === orgId && entry?.role?.id === 1)
+}
+
+export function packageAdminScope(status: string | undefined, session: unknown, orgSlug: string | undefined,
+  routeSlug: string, orgId: number | undefined, actorId: unknown) {
+  if (status !== 'authenticated' || orgSlug !== routeSlug || !actorId ||
+    (typeof actorId !== 'number' && typeof actorId !== 'string') || !isPackageAdmin(session, orgId)) return null
+  return JSON.stringify([routeSlug, orgId, actorId])
 }
 
 export class PackageRequestError extends Error {
