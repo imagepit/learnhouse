@@ -742,3 +742,67 @@ def test_archive_blocks_and_attachments_resolve_by_activity(monkeypatch):
                           ({"externalUrl": "https://example.test/image"}, "external_asset")):
         with pytest.raises(PackageError, match=reason):
             collect(dict(doc, blocks=[], content={"type": "blockImage", "attrs": attrs}))
+
+
+def test_markdown_literals_and_rendered_assets():
+    from src.services.courses.transfer.package_assets import check_embedded
+    from src.services.courses.transfer.package_format import PackageError
+    for source in ("new WeakMap<object, string>()", "`Array<object>`", "<img src='example'>",
+                   "```md\n![alt](https://example.org/a.png)\n```", "`?token=YOUR_TOKEN`"):
+        check_embedded({"type": "blockRichMarkdown", "attrs": {"source": source}})
+    check_embedded({"type": "text", "text": "![example](image.jpg)"})
+    for document in (
+        {"source": "![alt][id]\n\n[id]: https://example.org/a.png"},
+        {"source": "[link](https://example.org/?token=secret)"},
+        {"source": "https://example.org/?signature=expired"},
+        {"html": "<iframe src='https://example.org'>"},
+        {"sqliteDbPath": "orgs/other/secret.db"}, {"og_image": "example.png"}, {"avatarUrl": "/photo"},
+        *({"type": kind} for kind in ("blockH5P", "imageCompare", "gallery", "fileCard")),
+    ):
+        with pytest.raises(PackageError):
+            check_embedded(document)
+
+
+async def test_display_metadata_is_portable_but_incomplete_videos_are_refused(db, org):
+    from src.services.courses.transfer.package_export import collect_course
+    from src.services.courses.transfer.package_format import PackageError
+    course, chapter = await _chapter(db, org, 20, "Course")
+    act = await _activity(db, chapter, 25, 1, extra_metadata=_metadata() | {"reader_layout": "sections"})
+    await db.flush()
+    snapshot = await db.run_sync(collect_course, org_id=org.id, course_id=course.id)
+    row = snapshot.course["chapters"][0]["activities"][0]
+    assert row["display"] == {"reader_layout": "sections", "executable_examples": True}
+    assert "synthetic-outline-origin" not in str(row)
+    act.activity_type, act.activity_sub_type = "TYPE_VIDEO", "SUBTYPE_VIDEO_HOSTED"
+    for field in ("captions", "chapters", "thumbnail"):
+        act.extra_metadata = {field: {"filename": "asset"}}
+        await db.flush()
+        with pytest.raises(PackageError, match="unsupported_asset"):
+            await db.run_sync(collect_course, org_id=org.id, course_id=course.id)
+
+
+def test_sqlite_and_inline_images_are_scoped_and_packaged(monkeypatch):
+    from src.services.courses.transfer import package_assets as media
+    from src.services.courses.transfer.package_format import PackageError
+    sql = "orgs/o/courses/c/activities/a/dynamic/blocks/codePlayground/block/"
+    image = "/api/v1/courses/c/activities/a/outline-images/" + ATTACHMENTS[0]
+    monkeypatch.setattr(media, "read_outline_image", lambda *args, **kwargs: b"pic")
+    monkeypatch.setattr(media, "_read_file", lambda path: b"sql" if "codePlayground" in path else b"pic")
+
+    def make(db_path, url):
+        attrs = {"sqliteDbPath": db_path, "source": f"![a]({url})"}
+        activity = {"activity_uuid": "a", "activity_type": "TYPE_DYNAMIC",
+                    "content": {"type": "blockRichMarkdown", "attrs": attrs}}
+        files = media.collect_assets({"course_uuid": "c", "chapters": [{"activities": [activity]}]},
+                                     org_uuid="o", metadata={"a": _metadata()})
+        return attrs, files
+
+    attrs, files = make(sql + "sample.db", image)
+    assert set(files.values()) == {b"sql", b"pic"} and "orgs/o" not in str(attrs)
+    local = "/content/orgs/o/courses/c/activities/a/dynamic/blocks/imageBlock/inline_"
+    assert make(sql + "sample.db", local + media.digest(b"pic") + "/image.png") == (attrs, files)
+    for db_path, url in (("elsewhere", image), (sql + "file.txt", image),
+                         (sql + "file.db", "https://example.org/image.png"),
+                         (sql + "file.db", local + "wrong/image.png")):
+        with pytest.raises(PackageError):
+            make(db_path, url)
