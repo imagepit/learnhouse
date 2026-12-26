@@ -1270,6 +1270,22 @@
     {
       "path": "apps/web/tests/imagepit-study-report.test.mjs",
       "feature": "学習成果レポート"
+    },
+    {
+      "path": "apps/api/src/services/courses/transfer/package_format.py",
+      "feature": "教材パッケージの書き出し"
+    },
+    {
+      "path": "apps/api/src/services/courses/transfer/package_export.py",
+      "feature": "教材パッケージの書き出し"
+    },
+    {
+      "path": "apps/api/src/services/courses/transfer/package_assets.py",
+      "feature": "教材パッケージの書き出し"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_package_export.py",
+      "feature": "教材パッケージの書き出し"
     }
   ]
 }

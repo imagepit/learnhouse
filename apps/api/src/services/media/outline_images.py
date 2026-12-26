@@ -80,6 +80,7 @@ def get_activity_image(metadata: dict | None, attachment_id: str) -> ImageObject
 
 
 class ObjectSigner(Protocol):
+    def get_object(self, *, Bucket: str, Key: str) -> dict: ...
     def generate_presigned_url(self, ClientMethod: str, *, Params: dict[str, str], ExpiresIn: int) -> str: ...
 
 
@@ -153,3 +154,25 @@ def get_outline_images() -> OutlineImages | None:
     except (ValueError, BotoCoreError, ClientError):
         logger.warning("Outline image delivery disabled: invalid configuration")
         return None
+
+
+def read_outline_image(metadata: dict | None, attachment_id: str, *, maximum: int) -> bytes:
+    """Read an attachment from this activity's trusted map, never from a document URL."""
+    if not is_image_identifier(attachment_id) or maximum <= 0:
+        raise ValueError("invalid_outline_image")
+    image = get_activity_image(metadata, attachment_id)
+    store = get_outline_images()
+    if image is None or store is None:
+        raise ValueError("missing_outline_image")
+    response = store.client.get_object(Bucket=store.bucket, Key=image.object_key)
+    body = response["Body"]
+    try:
+        size = response["ContentLength"]
+        if not 0 < size <= maximum:
+            raise ValueError("invalid_outline_size")
+        data = body.read(maximum + 1)
+        if len(data) != size:
+            raise ValueError("incomplete_outline_image")
+        return data
+    finally:
+        body.close()
