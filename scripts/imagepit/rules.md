@@ -129,6 +129,9 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-119 | 本文と翻訳の共同編集は最終入力から5分で確定し、明示保存との重複を防ぐ。 | [Issue #77](https://github.com/imagepit/learnhouse/issues/77) | `apps/api/src/tests/services/test_package_jobs.py::test_collab_and_translation_share_a_quiet_period_and_explicit_save` |
 | LH-120 | 所属組織の管理者だけに保存版と操作を提供する。実行中の権限失効や古い結果を受け付けない。 | [Issue #77](https://github.com/imagepit/learnhouse/issues/77) | `apps/api/src/tests/routers/test_imagepit_packages.py::test_expired_lease_and_role_revocation_cannot_commit` |
 | LH-121 | 確認した版と条件でのみ下書きを作り、再起動と再送の後も同じ作成結果を返す。 | [Issue #77](https://github.com/imagepit/learnhouse/issues/77) | `apps/api/src/tests/routers/test_imagepit_packages.py::test_private_archive_round_trip_and_restart` |
+| LH-122 | 過去の教材版をDrive側の照合結果から再登録し、選んだ旧版を非公開の下書きとして復元する。 | [Issue #78](https://github.com/imagepit/learnhouse/issues/78) | `apps/api/src/tests/services/test_package_worker.py::test_transfer_two_revisions_recover_original_and_reject_duplicates` |
+| LH-123 | 転送結果の組織と版、検査値、処理ID、実行期限を照合してから台帳に反映する。 | [Issue #78](https://github.com/imagepit/learnhouse/issues/78) | `apps/api/src/tests/services/test_package_worker.py::test_malformed_or_refused_receipt_never_completes` |
+| LH-124 | 停止や中断後の再開では、古い実行者の結果を採用せず、一時ファイルを回収する。 | [Issue #78](https://github.com/imagepit/learnhouse/issues/78) | `apps/api/src/tests/services/test_package_worker.py::test_expired_receipt_and_interrupted_staging` |
 
 ## 試験とCIの対応
 

@@ -1332,6 +1332,14 @@
     {
       "path": "apps/api/src/tests/routers/test_imagepit_packages.py",
       "feature": "教材パッケージの自動保存"
+    },
+    {
+      "path": "apps/api/src/services/courses/package_worker.py",
+      "feature": "教材パッケージの転送"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_package_worker.py",
+      "feature": "教材パッケージの転送"
     }
   ]
 }
