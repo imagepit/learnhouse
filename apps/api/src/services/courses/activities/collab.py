@@ -28,15 +28,17 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+# IMAGEPIT: Mark collaboration writes so the package job waits for the quiet period.
+from src.core.events.database import note_package_edit
 from src.db.courses.activities import Activity, ActivitySubTypeEnum, ActivityTypeEnum
 from src.db.courses.activity_collab import ActivityCollabState
 from src.db.courses.activity_versions import ActivityVersion
 from src.db.courses.courses import Course
 from src.db.resource_authors import ResourceAuthor, ResourceAuthorshipStatusEnum
 from src.db.users import AnonymousUser, PublicUser, User
-from src.security.org_auth import is_org_member
 from src.security.auth import resolve_acting_user_id
 from src.security.features_utils.usage import check_feature_access
+from src.security.org_auth import is_org_member
 from src.security.rbac import AccessAction, check_resource_access
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.versioning import cleanup_old_versions
@@ -370,6 +372,7 @@ async def put_collab_state(
             contributors if interval_elapsed else sorted(previous | set(contributors))
         )
 
+        note_package_edit(db_session.sync_session, activity.course_id, origin="edit" if body.checkpoint else "collab")
         activity.content = body.content
         flag_modified(activity, "content")
         activity.current_version = version_number + 1
@@ -458,6 +461,7 @@ async def name_current_version(
     version.label = label
     activity_id, org_id = activity.id, activity.org_id
     db_session.add(version)
+    note_package_edit(db_session.sync_session, activity.course_id, origin="edit")
     await db_session.commit()
     if created:
         await cleanup_old_versions(activity_id, db_session)
@@ -535,6 +539,7 @@ async def autosave_content(
             created_at=_utcnow(),
         )
         db_session.add(snapshot)
+    note_package_edit(db_session.sync_session, activity.course_id, origin="collab")
     activity.content = body.content
     flag_modified(activity, "content")
     activity.current_version = current + 1
@@ -605,6 +610,7 @@ async def put_translation_collab_state(
         state = ActivityTranslationCollabState(translation_id=t.id, org_id=t.org_id)
     if body.content is not None:
         contributors = await _existing_user_ids(body.contributor_user_ids, db_session)
+        note_package_edit(db_session.sync_session, activity.course_id, origin="collab")
         t.content = body.content
         flag_modified(t, "content")
         t.version = (t.version or 1) + 1
@@ -648,6 +654,7 @@ async def autosave_translation(
     activity, course, code = await _activity_for_editor(request, db_session, current_user, activity_uuid, locale)
     if not is_collab_activity(activity):
         raise HTTPException(status_code=404, detail="Autosave is not available for this activity")
+    note_package_edit(db_session.sync_session, activity.course_id, origin="collab")
     t = await write_activity_translation(
         db_session, activity, course, code, content=body.content, base_version=body.base_version,
         user_id=resolve_acting_user_id(current_user) or None, mark_current=False,
