@@ -1,16 +1,41 @@
 import asyncio
+import importlib
 import logging
 import os
-import importlib
 import time
-from config.config import get_learnhouse_config
+from dataclasses import dataclass, field
+from functools import cache
+from time import time as _package_now
+
 from fastapi import FastAPI, Request
-from sqlmodel import SQLModel, Session
-from sqlalchemy import event, exc as sa_exc
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+from sqlalchemy import event, inspect, select
+from sqlalchemy import exc as sa_exc
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session as SASession
+from sqlmodel import Session, SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
+
+from config.config import get_learnhouse_config
+
 # IMAGEPIT: 負荷計測用DB接続取得時間計測（CORE-233）を別モジュールへ分離
-from src.core.events.imagepit_db_metrics import configure_db_metrics_pool, open_measured_db_session
+from src.core.events.imagepit_db_metrics import (
+    configure_db_metrics_pool,
+    open_measured_db_session,
+)
+from src.db.courses.activities import Activity
+from src.db.courses.assignments import Assignment, AssignmentTask
+from src.db.courses.blocks import Block
+from src.db.courses.chapter_activities import ChapterActivity
+from src.db.courses.chapters import Chapter
+from src.db.courses.course_chapters import CourseChapter
+from src.db.courses.courses import Course
+from src.db.courses.imagepit_completion import CourseCompletionRule
+from src.db.courses.peer_reviews import AssignmentPeerReviewSettings
+from src.db.courses.translations import (
+    ActivityTranslation,
+    ChapterTranslation,
+    CourseTranslation,
+)
 
 
 def import_all_models():
@@ -60,6 +85,7 @@ if is_testing:
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
         echo=False,
+        hide_parameters=True,
     )
 else:
     from src.core.db_driver import (
@@ -119,7 +145,8 @@ else:
 
     # IMAGEPIT: 負荷計測有効時のみ MeasuredAsyncPool を設定（CORE-233）
     configure_db_metrics_pool(engine_kwargs)
-    engine = create_async_engine(sql_url, echo=False, **engine_kwargs)  # type: ignore
+    # Package payloads can include private material in failed SQL parameters.
+    engine = create_async_engine(sql_url, echo=False, hide_parameters=True, **engine_kwargs)  # type: ignore
 
     if _driver == PSYCOPG:
 
@@ -378,6 +405,228 @@ if not is_testing:
 from src.core.events.content_dates import register_content_date_hooks  # noqa: E402
 
 register_content_date_hooks()
+
+
+@dataclass
+class _PackageChanges:
+    courses: set[int] = field(default_factory=set)
+    was_published: dict[int, bool] = field(default_factory=dict)
+    origins: dict[int, str] = field(default_factory=dict)
+
+
+_PACKAGE_CHANGES = "package_changes"
+_PACKAGE_MODELS = (
+    Course, Chapter, Activity, Block, Assignment, AssignmentTask, AssignmentPeerReviewSettings,
+    CourseChapter, ChapterActivity, CourseCompletionRule, CourseTranslation, ChapterTranslation, ActivityTranslation,
+)
+_PACKAGE_TABLES = {model.__table__.name: model for model in _PACKAGE_MODELS}
+_PACKAGE_HOOKS_REGISTERED = globals().get("_PACKAGE_HOOKS_REGISTERED", False)
+
+
+@cache
+def _package_fields():
+    from src.services.courses.transfer import package_export
+
+    return {
+        Course: (*package_export._COURSE, "org_id"),
+        Chapter: (*package_export._CHAPTER, "org_id", "course_id"),
+        Activity: (*package_export._ACTIVITY, "extra_metadata", "org_id", "course_id"),
+        Block: (*package_export._BLOCK, "activity_id", "org_id", "course_id"),
+        Assignment: (*package_export._ASSIGNMENT, "activity_id", "org_id", "course_id"),
+        AssignmentTask: (*package_export._TASK, "activity_id", "assignment_id", "org_id", "course_id"),
+        AssignmentPeerReviewSettings: (*package_export._PEER, "org_id", "assignment_id"),
+        CourseChapter: ("course_id", "chapter_id", "org_id", "order"),
+        ChapterActivity: ("course_id", "chapter_id", "activity_id", "org_id", "order"),
+        CourseCompletionRule: ("course_id", "required_assignment_uuids"),
+        CourseTranslation: (*package_export._LANGUAGE, "org_id", "course_id"),
+        ChapterTranslation: ("name", "description", "status", "translated_by", "locale", "chapter_id", "org_id", "course_id"),
+        ActivityTranslation: (
+            "name", "content", "extra", "status", "translated_by", "locale", "activity_id", "org_id", "course_id",
+        ),
+    }
+
+
+def _package_changes(session: SASession) -> _PackageChanges:
+    transaction = session.get_nested_transaction() or session.get_transaction()
+    return session.info.setdefault(_PACKAGE_CHANGES, {}).setdefault(transaction, _PackageChanges())
+
+
+def note_package_edit(session: SASession, course_id: int, *, origin: str) -> None:
+    """Set the save intent for the current authoring transaction."""
+    if session.in_transaction():
+        changes = _package_changes(session)
+        if origin == "edit":
+            changes.courses.add(course_id)
+        changes.origins[course_id] = origin
+
+
+def _package_before_flush(session, flush_context, instances) -> None:
+    if session.info.get("package_restore"):
+        return
+    for row in session.dirty:
+        if isinstance(row, Course) and inspect(row).attrs.published.history.has_changes():
+            changes = _package_changes(session)
+            if row.id not in changes.was_published:
+                value = session.scalar(select(Course.published).where(Course.id == row.id))
+                changes.was_published[row.id] = bool(value)
+
+
+def _package_after_flush(session, flush_context) -> None:
+    if session.info.get("package_restore"):
+        return
+    for row in session.new.union(session.dirty).union(session.deleted):
+        model = type(row)
+        if model not in _PACKAGE_MODELS:
+            continue
+        fields = _package_fields()[model]
+        state = inspect(row)
+        if row in session.dirty and not any(state.attrs[key].history.has_changes() for key in fields):
+            continue
+        if model is Course:
+            if row not in session.deleted:
+                changes = _package_changes(session)
+                changes.courses.add(row.id)
+                if row in session.new:
+                    changes.was_published.setdefault(row.id, False)
+        elif model is AssignmentPeerReviewSettings:
+            assignment_ids = [row.assignment_id, *state.attrs.assignment_id.history.deleted]
+            course_ids = session.scalars(select(Assignment.course_id).where(Assignment.id.in_(assignment_ids)))
+            _package_changes(session).courses.update(course_ids)
+        else:
+            course_ids = [row.course_id, *state.attrs.course_id.history.deleted]
+            _package_changes(session).courses.update(course_id for course_id in course_ids if course_id is not None)
+
+
+def _package_bulk_query(model):
+    table = model.__table__
+    if model is Course:
+        return select(table.c.id, table.c.id.label("course_id"), table.c.published)
+    if model is AssignmentPeerReviewSettings:
+        return select(table.c.id, Assignment.course_id).join(Assignment, Assignment.id == table.c.assignment_id)
+    # The completion rule is keyed by course_id itself.
+    key = table.primary_key.columns.values()[0]
+    return select(key.label("id"), table.c.course_id)
+
+
+def _package_bulk_write(state):
+    session = state.session
+    stmt = state.statement
+    table = getattr(stmt, "table", None)
+    model = _PACKAGE_TABLES.get(getattr(table, "name", None))
+    if model is None or session.info.get("package_restore"):
+        return None
+
+    parameters = state.parameters or {}
+    mappings = parameters if isinstance(parameters, list) else [parameters]
+    assignments = getattr(stmt, "_values", None) or dict(getattr(stmt, "_ordered_values", None) or ())
+    assigned = {getattr(key, "key", key) for key in assignments}
+    changed_fields = assigned.union(*(mapping.keys() for mapping in mappings))
+    if state.is_update and not set(_package_fields()[model]).intersection(changed_fields):
+        return None
+    if state.is_orm_statement and session.autoflush and state.execution_options.get("autoflush", True):
+        session.flush()
+    connection = session.connection()
+    target = _package_bulk_query(model)
+    key = model.__table__.primary_key.columns.values()[0]
+    before = []
+    if state.is_update or state.is_delete:
+        if stmt.whereclause is not None:
+            target = target.where(stmt.whereclause)
+        by_primary_key = state.is_update and state.is_orm_statement and isinstance(parameters, list)
+        for mapping in mappings:
+            query = target.where(key == mapping[key.key]) if by_primary_key and key.key in mapping else target
+            before.extend(connection.execute(query, mapping).all())
+
+    result = state.invoke_statement()
+    targets = _package_changes(session)
+    targets.courses.update(row.course_id for row in before if row.course_id is not None)
+    if model is Course:
+        for row in before:
+            targets.was_published.setdefault(row.course_id, row.published)
+
+    if state.is_insert:
+        # Gather course keys from ORM executemany, SQL values and Core multi-row
+        # values without consuming the caller's DML result.
+        fixed = {getattr(key, "key", key): getattr(value, "value", None) for key, value in assignments.items()}
+        rows = [fixed | mapping for mapping in mappings]
+        for group in stmt._multi_values:
+            rows.extend(group)
+        if model is Course:
+            ids = [row["id"] for row in rows if row.get("id") is not None]
+            uuids = [row["course_uuid"] for row in rows if row.get("course_uuid") is not None]
+            courses = set(ids) | set(connection.scalars(select(Course.id).where(Course.course_uuid.in_(uuids))))
+            targets.courses.update(courses)
+            for course_id in courses:
+                targets.was_published.setdefault(course_id, False)
+        elif model is AssignmentPeerReviewSettings:
+            assignments = [row["assignment_id"] for row in rows if row.get("assignment_id") is not None]
+            targets.courses.update(connection.scalars(select(Assignment.course_id).where(Assignment.id.in_(assignments))))
+        else:
+            targets.courses.update(row["course_id"] for row in rows if row.get("course_id") is not None)
+    elif state.is_update and model is not Course and {"course_id", "assignment_id"} & changed_fields:
+        rows = connection.execute(_package_bulk_query(model).where(key.in_({row.id for row in before})))
+        targets.courses.update(row.course_id for row in rows if row.course_id is not None)
+    return result
+
+
+def _package_before_commit(session: SASession) -> None:
+    if session.in_nested_transaction() or session.info.get("package_restore"):
+        return
+    # Read-only commits and writes to unrelated tables need no package queries.
+    # Flush tracked edits first to include pending changes alongside prior flushes.
+    if not session.info.get(_PACKAGE_CHANGES) and not any(
+        type(row) in _PACKAGE_MODELS for row in session.new.union(session.dirty).union(session.deleted)
+    ):
+        return
+    session.flush()
+    changes = _package_changes(session)
+    from src.services.courses.package_jobs import capture
+
+    now = _package_now()
+    rows = session.execute(
+        select(Course.id, Course.org_id).where(Course.id.in_(changes.courses)).order_by(Course.id)
+    )
+    for course_id, org_id in rows:
+        origin = "publish" if changes.was_published.get(course_id) is False else changes.origins.get(course_id, "edit")
+        capture(session, org_id=org_id, course_id=course_id, origin=origin, now=now)
+
+
+def _package_after_commit(session: SASession) -> None:
+    # A released savepoint contributes work to its parent. A rolled-back one
+    # is discarded by after_transaction_end.
+    nested = session.get_nested_transaction()
+    changes = session.info.get(_PACKAGE_CHANGES, {})
+    if nested in changes and nested is not None:
+        child = changes[nested]
+        parent = changes.setdefault(nested.parent, _PackageChanges())
+        parent.courses.update(child.courses)
+        for course_id, published in child.was_published.items():
+            parent.was_published.setdefault(course_id, published)
+        parent.origins.update(child.origins)
+
+
+def _package_transaction_end(session, transaction) -> None:
+    if transaction.parent is None:
+        session.info.pop(_PACKAGE_CHANGES, None)
+    else:
+        session.info.get(_PACKAGE_CHANGES, {}).pop(transaction, None)
+
+
+def register_package_hooks() -> None:
+    """Install once for the sync layer shared by ordinary and async sessions."""
+    global _PACKAGE_HOOKS_REGISTERED
+    if _PACKAGE_HOOKS_REGISTERED:
+        return
+    _PACKAGE_HOOKS_REGISTERED = True
+    event.listen(SASession, "before_flush", _package_before_flush)
+    event.listen(SASession, "after_flush", _package_after_flush)
+    event.listen(SASession, "do_orm_execute", _package_bulk_write)
+    event.listen(SASession, "before_commit", _package_before_commit)
+    event.listen(SASession, "after_commit", _package_after_commit)
+    event.listen(SASession, "after_transaction_end", _package_transaction_end)
+
+
+register_package_hooks()
 
 
 # A saturated connection pooler ("max clients reached in session mode"), a
