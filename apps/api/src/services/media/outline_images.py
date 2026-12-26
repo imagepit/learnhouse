@@ -148,7 +148,9 @@ def get_outline_images() -> OutlineImages | None:
         client = boto3.client(
             "s3", endpoint_url=endpoint, region_name="auto",
             aws_access_key_id=access_key, aws_secret_access_key=secret,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+            # IMAGEPIT: Bound remote waits during package materialization.
+            config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
+                          connect_timeout=3, read_timeout=8, retries={"total_max_attempts": 2}),
         )
         return OutlineImages(endpoint, bucket, client)
     except (ValueError, BotoCoreError, ClientError):

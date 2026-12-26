@@ -12,7 +12,7 @@ from src.db.courses.assignments import AssignmentCreate, AssignmentTaskCreate
 from src.services.courses.activities import code_blanks
 
 from . import package_export as schema
-from .package_assets import ACTIVITY_DIR, _MEDIA_NODES, check_embedded, component, parse_reference
+from .package_assets import ACTIVITY_DIR, _MEDIA_NODES, check_embedded, component, markdown_images, parse_reference
 from .package_format import (
     FORMAT, MAX_FILE_BYTES, MAX_FILES, MAX_JSON_BYTES, MAX_TOTAL_BYTES, SCHEMA_VERSION,
     PackageError, canonical, digest, record,
@@ -20,7 +20,6 @@ from .package_format import (
 
 _MANIFEST = ("format", "schema_version", "org_uuid", "course_uuid", "version", "revision",
              "exported_at", "published", "public", "files", "content_sha256")
-_REVIEW = ["calendar", "deadlines", "groups", "external_grading", "notifications", "sync", "publication"]
 _EXCLUDED = ["enrollments", "progress", "submissions", "grades", "credentials", "permissions"]
 
 
@@ -99,6 +98,13 @@ class _References:
             for child in doc:
                 self.embedded(child, blocks, path)
         if isinstance(doc, dict):
+            if sql := doc.get("sqliteDbPath"):
+                self.file(sql)
+                _ensure(parse_reference(sql)[1].lower().endswith((".db", ".sqlite", ".sqlite3")), path)
+            if doc.get("type") == "blockRichMarkdown":
+                for reference in markdown_images((doc.get("attrs") or {}).get("source", "")):
+                    self.file(reference)
+                    _ensure(re.fullmatch(r"image\.(png|jpg|gif|webp|svg)", parse_reference(reference)[1]), path)
             if doc.get("type") in _MEDIA_NODES:
                 attrs = doc["attrs"]
                 if attrs.get("packageImage"):
@@ -139,7 +145,14 @@ class _References:
         return uid, sum(t["max_grade_value"] or 0 for t in tasks.values())
 
     def activity(self, act, translations, path):
-        _shape(act, (*schema._ACTIVITY, "blocks", "assignment", "order"), path)
+        fields = (*schema._ACTIVITY, "blocks", "assignment", "order")
+        _shape(act, (*fields, "display") if "display" in act else fields, path)
+        if "display" in act:
+            display = act["display"]
+            _ensure(act["activity_sub_type"] == "SUBTYPE_DYNAMIC_PAGE" and isinstance(display, dict)
+                    and display.keys() <= {"reader_layout", "executable_examples"}
+                    and display.get("reader_layout", "sections") == "sections"
+                    and display.get("executable_examples", True) is True, path)
         uid = self.identifier(act["activity_uuid"], path)
         kind = act["activity_type"]
         _ensure(act["activity_sub_type"] in schema._ACTIVITY_TYPES.get(kind, ()), path, "unsupported_activity")
@@ -169,7 +182,8 @@ def _validate(course, assets):
     refs.identifier(course["course_uuid"], "course")
     refs.file(course["thumbnail_image"])
     refs.file(course["thumbnail_video"])
-    chapters, activities, eligible = set(), set(), set()
+    chapters = {row["chapter_uuid"] for row in course["chapters"]}
+    activities, eligible = set(), set()
     translations = course["translations"] or {}
     assignment_count = task_count = 0
     for ci, chapter in enumerate(course["chapters"]):
@@ -177,7 +191,7 @@ def _validate(course, assets):
         _shape(chapter, (*schema._CHAPTER, "order", "activities"), path)
         requires = (chapter["drip_rule"] or {}).get("require_chapters", [])
         schema._reference_list(requires, chapters, path)
-        chapters.add(refs.identifier(chapter["chapter_uuid"], path))
+        refs.identifier(chapter["chapter_uuid"], path)
         refs.file(chapter["thumbnail_image"])
         for ai, act in enumerate(chapter["activities"]):
             loc = f"{path}.activities[{ai}]"
@@ -204,6 +218,39 @@ def _validate(course, assets):
             "languages": len(translations.get("languages", []))}
 
 
+def _review(course):
+    # Positions are one-based. Never put names, instructions or grading data in the report.
+    items = []
+
+    def note(setting, **position):
+        items.append({"setting": setting, **position})
+
+    if course["published"] or course["public"]:
+        note("publication")
+    drip = course["drip_settings"] or {}
+    if drip.get("start_date") or drip.get("anchor") == "fixed_date":
+        note("calendar")
+    if drip.get("notify_email"):
+        note("notifications")
+    for ci, chapter in enumerate(course["chapters"], 1):
+        if (chapter["drip_rule"] or {}).get("release_at"):
+            note("calendar", chapter=ci)
+        for ai, activity in enumerate(chapter["activities"], 1):
+            if not (assignment := activity["assignment"]):
+                continue
+            pos = {"chapter": ci, "activity": ai}
+            if assignment["due_date"] or (assignment["peer_review"] or {}).get("review_due_date"):
+                note("deadlines", **pos)
+            if assignment["ai_grading_mode"] not in ("OFF", None):
+                note("ai_grading", **pos)
+            code = any(t["assignment_type"] == "CODE" for t in assignment["tasks"])
+            if code:
+                note("external_grading", **pos)
+            if assignment["auto_grading"] and (code or assignment["ungraded"]):
+                note("auto_grading", **pos)
+    return items
+
+
 def check_package(raw: bytes, *, expected_sha256: str, org_uuid: str) -> CheckedPackage:
     """The trusted digest comes from the org's ledger, never from a ZIP entry."""
     _ensure(len(raw) <= MAX_TOTAL_BYTES + 256 * MAX_FILES, "archive", "package_limit")
@@ -220,6 +267,8 @@ def check_package(raw: bytes, *, expected_sha256: str, org_uuid: str) -> Checked
         raise
     except (BadZipFile, ValueError, TypeError, AttributeError, KeyError, RecursionError, OverflowError) as exc:
         raise PackageError("invalid_archive", "archive") from exc
-    summary = {"version": meta["version"], "counts": counts, "review": _REVIEW.copy(),
+    details = _review(course)
+    summary = {"version": meta["version"], "counts": counts, "review_items": details,
+               "review": list(dict.fromkeys(item["setting"] for item in details)),
                "excluded": _EXCLUDED.copy(), "published": meta["published"], "public": meta["public"]}
     return CheckedPackage(meta, course, assets, summary, expected_sha256)
