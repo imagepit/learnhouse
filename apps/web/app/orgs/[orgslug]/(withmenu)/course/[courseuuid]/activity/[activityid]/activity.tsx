@@ -552,8 +552,10 @@ function ActivityClient(props: ActivityClientProps) {
               orgUuid={org?.org_uuid}
               contributions
               allowExecutableExamples={!isEditorPreview && activity.activity_sub_type === 'SUBTYPE_DYNAMIC_PAGE' &&
-                typeof activity.extra_metadata?.outline?.documentId === 'string' &&
-                !!activity.extra_metadata.outline.documentId}
+                // IMAGEPIT: 復元版は元のOutline文書に依存せず実行例の表示を引き継ぐ。
+                (activity.extra_metadata?.executable_examples === true ||
+                  (typeof activity.extra_metadata?.outline?.documentId === 'string' &&
+                    !!activity.extra_metadata.outline.documentId))}
               sectionReader={sectionReader}
               chapterLabel={chapterLabel}
             />
