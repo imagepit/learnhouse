@@ -123,6 +123,13 @@ async def get_policy(db: AsyncSession, course: Course) -> CompletionPolicy:
 
 
 async def set_policy(db: AsyncSession, course: Course, required: list[str]) -> CompletionPolicy:
+    policy = await stage_policy(db, course, required)
+    await db.commit()
+    return policy
+
+
+async def stage_policy(db: AsyncSession, course: Course, required: list[str]) -> CompletionPolicy:
+    """Validate and persist the policy within the caller's transaction."""
     await _lock_course(db, course.id)
     policy = await get_policy(db, course)
     if policy.locked:
@@ -134,7 +141,7 @@ async def set_policy(db: AsyncSession, course: Course, required: list[str]) -> C
         rule = Rule(course_id=course.id)
     rule.required_assignment_uuids = required
     db.add(rule)
-    await db.commit()
+    await db.flush()
     policy.required_assignment_uuids = required
     return policy
 

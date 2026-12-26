@@ -8,6 +8,8 @@ import type { Blockquote, BlockContent, PhrasingContent, Root } from 'mdast'
 import PeleDiagram from './PeleDiagram'
 import OutlineMarkdownImage from './OutlineMarkdownImage'
 import ExecutableExample, { InvalidExecutableExample, parseExecutableExample } from './ExecutableExample'
+// IMAGEPIT: 教材パッケージから復元した手順中の画像も教材用の配信元で開く。
+import { getActivityBlockMediaDirectory } from '@services/media/media'
 import { isOutlineActivityImagePath } from '@services/media/activityImages'
 import { AnnotatedCode, FileTree } from './vendor/blocks'
 import { parseMarkdownDirectives, type MarkdownRootContent } from './vendor/directives'
@@ -146,7 +148,10 @@ const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = tru
         if (typeof src === 'string' && isOutlineActivityImagePath(src)) {
           return <OutlineMarkdownImage key={src} src={src} alt={alt ?? ''} />
         }
-        return <img {...props} src={src} alt={alt} />
+        const local = typeof src === 'string' &&
+          /^\/content\/orgs\/([\w-]+)\/courses\/([\w-]+)\/activities\/([\w-]+)\/dynamic\/blocks\/imageBlock\/(inline_[a-f0-9]{64})\/(image\.(?:png|jpg|gif|webp|svg))$/.exec(src)
+        const image = local ? getActivityBlockMediaDirectory(local[1], local[2], local[3], local[4], local[5], 'imageBlock') : src
+        return <img {...props} src={image} alt={alt} />
       },
       p({ node, children, ...props }) {
         const variant = node?.properties['data-callout-title']
