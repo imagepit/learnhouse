@@ -1,0 +1,190 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: learnhouse-package-app
+  namespace: learnhouse
+  labels:
+    velero.io/exclude-from-backup: "true"
+spec:
+  schedule: "* * * * *"
+  timeZone: Etc/UTC
+  suspend: true # package-app-suspend
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 45
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 960
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            velero.io/exclude-from-backup: "true"
+          annotations:
+            backup.velero.io/backup-volumes-excludes: exchange
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/hostname: "__EXCHANGE_NODE__"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          imagePullSecrets:
+            - name: presenton-dockerhub
+          containers:
+            - name: app
+              image: __API_IMAGE__
+              workingDir: __API_WORKDIR__
+              command: [__API_WORKDIR__/.venv/bin/python, -m, src.services.courses.package_worker, --root, /exchange]
+              envFrom:
+                - configMapRef:
+                    name: "__API_CONFIG_MAP__"
+              env:
+                - name: LEARNHOUSE_PACKAGE_DESTINATIONS
+                  valueFrom:
+                    configMapKeyRef:
+                      name: learnhouse-package-api
+                      key: LEARNHOUSE_PACKAGE_DESTINATIONS
+                - name: LEARNHOUSE_SQL_CONNECTION_STRING
+                  valueFrom:
+                    secretKeyRef:
+                      name: learnhouse-env
+                      key: LEARNHOUSE_SQL_CONNECTION_STRING
+                - name: LEARNHOUSE_AUTH_JWT_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: learnhouse-env
+                      key: LEARNHOUSE_AUTH_JWT_SECRET_KEY
+                - name: LEARNHOUSE_CONTENT_DELIVERY_TYPE
+                  value: filesystem
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  memory: 3Gi
+              volumeMounts:
+                - {name: exchange, mountPath: /exchange}
+                - {name: content, mountPath: __API_WORKDIR__/content}
+          volumes:
+            - name: exchange
+              hostPath:
+                path: /var/lib/learnhouse-package-exchange
+                type: Directory
+            - name: content
+              persistentVolumeClaim:
+                claimName: learnhouse-content
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: learnhouse-package-drive
+  namespace: plane
+  labels:
+    velero.io/exclude-from-backup: "true"
+spec:
+  schedule: "* * * * *"
+  timeZone: Etc/UTC
+  suspend: true # package-drive-suspend
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 45
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 960
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            velero.io/exclude-from-backup: "true"
+          annotations:
+            backup.velero.io/backup-volumes-excludes: exchange,work,auth
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/hostname: "__EXCHANGE_NODE__"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: drive
+              image: __DRIVE_IMAGE__
+              command: [sh, -ec]
+              args:
+                - |
+                  umask 077
+                  if ! (cat /credential/rclone.conf > /auth/rclone.conf) 2>/dev/null; then
+                    echo '{"stage":"package_drive","reason":"permission_denied"}' >&2
+                    exit 2
+                  fi
+                  exec python3 -B /program/package_drive.py --rclone /usr/local/bin/rclone "$@"
+                - learnhouse-package-drive
+              env:
+                - {name: TMPDIR, value: /work}
+                - {name: HOME, value: /work}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                  ephemeral-storage: 2Gi
+                limits:
+                  memory: 1Gi
+                  ephemeral-storage: 3Gi
+              volumeMounts:
+                - {name: exchange, mountPath: /exchange}
+                - {name: program, mountPath: /program, readOnly: true}
+                - {name: credential, mountPath: /credential, readOnly: true}
+                - {name: destinations, mountPath: /destinations, readOnly: true}
+                - {name: auth, mountPath: /auth}
+                - {name: work, mountPath: /work}
+          volumes:
+            - name: exchange
+              hostPath:
+                path: /var/lib/learnhouse-package-exchange
+                type: Directory
+            - name: program
+              configMap:
+                name: learnhouse-package-drive-program
+            - name: credential
+              secret:
+                secretName: outline-backup-drive-production
+                defaultMode: 288 # 0440, private to the Drive pod's fsGroup
+                items:
+                  - {key: rclone.conf, path: rclone.conf}
+            - name: destinations
+              secret:
+                secretName: learnhouse-package-drive-destinations
+                defaultMode: 288
+                items:
+                  - {key: allowlist.json, path: allowlist.json}
+            - name: auth
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: work
+              emptyDir:
+                sizeLimit: 3Gi
