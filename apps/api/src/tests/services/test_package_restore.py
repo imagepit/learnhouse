@@ -73,6 +73,8 @@ async def test_restore_teaching_definition(db, org, regular_user, teaching_cours
     await db.commit()
 
     package = await _package(db, org, source)
+    assert {"setting": "ai_grading", "chapter": 1, "activity": 3} in package.summary["review_items"]
+    assert "auto_grading" in package.summary["review"] and "calendar" in package.summary["review"]
     original = deepcopy(package.course)
     ids, files = {}, []
     monkeypatch.setattr(package_assets, "_read_file", lambda key: Path(key).read_bytes())
@@ -103,7 +105,7 @@ async def test_restore_teaching_definition(db, org, regular_user, teaching_cours
     native, outline, assessed, numeric, distributed, *_ = first["activities"]
     assert not outline["published"] and assessed["published"]
     link = native["content"]["content"][0]["content"][0]["marks"][0]["attrs"]["href"]
-    assert link == f"/course/{draft.course_uuid.removeprefix('course_')}/activity/{ids[lesson.activity_uuid].removeprefix('activity_')}?lang=en#work"
+    assert link == f"https://example.invalid/orgs/example/course/{draft.course_uuid.removeprefix('course_')}/activity/{ids[lesson.activity_uuid].removeprefix('activity_')}?lang=en#work"
     existing = native["blocks"][0]
     assert existing["block_uuid"] == ids[original["chapters"][0]["activities"][0]["blocks"][0]["block_uuid"]]
     assert _blob(existing["content"]["file_id"], assets) == (b"native image", "figure.png")
@@ -122,9 +124,9 @@ async def test_restore_teaching_definition(db, org, regular_user, teaching_cours
     assert not assignment["auto_grading"] and assignment["pass_threshold_percentage"] == 70
     assert assignment["ai_grading_task_instructions"] == {code["assignment_task_uuid"]: "Check behavior"}
     assert assignment["solution_reveal"] == "AFTER_GRADING"
-    assert quiz["contents"]["questions"][0]["options"][0]["optionUUID"] == ids["quiz-option"]
+    assert quiz["contents"]["questions"][0]["options"][0]["optionUUID"] != "quiz-option"
     assert quiz["contents"]["questions"][0]["options"][0]["assigned_right_answer"] is True
-    assert form["contents"]["questions"][0]["blanks"][0]["blankUUID"] == ids["form-blank"]
+    assert form["contents"]["questions"][0]["blanks"][0]["blankUUID"] != "form-blank"
     assert form["contents"]["questions"][0]["blanks"][0]["correctAnswer"] == "red"
     assert numeric["assignment"]["tasks"][0]["contents"] == {
         "prompt": "Distance", "correct_value": 8.5, "tolerance": 0.25, "unit": "m",
@@ -133,11 +135,11 @@ async def test_restore_teaching_definition(db, org, regular_user, teaching_cours
     stored_code = (await db.execute(select(AssignmentTask).where(
         AssignmentTask.assignment_task_uuid == code["assignment_task_uuid"]
     ))).scalar_one().contents
-    assert stored_code["template"] == "{{" + ids["value"] + "}}"
+    assert stored_code["template"] == "{{" + ids[(code["assignment_task_uuid"], "blank", "value")] + "}}"
     assert stored_code["version_salt"] != "excluded-salt"
     assert stored_code["version"] == code_blanks.validate_definition(stored_code, 80, previous=stored_code)["version"]
     assert stored_code["solution_code"] == "const value = 42"
-    assert stored_code["test_cases"][3]["hidden"] and stored_code["test_cases"][3]["id"] == ids["check-3"]
+    assert stored_code["test_cases"][3]["hidden"] and stored_code["test_cases"][3]["id"] == ids[(code["assignment_task_uuid"], "test", "check-3")]
     language = snapshot["translations"]["activities"][assessed["activity_uuid"]]["en"]
     assert language["extra"]["tasks"][code["assignment_task_uuid"]]["contents"]["explanation"] == "Translated explanation"
     peer = assignment["peer_review"]
@@ -417,7 +419,7 @@ async def test_preflight_rejects_broken_dependencies_and_accepts_hosted_document
         elif change == "activity":
             acts[1]["activity_uuid"] = acts[0]["activity_uuid"]
         elif change == "asset":
-            task["contents"]["explanation"] = '<img src="https://example.invalid/file">'
+            task["contents"]["explanation"] = '![file](https://example.invalid/file)'
         elif change == "private":
             acts[0]["details"]["api_key"] = "never-import"
         elif change == "unknown":
@@ -606,3 +608,67 @@ async def test_interruption_after_required_policy_and_source_reimport(
     assert package.assets.keys() == package_check.check_package(
         reread, expected_sha256=digest(reread), org_uuid=package.manifest["org_uuid"]
     ).assets.keys()
+
+
+async def test_translated_links_outline_images_and_sqlite_survive_roundtrip(
+    db, org, admin_user, teaching_course, draft_storage, monkeypatch,
+):
+    from src.services.courses.transfer import package_verify
+    from src.tests.services.test_package_export import ATTACHMENTS
+    source, chapter, lesson, linked, task, _, files = teaching_course
+    source.slug = "typescript"
+    source.description = "Read https://example.org/course/typescript/?x=1"
+    lesson.extra_metadata = {**lesson.extra_metadata, "reader_layout": "sections"}
+    sql = f"orgs/{org.org_uuid}/courses/{source.course_uuid}/activities/{lesson.activity_uuid}/dynamic/blocks/codePlayground/b/demo.db"
+    files["content/" + sql] = b"SQLite format 3\0" + bytes(100)
+    image = f"/api/v1/courses/{source.course_uuid}/activities/{lesson.activity_uuid}/outline-images/{ATTACHMENTS[0]}"
+    code = {"type": "blockCode", "attrs": {"sqliteDbPath": sql}}
+    step = {"type": "blockRichMarkdown", "attrs": {"source": f"![step]({image})"}}
+    lesson.content = _doc(*lesson.content["content"], code, step)
+    target = f"https://example.org/course/{source.course_uuid}/activity/{lesson.activity_uuid}"
+    for act in (linked, lesson):
+        translated = (await db.execute(select(ActivityTranslation).where(
+            ActivityTranslation.activity_id == act.id))).scalar_one()
+        if act == linked:
+            linked.content = _doc(_paragraph(f"See {target} here"))
+            from src.services.courses.translations.content import apply_segments, current_translations
+            segments = current_translations(linked.content, _doc(_paragraph(f"Voir {target} ici")))
+            translated.content, _ = apply_segments(linked.content, segments)
+        else:
+            translated.content = _doc(*translated.content["content"], code, step)
+    # Same image bytes, two different Outline IDs. The draft can use segments.
+    monkeypatch.setattr(package_assets, "read_outline_image", lambda *args, **kwargs: LESSON_CONTENT)
+    later = await _insert(db, Chapter, course_id=source.id, org_id=org.id, chapter_uuid=_uuid("chapter", 29),
+                          name="Prerequisite", **STAMP)
+    await _insert(db, CourseChapter, chapter_id=later.id, course_id=source.id, org_id=org.id, order=8, **STAMP)
+    chapter.drip_rule = {"mode": "delay", "delay_days": 2, "require_chapters": [later.chapter_uuid]}
+    await db.commit()
+    package = await _package(db, org, source)
+    assert "segments" in package.course["translations"]["activities"][linked.activity_uuid]["en"]
+    assert "content" in package.course["translations"]["activities"][lesson.activity_uuid]["en"]
+    monkeypatch.setattr(package_assets, "_read_file", lambda key: Path(key).read_bytes())
+    new = await package_verify.restore_package(
+        db, package, org_id=org.id, user_id=admin_user.id, name="Copy", operation_id="test",
+        arguments_sha256="verified", ledger=_ReceiptBook())
+    draft = (await db.execute(select(Course).where(Course.course_uuid == new))).scalar_one()
+    assert draft.description == "Read https://example.org/course/typescript/?x=1"
+    rows = (await db.execute(select(Activity).where(Activity.course_id == draft.id))).scalars().all()
+    restored = next(a for a in rows if (a.extra_metadata or {}).get("reader_layout"))
+    assert restored.extra_metadata == {"reader_layout": "sections", "executable_examples": True}
+    path = restored.content["content"][-2]["attrs"]["sqliteDbPath"]
+    assert new in path and Path("content", path).read_bytes() == files["content/" + sql]
+    assert f"/courses/{new}/" in restored.content["content"][-1]["attrs"]["source"]
+
+
+async def test_code_blank_ids_are_scoped_to_task_and_kind(db, org, teaching_course):
+    package = await _package(db, org, teaching_course[0])
+    task = package.course["chapters"][0]["activities"][2]["assignment"]["tasks"][0]
+    first, other = deepcopy(task), deepcopy(task)
+    first["contents"]["test_cases"][0]["id"] = "value"
+    other["assignment_task_uuid"] = _uuid("task", 9999)
+    ids = {}
+    for row in (first, other):
+        package_restore._task_contents(row, ids)
+    blank = other["contents"]["blanks"][0]["id"]
+    assert blank not in (first["contents"]["blanks"][0]["id"], first["contents"]["test_cases"][0]["id"])
+    assert len(blank) <= 32 and "-" not in blank

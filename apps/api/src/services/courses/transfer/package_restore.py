@@ -36,17 +36,17 @@ from src.services.courses.translations.service import activity_hash, chapter_has
 
 from . import package_export as schema
 from . import storage_utils
-from .package_assets import ACTIVITY_DIR, BLOCK_DIR, _MEDIA_NODES, component, parse_reference
+from .package_assets import ACTIVITY_DIR, BLOCK_DIR, _MEDIA_NODES, component, markdown_images, parse_reference
 from .package_check import CheckedPackage
 from .package_format import PackageError
 
 _UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-_URL_ORIGIN = r"(?:(?:https?:)?//[^/\s<>\x22\x27()[\]]+)?(?:/orgs/[^/\s]+)?"
+_URL_ORIGIN = r"(?P<origin>(?:(?:https?:)?//[^/\s<>\x22\x27()[\]]+)?(?:/orgs/[^/\s]+)?)"
 _RESOURCE_FIELDS = {"course_uuid", "chapter_uuid", "activity_uuid", "assignment_uuid", "assignment_task_uuid", "block_uuid"}
 _ORIGIN_FIELDS = {"outlineAttachmentId", "outlineDocumentId", "documentId"}
 
 
-def _new_id(ids: dict[str, str], old: str, prefix: str = "") -> str:
+def _new_id(ids: dict, old: str | tuple, prefix: str = "") -> str:
     if old not in ids:
         ids[old] = f"{prefix}_{uuid4()}" if prefix else str(uuid4())
     return ids[old]
@@ -73,20 +73,24 @@ def _rewrite(course: dict, ids: dict[str, str]) -> dict:
     aliases.extend(lang.get("slug") for lang in (course["translations"] or {}).get("languages", []))
     aliases = "|".join(re.escape(alias) for alias in aliases if alias)
     links = re.compile(
-        rf"{_URL_ORIGIN}/course/(?:{aliases})(?![\w-])"
+        rf"{_URL_ORIGIN}/course/(?P<alias>{aliases})(?![\w-])"
         rf"(?:/activity/(?P<activity>(?:activity_)?{_UUID})(?![\w-]))?",
         re.IGNORECASE,
     )
     path = f"/course/{ids[source].removeprefix('course_')}"
 
     def link(match: re.Match) -> str:
+        origin = match["origin"]
+        # An absolute link with a common slug may be on another teaching site.
+        if "//" in origin and match["alias"].lower().removeprefix("course_") != source.lower().removeprefix("course_"):
+            return match[0]
         activity = match["activity"]
         if activity is None:
-            return path
+            return origin + path
         mapped_activity = ids.get(f"activity_{activity.lower().removeprefix('activity_')}")
         if mapped_activity is None:
             return match[0]
-        return f"{path}/activity/{mapped_activity.removeprefix('activity_')}"
+        return f"{origin}{path}/activity/{mapped_activity.removeprefix('activity_')}"
 
     def copy(value):
         if isinstance(value, str):
@@ -196,6 +200,18 @@ def _restore_media(value, assets: _DraftAssets, blocks: dict, images: dict, root
         for child in value:
             _restore_media(child, assets, blocks, images, root, activity_uuid)
     elif isinstance(value, dict):
+        if reference := value.get("sqliteDbPath"):
+            digest, _ = parse_reference(reference)
+            directory = f"{root}/dynamic/blocks/codePlayground/db_{digest}"
+            filename = assets.file(reference, directory)
+            value["sqliteDbPath"] = f"{directory}/{filename}".removeprefix("content/")
+        if value.get("type") == "blockRichMarkdown":
+            attrs = value.get("attrs") or {}
+            for reference in set(markdown_images(attrs.get("source", ""))):
+                digest, _ = parse_reference(reference)
+                directory = f"{root}/dynamic/blocks/imageBlock/inline_{digest}"
+                filename = assets.file(reference, directory)
+                attrs["source"] = attrs["source"].replace(reference, f"/{directory}/{filename}")
         if value.get("type") in _MEDIA_NODES:
             attrs = value["attrs"]
             if reference := attrs.pop("packageImage", None):
@@ -216,17 +232,19 @@ def _restore_media(value, assets: _DraftAssets, blocks: dict, images: dict, root
             _restore_media(child, assets, blocks, images, root, activity_uuid)
 
 
-def _task_contents(task: dict, ids: dict[str, str]) -> None:
+def _task_contents(task: dict, ids: dict) -> None:
     content = task["contents"]
     kind = task["assignment_type"]
+    scope = task["assignment_task_uuid"]
     _validate_assignment_markdown(task["description"], task["description_format"])
     _validate_question_markdown(content)
     if kind in (AssignmentTaskTypeEnum.QUIZ, AssignmentTaskTypeEnum.FORM):
         key, id_key = ("options", "optionUUID") if kind == AssignmentTaskTypeEnum.QUIZ else ("blanks", "blankUUID")
         for question in content.get("questions", []):
-            question["questionUUID"] = _new_id(ids, question["questionUUID"])
+            question_key = question["questionUUID"]
+            question["questionUUID"] = _new_id(ids, (scope, "question", question_key))
             for option in question.get(key, []):
-                option[id_key] = _new_id(ids, option[id_key])
+                option[id_key] = _new_id(ids, (scope, id_key, question_key, option[id_key]))
     if code_blanks.is_code_blanks(content):
         if kind != AssignmentTaskTypeEnum.CODE:
             raise PackageError("invalid_definition", "assignment.tasks")
@@ -234,13 +252,13 @@ def _task_contents(task: dict, ids: dict[str, str]) -> None:
         # also fit the code blank syntax, which is limited to 32 characters.
         code_blanks.validate_definition(content, task["max_grade_value"])
         for blank in content["blanks"]:
-            old = blank["id"]
+            old = (scope, "blank", blank["id"])
             if old not in ids:
                 ids[old] = f"b{uuid4().hex[:31]}"
             blank["id"] = ids[old]
-        content["template"] = code_blanks.MARKER.sub(lambda mark: "{{" + ids[mark[1]] + "}}", content["template"])
+        content["template"] = code_blanks.MARKER.sub(lambda mark: "{{" + ids[(scope, "blank", mark[1])] + "}}", content["template"])
         for test in content["test_cases"]:
-            test["id"] = _new_id(ids, test["id"])
+            test["id"] = _new_id(ids, (scope, "test", test["id"]))
         content.update(code_blanks.validate_definition(content, task["max_grade_value"]))
 
 
@@ -315,7 +333,8 @@ async def _restore_activity(db, data: dict, parent: dict, stamp: dict, root: str
     images: dict = {}
     for document in (data["content"], data["details"], data["assignment"], translations):
         _restore_media(document, assets, blocks, images, root, uuid)
-    activity = Activity(**schema._pick(data, schema._ACTIVITY), last_modified_by_id=user_id,
+    activity = Activity(**schema._pick(data, schema._ACTIVITY), extra_metadata=data.get("display"),
+                        last_modified_by_id=user_id,
                         org_id=parent["org_id"], course_id=parent["course_id"], **stamp)
     db.add(activity)
     await db.flush()
