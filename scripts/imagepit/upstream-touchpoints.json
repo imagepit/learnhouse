@@ -784,6 +784,12 @@
       "feature": "計画と振り返り",
       "category": "差し込み口",
       "reason": "メンバー詳細に学習記録を開くボタンを追加"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/collab.py",
+      "feature": "教材パッケージの自動保存",
+      "category": "差し込み口",
+      "reason": "本文と翻訳の保存種別を引き渡す"
     }
   ],
   "added": [
@@ -1302,6 +1308,30 @@
     {
       "path": "apps/api/src/tests/services/test_package_restore.py",
       "feature": "教材パッケージの復元"
+    },
+    {
+      "path": "apps/api/src/db/imagepit_packages.py",
+      "feature": "教材パッケージの自動保存"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_packages.py",
+      "feature": "教材パッケージの自動保存"
+    },
+    {
+      "path": "apps/api/src/services/courses/package_jobs.py",
+      "feature": "教材パッケージの自動保存"
+    },
+    {
+      "path": "apps/api/src/routers/courses/imagepit_packages.py",
+      "feature": "教材パッケージの自動保存"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_package_jobs.py",
+      "feature": "教材パッケージの自動保存"
+    },
+    {
+      "path": "apps/api/src/tests/routers/test_imagepit_packages.py",
+      "feature": "教材パッケージの自動保存"
     }
   ]
 }

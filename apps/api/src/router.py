@@ -7,6 +7,7 @@ from src.routers import health
 from src.routers import external_activity_images
 from src.routers import imagepit_study
 from src.routers.courses import imagepit_gradebook
+from src.routers.courses import imagepit_packages
 from src.routers import instance
 from src.routers import plans
 from src.routers import onboarding as onboarding_router_module
@@ -256,6 +257,8 @@ v1_router.include_router(
     tags=["admin"],
 )
 v1_router.include_router(imagepit_gradebook.router, prefix="/courses", tags=["courses"])
+v1_router.include_router(imagepit_packages.router, prefix="/course-packages", tags=["course-packages"],
+                         dependencies=[Depends(require_authenticated_user)])
 v1_router.include_router(
     imagepit_study.router,
     prefix="/imagepit/study",

@@ -4302,6 +4302,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/course-packages/{org_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Packages */
+        get: operations["packages_api_v1_course_packages__org_id__get"];
+        put?: never;
+        /** Request Operation */
+        post: operations["request_operation_api_v1_course_packages__org_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/course-packages/{org_id}/operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operation */
+        get: operations["operation_api_v1_course_packages__org_id__operations__operation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imagepit/study/plans": {
         parameters: {
             query?: never;
@@ -18350,6 +18385,23 @@ export interface components {
              */
             languages?: components["schemas"]["CaptionLanguageIn"][];
         };
+        /** Catalog */
+        Catalog: {
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Courses */
+            courses: {
+                [key: string]: unknown;
+            }[];
+            /** Versions */
+            versions: components["schemas"]["Version"][];
+            /** Next Before */
+            next_before: number | null;
+            /** Operations */
+            operations: components["schemas"]["Operation"][];
+        };
         /** CertificationCreate */
         CertificationCreate: {
             /** Course Id */
@@ -18605,6 +18657,41 @@ export interface components {
              * @default []
              */
             items?: components["schemas"]["ChapterIn"][];
+        };
+        /** Check */
+        Check: {
+            /** Operation Id */
+            operation_id: string;
+            /** Version */
+            version: string;
+            /** Sha256 */
+            sha256: string;
+            /** Draft Name */
+            draft_name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "check";
+        };
+        /** Classification */
+        Classification: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "classify";
+            /** Course Uuid */
+            course_uuid: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "annual" | "newhire";
+            /** Year */
+            year?: number | null;
         };
         /** CodeBody */
         CodeBody: {
@@ -24226,6 +24313,33 @@ export interface components {
              */
             points?: number;
         };
+        /** Operation */
+        Operation: {
+            /** Operation Id */
+            operation_id: string;
+            /** Kind */
+            kind: string;
+            /** Version */
+            version: string | null;
+            /** Status */
+            status: string;
+            /** Reason */
+            reason: string | null;
+            /** Created At */
+            created_at: number;
+            /** Updated At */
+            updated_at: number;
+            /** Expires At */
+            expires_at: number | null;
+            /** Draft Name */
+            draft_name: string | null;
+            /** Course Uuid */
+            course_uuid: string | null;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** OrgCloudConfig */
         OrgCloudConfig: {
             /**
@@ -26086,6 +26200,24 @@ export interface components {
             /** Audience */
             audience?: string | null;
         };
+        /** Restore */
+        Restore: {
+            /** Operation Id */
+            operation_id: string;
+            /** Version */
+            version: string;
+            /** Sha256 */
+            sha256: string;
+            /** Draft Name */
+            draft_name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "restore";
+            /** Check Id */
+            check_id: string;
+        };
         /** RestoreParams */
         RestoreParams: {
             /**
@@ -26130,6 +26262,18 @@ export interface components {
             theme?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** Retry */
+        Retry: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "retry";
+            /** Target Operation Id */
+            target_operation_id: string;
         };
         /** ReviewBody */
         ReviewBody: {
@@ -26285,6 +26429,18 @@ export interface components {
             };
             /** Usergroup Id */
             usergroup_id?: number | null;
+        };
+        /** Save */
+        Save: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "save";
+            /** Course Uuid */
+            course_uuid: string;
         };
         /**
          * SaveActivityContentRequest
@@ -27085,6 +27241,18 @@ export interface components {
              * @description New text of the block, as inline Markdown (**bold**, *italic*, `code`, links). Newlines become line breaks.
              */
             text: string;
+        };
+        /** Settings */
+        Settings: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "settings";
+            /** Enabled */
+            enabled: boolean;
         };
         /** SettingsRead */
         SettingsRead: {
@@ -29776,6 +29944,35 @@ export interface components {
             org_uuid: string;
             /** Email */
             email?: string | null;
+        };
+        /** Version */
+        Version: {
+            /** Version */
+            version: string;
+            /** Course Uuid */
+            course_uuid: string;
+            /** Course Name */
+            course_name: string;
+            /** Category */
+            category: string | null;
+            /** Year */
+            year: number | null;
+            /** Created At */
+            created_at: number;
+            /** Origin */
+            origin: string;
+            /** Size */
+            size: number;
+            /** Sha256 */
+            sha256: string;
+            /** Status */
+            status: string;
+            /** Reason */
+            reason: string | null;
+            /** Ready At */
+            ready_at: number;
+            /** Operation Id */
+            operation_id: string | null;
         };
         /** VersionsParams */
         VersionsParams: {
@@ -41559,6 +41756,106 @@ export interface operations {
                 content: {
                     "application/pdf": unknown;
                     "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    packages_api_v1_course_packages__org_id__get: {
+        parameters: {
+            query?: {
+                before?: number | null;
+            };
+            header?: never;
+            path: {
+                org_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_operation_api_v1_course_packages__org_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Settings"] | components["schemas"]["Classification"] | components["schemas"]["Save"] | components["schemas"]["Retry"] | components["schemas"]["Check"] | components["schemas"]["Restore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operation_api_v1_course_packages__org_id__operations__operation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: number;
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
                 };
             };
             /** @description Validation Error */

@@ -125,6 +125,10 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-115 | 元の受講記録と教材を保持して非公開の下書きを新規作成する。同一の操作と引数で複製を増やさない。 | [Issue #76](https://github.com/imagepit/learnhouse/issues/76) | `apps/api/src/tests/services/test_package_restore.py::test_restore_records_one_result_per_request` |
 | LH-116 | 必須課題の設定後に中断しても下書きを残さず、成功時は再取り込みから独立させる。 | [Issue #76](https://github.com/imagepit/learnhouse/issues/76) | `apps/api/src/tests/services/test_package_restore.py::test_interruption_after_required_policy_and_source_reimport` |
 | LH-117 | 新しい下書きのDBと添付を照合し、結果記録が失敗すると作業分を取り消す。 | [Issue #76](https://github.com/imagepit/learnhouse/issues/76) | `apps/api/src/tests/services/test_package_restore.py::test_restore_checks_saved_bytes_and_rolls_back_a_failed_receipt` |
+| LH-118 | 初回公開と公開後の変更を同じ取引で固定し、取引中の複数の書き込みを版ごとにまとめる。 | [Issue #77](https://github.com/imagepit/learnhouse/issues/77) | `apps/api/src/tests/services/test_package_jobs.py::test_first_publication_and_multiple_flushes_pin_distinct_payloads` |
+| LH-119 | 本文と翻訳の共同編集は最終入力から5分で確定し、明示保存との重複を防ぐ。 | [Issue #77](https://github.com/imagepit/learnhouse/issues/77) | `apps/api/src/tests/services/test_package_jobs.py::test_collab_and_translation_share_a_quiet_period_and_explicit_save` |
+| LH-120 | 所属組織の管理者だけに保存版と操作を提供する。実行中の権限失効や古い結果を受け付けない。 | [Issue #77](https://github.com/imagepit/learnhouse/issues/77) | `apps/api/src/tests/routers/test_imagepit_packages.py::test_expired_lease_and_role_revocation_cannot_commit` |
+| LH-121 | 確認した版と条件でのみ下書きを作り、再起動と再送の後も同じ作成結果を返す。 | [Issue #77](https://github.com/imagepit/learnhouse/issues/77) | `apps/api/src/tests/routers/test_imagepit_packages.py::test_private_archive_round_trip_and_restart` |
 
 ## 試験とCIの対応
 
