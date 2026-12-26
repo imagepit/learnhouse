@@ -467,10 +467,13 @@ class PackageDrive:
     def recovery_nodes(self, client, parents, report, deadline):
         """Yield visible children. Count a branch refused by the transport as one omission."""
         try:
-            return client.list_entries(parents)
+            return client().list_entries(parents)
         except Exception as error:
             check_deadline(deadline)
-            log(error_code(error, self.transport))
+            reason = error_code(error, self.transport)
+            if reason == "transfer_timeout":
+                raise Refused("transfer_timeout") from None
+            log(reason)
             report["quarantined"] += 1
             return ()
 
@@ -479,16 +482,25 @@ class PackageDrive:
         versions, file_ids = Counter(), Counter()
         for org, (destination, scope) in self.destinations.items():
             check_deadline(deadline)
-            client = self.reader(scope, org, deadline)
+            # Each traversal and read gets a fresh transport budget. The outer
+            # deadline covers the entire run, including courses with many versions.
+            def client(scope=scope, org=org):
+                check_deadline(deadline)
+                return self.reader(scope, org, min(deadline, time.monotonic() + 840))
+
             for path, category, year, entry in self.recovery_candidates(client, report, deadline):
                 version, file_id = entry["version"], entry["id"]
                 versions[(org, version)] += 1
                 file_ids[file_id] += 1
                 try:
-                    row = self.recover_version(client, path, org, destination, category, year, entry, deadline)
+                    row = self.recover_version(client(), path, org, destination, category, year, entry,
+                                               min(deadline, time.monotonic() + 840))
                 except Exception as error:
                     check_deadline(deadline)
-                    log(error_code(error, self.transport))
+                    reason = error_code(error, self.transport)
+                    if reason == "transfer_timeout":
+                        raise Refused("transfer_timeout") from None
+                    log(reason)
                     report["quarantined"] += 1
                 else:
                     report["versions"].append(row)
@@ -578,6 +590,7 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=Path("/auth/rclone.conf"))
     parser.add_argument("--rclone", type=Path, default=Path("/work/rclone"))
     parser.add_argument("--recover", type=Path, metavar="OUTPUT")
+    parser.add_argument("--recover-seconds", type=int, default=86400)
     try:
         import drive_transport as transport
 
@@ -593,12 +606,21 @@ def main(argv=None):
                 if (not args.recover.is_absolute() or ".." in args.recover.parts
                         or args.recover.is_relative_to(args.root)):
                     raise Refused("scope_mismatch")
-                write_recovery(args.recover, service.recover(time.monotonic() + 840))
+                if args.recover_seconds < 1:
+                    raise Refused("invalid_recovery_duration")
+                try:
+                    report = service.recover(time.monotonic() + args.recover_seconds)
+                except Refused as error:
+                    if str(error) == "transfer_timeout":
+                        log("recovery_incomplete")
+                        return 3
+                    raise
+                write_recovery(args.recover, report)
                 log("recovery_written")
         return 0
     except BlockingIOError:
         log("busy")
-        return 0
+        return 3 if args.recover else 0
     except Exception as error:
         log(str(error) if isinstance(error, Refused) else "transfer_failed")
         return 2

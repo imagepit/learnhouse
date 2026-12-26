@@ -171,6 +171,58 @@ class ExchangeTest(unittest.TestCase):
         self.assertFalse(list(path.glob("*.drive-tmp")))
         return result["drive_file_id"]
 
+    @unittest.skipUnless(os.getenv("LEARNHOUSE_PLATFORM_CHECKOUT"), "needs local platform checkout")
+    def test_rebuild_sixty_versions_using_the_pinned_transport(self):
+        from types import ModuleType
+        transport = ModuleType("pinned_transport")
+        exec(compile(packages.load_transport(os.environ["LEARNHOUSE_PLATFORM_CHECKOUT"]),
+                     "drive_transport.py", "exec"), transport.__dict__)
+        scope = transport.CourseArchiveScope(ORG, "archive", "parent", OWNER)
+        self.service = drive.PackageDrive(transport, {ORG: ("training", scope)}, config="unused",
+                                          binary="unused", scratch=self.scratch)
+        tree, files = {}, {}
+
+        def folder(parent, key, name):
+            tree.setdefault(parent, []).append({
+                "parents": [parent], "id": key, "name": name, "mimeType": transport.ARCHIVE_FOLDER,
+                "owners": [{"me": True, "emailAddress": OWNER, "permissionId": "owner"}],
+                "permissions": [{"type": "user", "id": "owner", "role": "owner"}],
+                "permissionIds": ["owner"],
+            })
+            return tree[parent][-1]
+
+        folder("parent", "archive", transport.ARCHIVE_ROOT_NAME)
+        branch, course = drive.folder_names(COURSE, "Lesson", "annual", None)
+        folder("archive", "branch", branch)
+        folder("branch", "course", course)
+        for index in range(60):
+            version, key = str(uuid4()), f"file-{index}"
+            data = files[key] = self.archive(version, "Lesson")
+            row = folder("course", key, f"v-{version}-{hashlib.sha256(data).hexdigest()}.zip")
+            row.update(mimeType="application/zip", size=str(len(data)))
+
+        clock = [1.0]
+
+        def command(_client, args, sink, maximum, deadline, op, readonly):
+            self.assertTrue(readonly)
+            clock[0] += 1.5
+            if op == "query":
+                parent = args[2].split("=")[1][:-1]
+                sink.write(json.dumps(tree[parent]).encode())
+            else:
+                self.assertEqual(op, "copyid")
+                Path(args[4]).write_bytes(files[args[3]])
+
+        with patch.object(transport.Transport, "_once", command), \
+                patch.object(time, "monotonic", lambda: clock[0]), \
+                patch.object(time, "sleep", lambda delay: clock.__setitem__(0, clock[0] + delay)):
+            with self.assertRaisesRegex(drive.Refused, "transfer_timeout"):
+                self.service.recover(clock[0] + 40)
+            report = self.service.recover(clock[0] + 86400)
+        self.assertGreater(clock[0], 840)
+        self.assertEqual(report["quarantined"], 0)
+        self.assertEqual(len(report["versions"]), 60)
+
     def test_save_rename_read_old_version_and_recovery(self):
         v1, v2 = str(uuid4()), str(uuid4())
         name1, name2 = "TypeScript 基礎 / 旧版", "TypeScript 改訂"
@@ -353,7 +405,7 @@ class RenderTest(unittest.TestCase):
                 self.assertNotIn("persistentVolumeClaim", jobs[1])
                 self.assertIn("outline-backup-drive-production", jobs[1])
                 self.assertIn("drive_transport.py: |\n    ORIGINAL = True", jobs[2])
-                expected = "9a928a61de7170b3a3af94d4e941b27350e61ca1:backup/drive_transport.py"
+                expected = "e558d21308ecfbf0b626130f99ba884950270c5c:backup/drive_transport.py"
                 self.assertEqual(git.call_args.args[0][-1], expected)
         for enabled in (False, True):
             manifest = self.daily_render(enable=enabled)

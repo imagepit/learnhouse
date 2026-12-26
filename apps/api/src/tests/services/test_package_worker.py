@@ -60,7 +60,7 @@ async def test_transfer_two_revisions_recover_original_and_reject_duplicates(wor
     first = await command("save", course_uuid=course.course_uuid)
     course.name = "Revision"
     await db.commit()
-    assert (await run())["staged"] == 2
+    assert (await run(batch=2))["staged"] == 2
     assert (await run())["received"] == 0
     uploads = list(root.glob("*/*/upload.zip"))
     assert len(uploads) == 2
@@ -134,6 +134,7 @@ async def test_expired_receipt_and_interrupted_staging(work, db, org, monkeypatc
     assert (await run())["failed"] == 1
     assert (await jobs._job(db, org.id, save["operation_id"])).reason == "transfer_timeout"
     await command("retry", target_operation_id=save["operation_id"])
+    assert (await jobs._job(db, org.id, save["operation_id"])).attempt == 0
     with monkeypatch.context() as patch:
         def stop(*args):
             raise OSError("interrupted")
@@ -195,3 +196,17 @@ async def test_worker_entry_points(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "recover_index", noop)
     assert await worker.main(["--root", str(tmp_path)]) == tmp_path
     assert (await worker.main(["--recover", str(report)]))["versions"] == []
+
+
+async def test_only_the_active_transfer_has_a_lease_when_queue_is_long(work):
+    root, _, course, command, run, now = work
+    pending = [await command("save", course_uuid=course.course_uuid) for _ in range(12)]
+    assert (await run())["staged"] == 1
+    for index, save in enumerate(pending):
+        now[0] += 110
+        assert (await run())["staged"] == 0
+        assert len(list(root.glob("*/*/request.json"))) == 1
+        _result(root, save["operation_id"])
+        result = await run()
+        assert result == {"received": 1, "failed": 0, "staged": int(index + 1 < len(pending))}
+    assert not list(root.iterdir())
