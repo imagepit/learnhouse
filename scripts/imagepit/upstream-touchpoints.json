@@ -1286,6 +1286,22 @@
     {
       "path": "apps/api/src/tests/services/test_package_export.py",
       "feature": "教材パッケージの書き出し"
+    },
+    {
+      "path": "apps/api/src/services/courses/transfer/package_check.py",
+      "feature": "教材パッケージの復元"
+    },
+    {
+      "path": "apps/api/src/services/courses/transfer/package_restore.py",
+      "feature": "教材パッケージの復元"
+    },
+    {
+      "path": "apps/api/src/services/courses/transfer/package_verify.py",
+      "feature": "教材パッケージの復元"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_package_restore.py",
+      "feature": "教材パッケージの復元"
     }
   ]
 }

@@ -121,6 +121,10 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-111 | 管理用の教材ZIPには教材の順序、正答、非公開テストと必須指定を保持し、受講記録や認証情報を含めない。 | [Issue #75](https://github.com/imagepit/learnhouse/issues/75) | `apps/api/src/tests/services/test_package_export.py::test_package_round_trip_teaching_definition` |
 | LH-112 | 登録済みの画像と課題の非公開ファイルを元サイトに頼らず取得し、検査値付きで保存する。 | [Issue #75](https://github.com/imagepit/learnhouse/issues/75) | `apps/api/src/tests/services/test_package_export.py::test_archive_media_uses_verified_activity_map_and_private_files` |
 | LH-113 | 書き出し途中の変更を検出したら、版の保存を中止する。 | [Issue #75](https://github.com/imagepit/learnhouse/issues/75) | `apps/api/src/tests/services/test_package_export.py::test_package_aborts_if_snapshot_changes` |
+| LH-114 | 復元前に組織・形式・ZIPと素材の検査値を照合し、不正なパスや過大なファイルを拒否する。 | [Issue #76](https://github.com/imagepit/learnhouse/issues/76) | `apps/api/src/tests/services/test_package_restore.py::test_preflight_has_no_side_effects_and_rejects_unknown_or_unsafe_files` |
+| LH-115 | 元の受講記録と教材を保持して非公開の下書きを新規作成する。同一の操作と引数で複製を増やさない。 | [Issue #76](https://github.com/imagepit/learnhouse/issues/76) | `apps/api/src/tests/services/test_package_restore.py::test_restore_records_one_result_per_request` |
+| LH-116 | 必須課題の設定後に中断しても下書きを残さず、成功時は再取り込みから独立させる。 | [Issue #76](https://github.com/imagepit/learnhouse/issues/76) | `apps/api/src/tests/services/test_package_restore.py::test_interruption_after_required_policy_and_source_reimport` |
+| LH-117 | 新しい下書きのDBと添付を照合し、結果記録が失敗すると作業分を取り消す。 | [Issue #76](https://github.com/imagepit/learnhouse/issues/76) | `apps/api/src/tests/services/test_package_restore.py::test_restore_checks_saved_bytes_and_rolls_back_a_failed_receipt` |
 
 ## 試験とCIの対応
 
