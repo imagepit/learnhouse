@@ -790,6 +790,12 @@
       "feature": "教材パッケージの自動保存",
       "category": "差し込み口",
       "reason": "本文と翻訳の保存種別を引き渡す"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/courses/client.tsx",
+      "feature": "教材パッケージの管理画面",
+      "category": "差し込み口",
+      "reason": "組織のAdminに教材アーカイブの入口を表示"
     }
   ],
   "added": [
@@ -1340,6 +1346,18 @@
     {
       "path": "apps/api/src/tests/services/test_package_worker.py",
       "feature": "教材パッケージの転送"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/courses/_components/CoursePackages.tsx",
+      "feature": "教材パッケージの管理画面"
+    },
+    {
+      "path": "apps/web/services/courses/coursePackages.ts",
+      "feature": "教材パッケージの管理画面"
+    },
+    {
+      "path": "apps/web/tests/imagepit-course-packages.test.mjs",
+      "feature": "教材パッケージの管理画面"
     }
   ]
 }
