@@ -106,6 +106,11 @@ async def describe_target(
     tool: str, args: dict[str, Any], target_param: str | None, org_id: int, db: AsyncSession
 ) -> dict[str, Any]:
     """{kind, uuid?, name?, parent?, source?, new_name?} for what the call changes."""
+    # IMAGEPIT: Resolve immutable package metadata in the caller's organization.
+    if tool in ("restore_course_package", "retry_course_package_save"):
+        from src.services.ai.tools.course_packages import approval_target
+
+        return await approval_target(db, org_id, args["version"])
     new_name = args.get("name") or args.get("title")
     created = _created_kind(tool)
 

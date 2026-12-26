@@ -181,7 +181,8 @@ async def _verified(mcp, db, ticket, draft_name="Private draft"):
     assert checked["status"] == "verified", checked
     assert checked["sha256"] == ticket["sha256"]
     assert checked["summary"]["counts"]["activities"] == 1
-    assert "deadlines" in checked["summary"]["review"]
+    assert "deadlines" not in checked["summary"]["review"]
+    assert checked["expired"] is False
     assert "grades" in checked["summary"]["excluded"]
     assert checked["summary"]["restore_visibility"] == "private_draft"
     return {**selection, "check_id": check_id, "operation_id": checked["summary"]["restore_operation_id"]}
@@ -206,7 +207,8 @@ async def test_web_save_mcp_restore_with_real_personal_approval(mcp, web, db, so
     for field, changed in (("version", second["version"]), ("operation_id", _key()), ("sha256", "a" * 64),
                            ("draft_name", "Different Draft")):
         result = await _call(mcp, RESTORE, {**args, field: changed})
-        assert result["error"]["code"] == "preflight_denied"
+        assert result["error"]["code"] in ("package_check_required", "package_target_changed")
+        assert "higher role" not in result["error"]["hint"]
         assert "approval_id" not in result["error"]
 
     pending = await _call(mcp, RESTORE, {**args, "confirm": True})
@@ -218,7 +220,7 @@ async def test_web_save_mcp_restore_with_real_personal_approval(mcp, web, db, so
     assert display["org"]["id"] == mcp[1].org_id
     assert all(text in display["summary"] for text in (
         args["draft_name"], args["version"], args["operation_id"], args["sha256"], args["check_id"],
-        "private", "unpublished",
+        "private", "unpublished", "Synthetic training", "annual", "+00:00",
     ))
     signed_in[0] = regular_user
     assert (await client.get(url)).status_code == 404
@@ -245,7 +247,8 @@ async def test_web_save_mcp_restore_with_real_personal_approval(mcp, web, db, so
     # Discard the first response to simulate a disconnect after reservation.
     assert (await _call(mcp, RESTORE, with_approval, via="invoke_tool"))["status"] == "queued"
     assert (await _call(mcp, RESTORE, with_approval))["error"]["code"] == "approval_expired"
-    assert (await _call(mcp, RESTORE, args))["error"]["code"] == "preflight_denied"
+    replay = (await _call(mcp, RESTORE, args))["error"]
+    assert replay["code"] == "package_operation_exists" and "get_course_package_operation" in replay["hint"]
     assert (await _web_operation(web, args["operation_id"]))["status"] == "queued"
     await _transfer(db, args["operation_id"], raw=ticket["payload"])
     completed = await _call(mcp, GET, {"operation_id": args["operation_id"]})
@@ -260,7 +263,7 @@ async def test_web_save_mcp_restore_with_real_personal_approval(mcp, web, db, so
     assert draft.course_uuid == completed["course_uuid"] and not draft.published and not draft.public
     assert await jobs.claim_transfer(db, now=time.time()) is None
     changed = await _call(mcp, RESTORE, {**args, "draft_name": "Different draft"})
-    assert changed["error"]["code"] == "preflight_denied"
+    assert changed["error"]["code"] == "package_target_changed"
     assert changed["error"]["message"] == "operation_conflict"
     assert any(f"approval=link {approval_id}" in msg and "status=executed" in msg for msg in caplog.messages)
     assert not any("private-file" in msg or "fixture material" in msg for msg in caplog.messages)
@@ -309,6 +312,7 @@ async def test_restore_rechecks_approval_and_permissions_before_execution(mcp, w
     result = await _call(mcp, RESTORE, {**args, "approval_id": approval_id})
     assert result["error"]["code"] == {
         "approval": "approval_expired", "disabled": "mcp_disabled",
+        "verification": "package_check_required", "settings": "package_check_required",
     }.get(cause, "preflight_denied")
     assert await jobs._job(db, who.org_id, args["operation_id"]) is None
     assert await _course_count(db) == 1
@@ -380,7 +384,44 @@ async def test_classification_settings_and_retry_require_link_approval(mcp, web,
     assert classified["summary"] == {"category": "newhire", "year": 2027}
     assert (await _confirmed_call(mcp, web, SETTINGS, {"operation_id": _key(), "enabled": True}))["status"] == "completed"
     retry_args = {"operation_id": _key(), "target_operation_id": unsaved["operation_id"], "version": unsaved["version"]}
-    assert (await _call(mcp, RETRY, {**retry_args, "version": _key()}))["error"]["code"] == "preflight_denied"
+    assert (await _call(mcp, RETRY, {**retry_args, "version": _key()}))["error"]["code"] == "package_target_changed"
     retried = await _confirmed_call(mcp, web, RETRY, retry_args)
-    assert retried["status"] == "completed" and retried["version"] == unsaved["version"]
+    assert retried["status"] == "queued" and retried["version"] == unsaved["version"]
     assert (await _web_operation(web, unsaved["operation_id"]))["status"] == "queued"
+
+
+async def test_retry_autosave_exposes_transfer_status_under_the_new_personal_id(mcp, web, db, source):
+    await _web_command(web, "settings", {"operation_id": _key(), "enabled": True})
+    await db.execute(update(Course).where(Course.course_uuid == source).values(published=True))
+    await db.commit()
+    version, = (await _call(mcp, LIST, {}))["versions"]
+    assert version["status"] == "unsaved"
+    await _web_command(web, "classify", {
+        "operation_id": _key(), "course_uuid": source, "category": "annual",
+    })
+    retry = {"operation_id": _key(), "version": version["version"], "target_operation_id": version["operation_id"]}
+    pending = (await _call(mcp, RETRY, retry))["error"]
+    approval_id = pending["approval_id"]
+    display = (await web[0].get(f"/mcp/approvals/{approval_id}")).json()
+    assert "Synthetic training" in display["summary"] and version["version"] in display["summary"]
+    assert "+00:00" in display["summary"] and "private-file" not in display["summary"]
+    await _approval(web, approval_id)
+    queued = await _call(mcp, RETRY, {**retry, "approval_id": approval_id})
+    assert queued["status"] == "queued" and queued["summary"]["request_status"] == "completed"
+    lookup = {"operation_id": retry["operation_id"]}
+    assert (await _call(mcp, GET, lookup))["status"] == "queued"
+    assert (await _call(mcp, GET, {"operation_id": version["operation_id"]}))["error"]["code"] == "http_404"
+    await _transfer(db, version["operation_id"])
+    assert (await _call(mcp, GET, lookup))["status"] == "completed"
+
+
+async def test_expired_verification_requires_another_check_not_another_role(mcp, web, db, source):
+    ticket = await _prepare(mcp, web, db, source)
+    args = await _verified(mcp, db, ticket, draft_name="TypeScript　基礎")
+    await db.execute(update(PackageJob).where(PackageJob.operation_id == args["check_id"]).values(expires_at=1))
+    await db.commit()
+    expired = await _call(mcp, GET, {"operation_id": args["check_id"]})
+    assert expired["expired"] and expired["status"] == "expired"
+    assert "restore_operation_id" not in expired["summary"]
+    error = (await _call(mcp, RESTORE, args))["error"]
+    assert error["code"] == "package_check_required" and "check_course_package" in error["hint"]

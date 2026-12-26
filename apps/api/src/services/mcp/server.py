@@ -537,6 +537,10 @@ _HINTS = {
     "org_not_found": "The connected organization no longer exists. The user must reconnect.",
     "unauthenticated": "The connection is signed out. The user must reconnect the app.",
     "preflight_denied": "This needs a higher role in the organization. Tell the user.",
+    # IMAGEPIT: These course package errors cannot be resolved by changing roles.
+    "package_check_required": "Run check_course_package again for the selected version and draft name.",
+    "package_operation_exists": "Use get_course_package_operation with the same operation_id. Do not resubmit.",
+    "package_target_changed": "Refresh list_course_packages and confirm the target and operation ID before retrying.",
     "not_a_member": "The connected member is no longer in this organization.",
     "mcp_disabled": "An admin turned off AI app connections for this organization.",
     "org_policy": "The organization's sign-in rules block this connection. The user must sign in again and reconnect.",

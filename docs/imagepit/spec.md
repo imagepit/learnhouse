@@ -390,7 +390,7 @@ CODE課題では、公開テストがあり、出題者が受講者のテスト�
 | 事前確認 | `check_course_package` | 選んだ版の識別子、検査値、下書き名を指定する。確認済みになると件数、再設定事項、除外項目と復元用の処理IDを取得できる |
 | 非公開で復元 | `restore_course_package` | 事前確認の処理IDを `check_id` に、確認結果の `restore_operation_id` を `operation_id` に指定する。版、検査値と下書き名は確認時の値を使う |
 | 保存設定・分類 | `set_course_package_settings`、`classify_course_package` | 内容を承認してから管理画面の「保存設定」で確認する |
-| 手動保存・再試行 | `save_course_package`、`retry_course_package_save` | 本人の承認後、保存履歴で結果を確認する。再試行は元の版と保存の処理IDを指定し、その保存の進捗を確認する |
+| 手動保存・再試行 | `save_course_package`、`retry_course_package_save` | 本人の承認後、保存履歴で結果を確認する。再試行は元の版と保存の処理IDを指定し、再試行で発行した新しい操作IDで保存の進捗を確認する。受付後も転送が済むまでは保存中と表示する |
 | 本人の処理を照会 | `get_course_package_operation` | 処理IDを指定する。復元が完了すると下書きの編集リンクが返る |
 
 応答が途切れたときは、同じ処理IDで結果を照会します。処理が未実行なら改めて承認を受けます。版や名前が変わった場合、確認期限が切れた場合、別の複製を作る場合は、事前確認からやり直します。教材本文、解答、採点テスト、添付やGoogleドライブの認証情報はMCPに渡しません。

@@ -1,6 +1,7 @@
 """Personal OAuth access to the organization-admin course package ledger."""
 
 import time
+from datetime import UTC, datetime
 from typing import ClassVar, Literal
 
 from fastapi import HTTPException
@@ -25,7 +26,7 @@ from src.routers.courses.imagepit_packages import (
 from src.security.mcp_auth import principal_from_request
 from src.security.rbac import AccessAction
 from src.services.ai.tools import refs
-from src.services.ai.tools.base import ActionTier, ToolContext, ToolSpec, require_approval
+from src.services.ai.tools.base import ActionTier, ToolContext, ToolDenied, ToolSpec, require_approval
 from src.services.courses import package_jobs as jobs
 from src.services.courses.transfer.package_format import canonical, digest
 from src.services.mcp.access import mcp_enabled_for_org
@@ -103,6 +104,18 @@ async def _authorize(ctx: ToolContext) -> None:
     await jobs.authorize_packages(db, ctx.org.id, ctx.user.id)
 
 
+async def approval_target(db, org_id, version):
+    # Do not trust a title or timestamp supplied by the tool caller.
+    row = await jobs._version(db, org_id, version)
+    saved = datetime.fromtimestamp(row.created_at, UTC).isoformat(timespec="seconds")
+    category = row.category or "unclassified"
+    if row.year:
+        category += f" {row.year}"
+    title = " ".join(row.course_name.split())
+    return {"kind": "course package", "uuid": version,
+            "name": f"{title} · {saved} · {category} · {version}"}
+
+
 def _command_values(params):
     # Retry confirms the exact version of its immutable target job. The Web
     # reservation stores the target's operation ID as the retry argument.
@@ -141,7 +154,7 @@ async def _validate_command(ctx: ToolContext, params: BaseModel):
         if existing.actor_id != actor or existing.arguments_sha256 != signature:
             raise HTTPException(409, "operation_conflict")
         if not ctx.approved:
-            raise HTTPException(409, "Use get_course_package_operation with this operation_id to see the existing result.")
+            raise ToolDenied("package_operation_exists", "This operation has already been accepted.")
         return
     if isinstance(params, RestorePackage):
         await _validate_selection(ctx, params)
@@ -160,6 +173,9 @@ async def _preflight(ctx: ToolContext, params: BaseModel) -> str | None:
         await _authorize(ctx)
         await _validate_command(ctx, params)
     except HTTPException as error:
+        if error.status_code in (404, 409):
+            code = "package_check_required" if error.detail == "check_required" else "package_target_changed"
+            raise ToolDenied(code, error.detail) from None
         return error.detail if isinstance(error.detail, str) else "Organization access denied."
     return None
 
@@ -192,12 +208,13 @@ async def _list_packages(ctx: ToolContext, params: ListPackages):
         "selection_required": len(versions) > 1 or catalog["next_before"] is not None,
         "courses": [_pick(row, ("course_uuid", "name", "category", "year")) for row in courses[:50]],
         "courses_truncated": len(courses) > 50,
-        "settings": _pick(catalog["settings"], ("enabled", "scope", "destination_ready")),
+        "settings": _pick(catalog["settings"], ("enabled", "scope", "destination_ready", "destination_assigned", "needs_approval")),
     }
 
 
 _CHECK_COUNTS = ("chapters", "activities", "assignments", "tasks", "required", "assets", "languages")
-_REVIEW_FIELDS = ("calendar", "deadlines", "groups", "external_grading", "notifications", "sync", "publication")
+_REVIEW_FIELDS = ("calendar", "deadlines", "groups", "external_grading", "notifications", "sync", "publication",
+                  "auto_grading", "ai_grading")
 _EXCLUDED_FIELDS = ("enrollments", "progress", "submissions", "grades", "credentials", "permissions")
 _SUMMARY_KEYS = {
     "settings": ("enabled", "generation"),
@@ -212,6 +229,12 @@ def _verification_summary(checked: dict) -> dict:
     return {
         "counts": {key: counts[key] for key in _CHECK_COUNTS if type(counts.get(key)) is int},
         "review": [key for key in _REVIEW_FIELDS if key in checked.get("review", ())],
+        "review_items": [
+            {"setting": item["setting"], **{field: item[field] for field in ("chapter", "activity")
+                                             if type(item.get(field)) is int and item[field] > 0}}
+            for item in checked.get("review_items", ()) if isinstance(item, dict)
+            and item.get("setting") in _REVIEW_FIELDS
+        ],
         "excluded": [key for key in _EXCLUDED_FIELDS if key in checked.get("excluded", ())],
     }
 
@@ -221,7 +244,17 @@ async def _operation_result(ctx: ToolContext, row: dict) -> dict:
                          "draft_name", "course_uuid"))
     kind = row["kind"]
     summary = _pick(row["summary"] or {}, _SUMMARY_KEYS.get(kind, ()))
+    if kind == "retry":
+        # The command only acknowledges reservation. Follow the org-scoped version
+        # under the caller's retry ID even when the save has no personal actor.
+        version = await jobs._version(ctx.db_session, ctx.org.id, row["version"])
+        result.update(status=version.status, reason=version.reason)
+        summary["request_status"] = row["status"]
     if kind == "check" and row["status"] == "verified":
+        result["expired"] = row["expires_at"] <= time.time()
+        if result["expired"]:
+            result["status"] = "expired"
+            summary.pop("restore_operation_id", None)
         summary.update(_verification_summary(row["summary"] or {}))
         result["sha256"] = await jobs._one(ctx.db_session, select(PackageVersion.sha256).where(
             PackageVersion.org_id == ctx.org.id, PackageVersion.version == row["version"],
@@ -338,7 +371,8 @@ SPECS = [
     _tool(
         "retry_course_package_save",
         "Retry transferring a failed or unsaved version from its original save job. Pass the target "
-        "operation ID, exact version, and a new UUID as operation_id. Check the original job for progress.",
+        "operation ID, exact version, and a new UUID as operation_id. Poll get_course_package_operation "
+        "with this new retry ID for the save status, or find the same version in list_course_packages.",
         RetrySave, _run_command, approval=True,
     ),
 ]
