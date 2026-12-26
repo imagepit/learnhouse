@@ -118,6 +118,9 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-108 | 当日に初めて読了・合格した項目を表示し、当日の予定がある日程を開けるようにする。 | docs/imagepit/spec.md § 学習成果レポート | `apps/web/tests/imagepit-study-report.test.mjs::today lists what was read or passed for the first time today`<br>`apps/api/src/tests/services/test_imagepit_study_report.py::test_the_plan_of_the_day_is_linked`<br>`apps/e2e/features/learner/tests/imagepit-study-report.spec.ts::goes from today's results to today's plan` |
 | LH-109 | レポートの問い合わせ回数は、コースの数が増えても増えない。公開日を設定したコースは除く。 | docs/imagepit/spec.md § 学習成果レポート | `apps/api/src/tests/services/test_imagepit_study_report.py::test_more_courses_take_no_more_queries` |
 | LH-110 | レポートの文言は日本語と英語の両方に用意する。 | docs/imagepit/spec.md § 学習成果レポート | `apps/web/tests/imagepit-study-report.test.mjs::every state and count has a Japanese and an English name` |
+| LH-111 | 管理用の教材ZIPには教材の順序、正答、非公開テストと必須指定を保持し、受講記録や認証情報を含めない。 | [Issue #75](https://github.com/imagepit/learnhouse/issues/75) | `apps/api/src/tests/services/test_package_export.py::test_package_round_trip_teaching_definition` |
+| LH-112 | 登録済みの画像と課題の非公開ファイルを元サイトに頼らず取得し、検査値付きで保存する。 | [Issue #75](https://github.com/imagepit/learnhouse/issues/75) | `apps/api/src/tests/services/test_package_export.py::test_archive_media_uses_verified_activity_map_and_private_files` |
+| LH-113 | 書き出し途中の変更を検出したら、版の保存を中止する。 | [Issue #75](https://github.com/imagepit/learnhouse/issues/75) | `apps/api/src/tests/services/test_package_export.py::test_package_aborts_if_snapshot_changes` |
 
 ## 試験とCIの対応
 

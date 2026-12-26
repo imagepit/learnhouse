@@ -1,0 +1,201 @@
+"""Collect only referenced course assets. No directory walk or URL download."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Callable
+
+from botocore.exceptions import BotoCoreError, ClientError
+from src.services.media.outline_images import get_activity_image, read_outline_image
+
+from . import storage_utils
+from .package_format import MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, PackageError, digest
+
+ASSET_PREFIX = "package://assets/"
+BLOCK_DIR = {"BLOCK_IMAGE": "imageBlock", "BLOCK_AUDIO": "audioBlock",
+             "BLOCK_VIDEO": "videoBlock", "BLOCK_DOCUMENT_PDF": "pdfBlock"}
+ACTIVITY_DIR = {"TYPE_VIDEO": "video", "TYPE_DOCUMENT": "documentpdf"}
+_MEDIA_NODES = {"blockImage", "blockPDF", "blockVideo", "blockAudio"}
+_IMAGE_EXTENSION = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
+                    "image/webp": "webp", "image/svg+xml": "svg"}
+_SIGNED = re.compile(r"[?&](?:x-amz-[^= &]+|signature|token|access_token|x-goog-signature)=", re.I)
+_EMBED = re.compile(r"!\[[^\]\n]*\]\s*(?:\(|\[)|<(?:img|audio|video|iframe|embed|object|source)\b", re.I)
+
+
+def component(value: str) -> str:
+    """Names in mapped paths are single components, including on object storage."""
+    if (not isinstance(value, str) or not value or value.startswith(".")
+            or len(value.encode()) > 255 or any(c in value for c in "/\\:?#%")
+            or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+        raise PackageError("invalid_asset")
+    return value
+
+
+def parse_reference(value: str) -> tuple[str, str]:
+    raw = value.removeprefix(ASSET_PREFIX)
+    key, _, name = raw.partition("/")
+    if raw == value or not re.fullmatch("[0-9a-f]{64}", key):
+        raise PackageError("invalid_asset")
+    return key, component(name)
+
+
+def _read_file(path: str) -> bytes:
+    if storage_utils.get_content_delivery_type() == "s3api":
+        response = storage_utils.get_storage_client().get_object(
+            Bucket=storage_utils.get_s3_bucket_name(), Key=path)
+        stream = response["Body"]
+        try:
+            if not 0 < response["ContentLength"] <= MAX_FILE_BYTES:
+                raise PackageError("asset_size")
+            data = stream.read(MAX_FILE_BYTES + 1)
+            if len(data) != response["ContentLength"]:
+                raise PackageError("asset_changed")
+            return data
+        finally:
+            stream.close()
+    local = Path(path)
+    if local.absolute() != local.resolve(strict=True) or not local.is_file():
+        raise PackageError("invalid_asset")
+    with local.open("rb") as stream:
+        return stream.read(MAX_FILE_BYTES + 1)
+
+
+def check_embedded(value, location: str = "course") -> None:
+    """Reject unresolved media and expiring URLs in documents and task definitions."""
+    if isinstance(value, str):
+        if _SIGNED.search(value):
+            raise PackageError("signed_url", location)
+        return
+    if isinstance(value, list):
+        for i, child in enumerate(value):
+            check_embedded(child, f"{location}[{i}]")
+    if not isinstance(value, dict):
+        return
+    if value.get("type") in ("blockEmbed", "blockLibrary", "blockYoutube", "blockYouTube"):
+        raise PackageError("unsupported_asset", location)
+    for field, child in value.items():
+        if child and field in ("externalUrl", "unsplash_url", "outlineAttachmentId", "src", "srcset", "fileID",
+                               "embedUrl", "imageUrl", "image_url", "videoUrl", "audioUrl"):
+            raise PackageError("external_asset", location)
+        if isinstance(child, str) and field in (
+            "source", "description", "about", "question", "questionText", "feedback", "explanation", "solution", "text", "body",
+            "prompt", "instructions", "html", "markdown", "content",
+        ) and _EMBED.search(child):
+            raise PackageError("external_asset", location)
+        check_embedded(child, f"{location}.{field}" if field in {
+            "chapters", "activities", "assignment", "tasks", "translations", "questions", "solution"
+        } else location)
+
+
+class _Collector:
+    def __init__(self):
+        self.data = {}
+        self.sources = {}
+        self.total = 0
+
+    def add(self, identity: tuple, filename: str, read: Callable[[], bytes]) -> str:
+        filename = component(filename)
+        if identity not in self.sources:
+            try:
+                data = read()
+            except PackageError:
+                raise
+            except (OSError, BotoCoreError, ClientError, ValueError, KeyError):
+                raise PackageError("missing_asset") from None
+            if not data:
+                raise PackageError("missing_asset")
+            if len(data) > MAX_FILE_BYTES:
+                raise PackageError("asset_size")
+            key = digest(data)
+            if key not in self.data:
+                self.total += len(data)
+                if self.total > MAX_TOTAL_BYTES or len(self.data) >= MAX_FILES - 2:
+                    raise PackageError("package_limit")
+                self.data[key] = data
+            self.sources[identity] = (key, read)
+        return f"{ASSET_PREFIX}{self.sources[identity][0]}/{filename}"
+
+    def file(self, row: dict, field: str, directory: str) -> None:
+        if row.get(field):
+            name = component(row[field])
+            path = f"{directory}/{name}"
+            row[field] = self.add(("file", path), name, lambda: _read_file(path))
+
+    def block(self, block: dict, directory: str) -> None:
+        folder = BLOCK_DIR.get(block["block_type"])
+        if not folder:
+            raise PackageError("unsupported_asset", "block")
+        meta = block["content"]
+        file_id = component(meta["file_id"])
+        ext = component(meta["file_format"])
+        name = component(f"{file_id}.{ext}")
+        path = f"{directory}/dynamic/blocks/{folder}/{component(block['block_uuid'])}/{name}"
+        meta["file_id"] = self.add(("file", path), name, lambda: _read_file(path))
+
+    def rewrite(self, value, blocks: dict, metadata: dict) -> None:
+        if isinstance(value, list):
+            for child in value:
+                self.rewrite(child, blocks, metadata)
+        elif isinstance(value, dict):
+            if value.get("type") in _MEDIA_NODES:
+                attrs = value.get("attrs") or {}
+                attachment = attrs.pop("outlineAttachmentId", None)
+                cached = attrs.get("blockObject")
+                if attachment:
+                    if not isinstance(attachment, str) or cached or value["type"] != "blockImage":
+                        raise PackageError("invalid_asset", "image")
+                    image = get_activity_image(metadata, attachment)
+                    if not image:
+                        raise PackageError("missing_asset", "image")
+                    attrs["packageImage"] = self.add(
+                        ("image", image.object_key), f"image.{_IMAGE_EXTENSION[image.content_type]}",
+                        lambda: read_outline_image(metadata, attachment, maximum=MAX_FILE_BYTES))
+                elif isinstance(cached, dict) and cached.get("block_uuid") in blocks:
+                    # Drop a stale editor snapshot, including DB ids and old file URLs.
+                    attrs["blockObject"] = blocks[cached["block_uuid"]]
+                else:
+                    raise PackageError("external_asset", "block")
+            for child in value.values():
+                self.rewrite(child, blocks, metadata)
+
+    def finish(self):
+        for expected, read in self.sources.values():
+            try:
+                if digest(read()) != expected:
+                    raise PackageError("asset_changed")
+            except (OSError, BotoCoreError, ClientError, ValueError, TypeError, KeyError):
+                raise PackageError("asset_changed") from None
+        return self.data
+
+
+def collect_assets(course: dict, *, org_uuid: str, metadata: dict[str, dict]) -> dict[str, bytes]:
+    collector = _Collector()
+    base = f"content/orgs/{component(org_uuid)}/courses/{component(course['course_uuid'])}"
+    for field in ("thumbnail_image", "thumbnail_video"):
+        collector.file(course, field, f"{base}/thumbnails")
+    translations = (course.get("translations") or {}).get("activities") or {}
+    for index, chapter in enumerate(course["chapters"]):
+        collector.file(chapter, "thumbnail_image", f"{base}/thumbnails")
+        for number, activity in enumerate(chapter["activities"]):
+            uuid = component(activity["activity_uuid"])
+            root = f"{base}/activities/{uuid}"
+            try:
+                if folder := ACTIVITY_DIR.get(activity["activity_type"]):
+                    if not (activity.get("content") or {}).get("filename"):
+                        raise PackageError("missing_asset")
+                    collector.file(activity["content"], "filename", f"{root}/{folder}")
+                if assignment := activity.get("assignment"):
+                    path = f"{root}/assignments/{component(assignment['assignment_uuid'])}"
+                    collector.file(assignment, "solution_file", f"{path}/solution")
+                    for task in assignment["tasks"]:
+                        task_path = f"{path}/tasks/{component(task['assignment_task_uuid'])}"
+                        collector.file(task, "reference_file", task_path)
+                blocks = {b["block_uuid"]: b for b in activity.get("blocks", [])}
+                for block in blocks.values():
+                    collector.block(block, root)
+                for doc in (activity, translations.get(uuid)):
+                    collector.rewrite(doc, blocks, metadata.get(uuid, {}))
+            except PackageError as exc:
+                raise PackageError(exc.code, f"chapters[{index}].activities[{number}]") from None
+    check_embedded(course)
+    return collector.finish()
