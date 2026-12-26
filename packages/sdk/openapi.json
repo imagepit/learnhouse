@@ -13991,6 +13991,198 @@
         }
       }
     },
+    "/api/v1/course-packages/{org_id}": {
+      "get": {
+        "tags": [
+          "course-packages"
+        ],
+        "summary": "Packages",
+        "operationId": "packages_api_v1_course_packages__org_id__get",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "course-packages"
+        ],
+        "summary": "Request Operation",
+        "operationId": "request_operation_api_v1_course_packages__org_id__post",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Org Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Settings"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Classification"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Save"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Retry"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Check"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Restore"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "action",
+                  "mapping": {
+                    "settings": "#/components/schemas/Settings",
+                    "classify": "#/components/schemas/Classification",
+                    "save": "#/components/schemas/Save",
+                    "retry": "#/components/schemas/Retry",
+                    "check": "#/components/schemas/Check",
+                    "restore": "#/components/schemas/Restore"
+                  }
+                },
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/course-packages/{org_id}/operations/{operation_id}": {
+      "get": {
+        "tags": [
+          "course-packages"
+        ],
+        "summary": "Operation",
+        "operationId": "operation_api_v1_course_packages__org_id__operations__operation_id__get",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "operation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+              "title": "Operation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/imagepit/study/plans": {
       "get": {
         "tags": [
@@ -58220,6 +58412,57 @@
         "type": "object",
         "title": "CaptionsConfigIn"
       },
+      "Catalog": {
+        "properties": {
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "courses": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Courses"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/Version"
+            },
+            "type": "array",
+            "title": "Versions"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/Operation"
+            },
+            "type": "array",
+            "title": "Operations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "courses",
+          "versions",
+          "next_before",
+          "operations"
+        ],
+        "title": "Catalog"
+      },
       "CertificationCreate": {
         "properties": {
           "course_id": {
@@ -58918,6 +59161,95 @@
         },
         "type": "object",
         "title": "ChaptersIn"
+      },
+      "Check": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Operation Id"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Version"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256"
+          },
+          "draft_name": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Draft Name"
+          },
+          "action": {
+            "type": "string",
+            "const": "check",
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_id",
+          "version",
+          "sha256",
+          "draft_name",
+          "action"
+        ],
+        "title": "Check"
+      },
+      "Classification": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Operation Id"
+          },
+          "action": {
+            "type": "string",
+            "const": "classify",
+            "title": "Action"
+          },
+          "course_uuid": {
+            "type": "string",
+            "pattern": "^course_[A-Za-z0-9_-]{1,96}$",
+            "title": "Course Uuid"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "annual",
+              "newhire"
+            ],
+            "title": "Category"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9999,
+                "minimum": 1900
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_id",
+          "action",
+          "course_uuid",
+          "category"
+        ],
+        "title": "Classification"
       },
       "CodeBody": {
         "properties": {
@@ -72496,6 +72828,112 @@
         ],
         "title": "NumberAnswerTask"
       },
+      "Operation": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "title": "Operation Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "created_at": {
+            "type": "number",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "number",
+            "title": "Updated At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "draft_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Name"
+          },
+          "course_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Uuid"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation_id",
+          "kind",
+          "version",
+          "status",
+          "reason",
+          "created_at",
+          "updated_at",
+          "expires_at",
+          "draft_name",
+          "course_uuid",
+          "summary"
+        ],
+        "title": "Operation"
+      },
       "OrgCloudConfig": {
         "properties": {
           "plan": {
@@ -77180,6 +77618,52 @@
         "title": "ResourceSEO",
         "description": "SEO settings stored in a resource's ``seo`` JSONB.\n\nEvery field is optional: empty values fall back to defaults derived from\nthe resource (name, description, thumbnail) and the org's SEO config.\nCourse and podcast rows written before this schema used the same keys, so\nexisting data validates unchanged."
       },
+      "Restore": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Operation Id"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Version"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256"
+          },
+          "draft_name": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Draft Name"
+          },
+          "action": {
+            "type": "string",
+            "const": "restore",
+            "title": "Action"
+          },
+          "check_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Check Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_id",
+          "version",
+          "sha256",
+          "draft_name",
+          "action",
+          "check_id"
+        ],
+        "title": "Restore"
+      },
       "RestoreParams": {
         "properties": {
           "page": {
@@ -77272,6 +77756,33 @@
         },
         "type": "object",
         "title": "RestyleParams"
+      },
+      "Retry": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Operation Id"
+          },
+          "action": {
+            "type": "string",
+            "const": "retry",
+            "title": "Action"
+          },
+          "target_operation_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Target Operation Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_id",
+          "action",
+          "target_operation_id"
+        ],
+        "title": "Retry"
       },
       "ReviewBody": {
         "properties": {
@@ -77767,6 +78278,33 @@
         },
         "type": "object",
         "title": "RulesBody"
+      },
+      "Save": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Operation Id"
+          },
+          "action": {
+            "type": "string",
+            "const": "save",
+            "title": "Action"
+          },
+          "course_uuid": {
+            "type": "string",
+            "pattern": "^course_[A-Za-z0-9_-]{1,96}$",
+            "title": "Course Uuid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_id",
+          "action",
+          "course_uuid"
+        ],
+        "title": "Save"
       },
       "SaveActivityContentRequest": {
         "properties": {
@@ -79442,6 +79980,32 @@
           "text"
         ],
         "title": "SetTextOp"
+      },
+      "Settings": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+            "title": "Operation Id"
+          },
+          "action": {
+            "type": "string",
+            "const": "settings",
+            "title": "Action"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_id",
+          "action",
+          "enabled"
+        ],
+        "title": "Settings"
       },
       "SettingsRead": {
         "properties": {
@@ -86243,6 +86807,107 @@
           "org_uuid"
         ],
         "title": "VerifyEmailRequest"
+      },
+      "Version": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "course_uuid": {
+            "type": "string",
+            "title": "Course Uuid"
+          },
+          "course_name": {
+            "type": "string",
+            "title": "Course Name"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "created_at": {
+            "type": "number",
+            "title": "Created At"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ready_at": {
+            "type": "number",
+            "title": "Ready At"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "course_uuid",
+          "course_name",
+          "category",
+          "year",
+          "created_at",
+          "origin",
+          "size",
+          "sha256",
+          "status",
+          "reason",
+          "ready_at",
+          "operation_id"
+        ],
+        "title": "Version"
       },
       "VersionsParams": {
         "properties": {
