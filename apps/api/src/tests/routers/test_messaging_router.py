@@ -126,7 +126,7 @@ async def test_agent_routes(client, org):
 async def test_stream_says_hello(app, db, org, admin_user):
     closed_before_stream = []
 
-    async def fake_stream(org_id, user_id, hello, presence_payload, on_offline, is_disconnected):
+    async def fake_stream(org_id, user_id, hello, presence_payload, on_offline, is_disconnected, visible_ids):
         closed_before_stream.append(db.close.await_count)
         yield f"data: {hello['type']}:{user_id}\n\n"
 
@@ -163,7 +163,7 @@ async def test_stream_presence_hooks_use_short_sessions(app, db, org, admin_user
 
     seen = []
 
-    async def fake_stream(org_id, user_id, hello, presence_payload, on_offline, is_disconnected):
+    async def fake_stream(org_id, user_id, hello, presence_payload, on_offline, is_disconnected, visible_ids):
         seen.append(await presence_payload(True))
         await on_offline()
         yield "data: ok\n\n"

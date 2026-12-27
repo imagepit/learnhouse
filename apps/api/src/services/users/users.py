@@ -22,6 +22,7 @@ from src.services.users.emails import (
 )
 from src.services.orgs.invites import get_invite_code
 from src.services.users.avatars import upload_avatar
+from src.services.usergroups.imagepit_visibility import can_see_person
 from src.db.roles import Role, RoleRead
 from src.security.rbac.rbac import (
     authorization_verify_based_on_roles_and_authorship,
@@ -1044,7 +1045,8 @@ async def _can_see_user(current_user, target: User, db_session: AsyncSession) ->
 
     SECURITY: these lookups only require a login, and any account could
     otherwise walk the id space and read every user's profile on the platform.
-    Visible: yourself, anyone you share an org with, or anyone if backoffice.
+    Visible: yourself, anyone you may see in an org you share (``visible_people``:
+    your groups, the groups you manage and the staff), or anyone if backoffice.
     An API token is scoped to its org, so it sees only that org's members.
     Callers answer 404 either way, so a miss does not confirm the account.
     """
@@ -1071,13 +1073,16 @@ async def _can_see_user(current_user, target: User, db_session: AsyncSession) ->
     caller_orgs = select(UserOrganization.org_id).where(
         UserOrganization.user_id == caller_id
     )
-    shared = (await db_session.execute(
-        select(UserOrganization.id).where(
+    shared_orgs = (await db_session.execute(
+        select(UserOrganization.org_id).where(
             UserOrganization.user_id == target.id,
             UserOrganization.org_id.in_(caller_orgs),  # type: ignore[union-attr]
-        ).limit(1)
-    )).first()
-    return shared is not None
+        ).distinct()
+    )).scalars().all()
+    for org_id in shared_orgs:
+        if await can_see_person(db_session, caller_id, target.id, org_id):
+            return True
+    return False
 
 
 async def read_user_by_id(

@@ -215,12 +215,17 @@ async def event_stream(
     presence_payload,
     on_offline,
     is_disconnected,
+    visible_ids: Optional[set[int]] = None,
 ) -> AsyncGenerator[str, None]:
     """One person's live stream.
 
     ``presence_payload(online)`` builds the presence event others see (it
     respects invisible mode), ``on_offline()`` persists last-seen, and
     ``is_disconnected()`` is the request's disconnect probe.
+
+    ``visible_ids`` limits whose presence this person hears about (None: the
+    whole org). It is fixed when the stream opens, so a group change shows on
+    the next connection.
     """
     r = get_async_redis()
     if r is None:
@@ -238,7 +243,9 @@ async def event_stream(
                 await r.publish(_org_channel(org_id), json.dumps(event, default=str))
 
         # The caller may pass a list with invisible people already left out.
-        hello.setdefault("online_user_ids", sorted(online_user_ids(org_id)))
+        if "online_user_ids" not in hello:
+            online = online_user_ids(org_id)
+            hello["online_user_ids"] = sorted(online if visible_ids is None else online & visible_ids)
         yield _sse(hello)
 
         loop = asyncio.get_event_loop()
@@ -252,8 +259,10 @@ async def event_stream(
                 # Presence for yourself is noise; the client tracks its own.
                 try:
                     parsed = json.loads(data)
-                    if parsed.get("type") == "presence" and parsed.get("user_id") == user_id:
-                        continue
+                    if parsed.get("type") == "presence":
+                        subject = parsed.get("user_id")
+                        if subject == user_id or (visible_ids is not None and subject not in visible_ids):
+                            continue
                 except Exception:
                     pass
                 yield f"data: {data}\n\n"

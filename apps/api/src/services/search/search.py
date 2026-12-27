@@ -33,6 +33,7 @@ from src.services.communities.communities import (
 )
 from src.services.folders.folders import accessible_folder_ids_select
 from src.services.podcasts.podcasts import accessible_podcast_ids_query
+from src.services.usergroups.imagepit_visibility import visible_people
 from src.services.courses.activities.video_thumbnails import thumbnail_filename
 
 
@@ -210,6 +211,7 @@ async def search_across_org(
       usergroup-restricted playgrounds are always excluded from search).
       Usergroup-restricted communities (and their discussions) and podcasts
       only show up for members of a linked group, as in their listings.
+    - User hits are limited to the people the caller may see (``visible_people``).
     - User hits are serialized as ``UserReadPublic``, never ``UserRead``: search
       is open to every member, so it must not expose the PII the dedicated
       member directory restricts to admins.
@@ -375,6 +377,12 @@ async def search_across_org(
             users_q = hide_other_visitors(
                 users_q, resolve_acting_user_id(current_user)
             )
+
+        # IMAGEPIT: client companies share the organization, so a learner finds
+        # only the people of their own groups, and the staff.
+        visible = None if is_token else await visible_people(db_session, acting_user_id, org.id)
+        if visible is not None:
+            users_q = users_q.where(visible)
 
         users, total_users = await _paginate_and_count(db_session, users_q, page, limit)
 

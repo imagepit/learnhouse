@@ -22,6 +22,8 @@ from src.db.resource_authors import (
 from src.db.trail_runs import TrailRun
 from src.db.trails import Trail
 from src.db.user_organizations import UserOrganization
+from src.db.usergroup_user import UserGroupUser
+from src.db.usergroups import UserGroup
 from src.db.users import PublicUser, User
 from src.services.messaging import agents as agents_svc
 from src.services.messaging import messaging as svc
@@ -59,6 +61,18 @@ async def _user(db, org, uid: int, username: str, role_id: int = 4) -> PublicUse
     await db.commit()
     return PublicUser(id=uid, username=username, first_name=u.first_name, last_name="Test",
                       email=u.email, user_uuid=u.user_uuid)
+
+
+async def _same_group(db, org, *people) -> None:
+    """Learners can only start a chat with people of their own groups."""
+    now = str(datetime.now())
+    group = UserGroup(name="Class", description="", org_id=org.id, usergroup_uuid="usergroup_class",
+                      creation_date=now, update_date=now)
+    db.add(group)
+    await db.flush()
+    for person in people:
+        db.add(UserGroupUser(usergroup_id=group.id, user_id=person.id, org_id=org.id))
+    await db.commit()
 
 
 async def _dm(db, org, a, b) -> dict:
@@ -141,6 +155,7 @@ async def test_dm_with_outsider_is_404(db, org, other_org, admin_user):
 
 async def test_dm_respects_allow_dms(db, org, regular_user, user_role):
     third = await _user(db, org, 3, "third")
+    await _same_group(db, org, third, regular_user)
     db.add(MessagingProfile(user_id=regular_user.id, allow_dms=False))
     await db.commit()
     with pytest.raises(HTTPException) as exc:
@@ -150,6 +165,7 @@ async def test_dm_respects_allow_dms(db, org, regular_user, user_role):
 
 async def test_groups_respect_allow_dms(db, org, admin_user, regular_user, user_role):
     third = await _user(db, org, 3, "third")
+    await _same_group(db, org, third, regular_user)
     db.add(MessagingProfile(user_id=regular_user.id, allow_dms=False))
     await db.commit()
     with pytest.raises(HTTPException) as exc:
@@ -908,6 +924,7 @@ async def test_dm_writes_inbox_row_and_reading_clears_it(db, org):
 
     ann = await _user(db, org, 31, "ann")
     bob = await _user(db, org, 32, "bob")
+    await _same_group(db, org, ann, bob)
     conv = await _dm(db, org, ann, bob)
     with patch("src.services.notifications.push.schedule_push") as push:
         first, _ = await _send(db, conv["conversation_uuid"], ann, "one")

@@ -208,6 +208,24 @@ async def create_usergroup(
     return usergroup
 
 
+async def _visible_group_ids(
+    db_session: AsyncSession,
+    current_user: PublicUser | AnonymousUser | InternalUser | APITokenUser,
+    org_id: int,
+) -> set[int] | None:
+    """IMAGEPIT: groups the caller may see by name, or None when there is no limit.
+
+    Group names carry client company names, and every learner holds usergroups
+    read. API tokens and internal calls keep their explicit grant.
+    """
+    # Imported here: the usergroups package imports this module.
+    from src.services.usergroups.imagepit_visibility import visible_group_ids
+
+    if isinstance(current_user, (InternalUser, APITokenUser)):
+        return None
+    return await visible_group_ids(db_session, current_user.id, org_id)
+
+
 async def read_usergroup_by_id(
     request: Request,
     db_session: AsyncSession,
@@ -233,6 +251,14 @@ async def read_usergroup_by_id(
         db_session=db_session,
         org_id=usergroup.org_id,
     )
+
+    visible = await _visible_group_ids(db_session, current_user, usergroup.org_id)
+    if visible is not None and usergroup.id not in visible:
+        # Same answer as an id that does not exist.
+        raise HTTPException(
+            status_code=404,
+            detail="UserGroup not found",
+        )
 
     usergroup = UserGroupRead.model_validate(usergroup)
 
@@ -308,9 +334,13 @@ async def read_usergroups_by_org_id(
         org_id=org_id,
     )
 
-    usergroups = [UserGroupRead.model_validate(usergroup) for usergroup in usergroups]
+    visible = await _visible_group_ids(db_session, current_user, org_id)
 
-    return usergroups
+    return [
+        UserGroupRead.model_validate(usergroup)
+        for usergroup in usergroups
+        if visible is None or usergroup.id in visible
+    ]
 
 
 async def get_usergroups_by_resource(
@@ -359,7 +389,10 @@ async def get_usergroups_by_resource(
     )
 
     # Batch fetch all usergroups in a single query
-    usergroup_ids = [ug.usergroup_id for ug in usergroup_resources]
+    usergroup_ids = {ug.usergroup_id for ug in usergroup_resources}
+    visible = await _visible_group_ids(db_session, current_user, target_org_id)
+    if visible is not None:
+        usergroup_ids &= visible
 
     statement = select(UserGroup).where(UserGroup.id.in_(usergroup_ids))  # type: ignore
     usergroups = (await db_session.execute(statement)).scalars().all()
