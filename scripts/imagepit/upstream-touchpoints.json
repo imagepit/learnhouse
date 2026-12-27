@@ -810,6 +810,12 @@
       "reason": "組織のAdminに教材アーカイブの入口を表示"
     },
     {
+      "path": "apps/web/components/Footers/LegalFooters.tsx",
+      "feature": "運営者の利用規約とプライバシーポリシー",
+      "category": "挙動の変更",
+      "reason": "開発元の規約の代わりに、環境変数で指定した運営者のURLを案内する"
+    },
+    {
       "path": "apps/api/src/services/ai/tools/__init__.py",
       "feature": "教材パッケージのMCP操作",
       "category": "差し込み口",
@@ -1064,6 +1070,14 @@
     {
       "path": "apps/web/locales/imagepit/",
       "feature": "翻訳"
+    },
+    {
+      "path": "apps/web/lib/imagepitLegal.ts",
+      "feature": "運営者の利用規約とプライバシーポリシー"
+    },
+    {
+      "path": "apps/web/tests/imagepit-legal-links.test.mjs",
+      "feature": "運営者の利用規約とプライバシーポリシー"
     },
     {
       "path": "apps/web/services/code/localJudge0.ts",

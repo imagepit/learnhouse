@@ -8,6 +8,9 @@
     }
   },
   "imagepit": {
+    "legal": {
+      "agreement": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>."
+    },
     "packages": {
       "title": "Course packages",
       "back": "Back to courses",
