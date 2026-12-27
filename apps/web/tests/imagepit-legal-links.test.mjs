@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,16 +40,16 @@ function onServer(runtimeConfig) {
   const cwd = mkdtempSync(join(tmpdir(), 'imagepit-legal-'))
   try {
     writeFileSync(join(cwd, 'runtime-config.json'), JSON.stringify(runtimeConfig))
-    const module = new URL('../lib/imagepitLegal.ts', import.meta.url).href
+    const entry = new URL('../lib/imagepitLegal.ts', import.meta.url).href
     const env = { ...process.env }
     delete env.NEXT_PUBLIC_LEARNHOUSE_TERMS_URL
     delete env.NEXT_PUBLIC_LEARNHOUSE_PRIVACY_URL
-    const run = Bun.spawnSync([process.execPath, '-e', `
-      const { legalLinks } = await import(${JSON.stringify(module)})
+    const run = spawnSync(process.execPath, ['-e', `
+      const { legalLinks } = await import(${JSON.stringify(entry)})
       console.log(JSON.stringify(legalLinks()))
-    `], { cwd, env })
-    expect(run.stderr.toString()).toBe('')
-    return JSON.parse(run.stdout.toString())
+    `], { cwd, env, encoding: 'utf8' })
+    expect(run.stderr).toBe('')
+    return JSON.parse(run.stdout)
   } finally {
     rmSync(cwd, { recursive: true })
   }
