@@ -41,6 +41,7 @@ from src.services.usergroups.common import (
 )
 from src.services.usergroups.groups import user_brief, users_by_id
 from src.services.usergroups.membership import member_ids
+from src.services.usergroups.windows import ugu_current
 
 MAX_ANNOUNCEMENTS = 30
 
@@ -77,8 +78,10 @@ async def space(request: Request, db: AsyncSession, user: Any, org_id: int, shor
     except HTTPException:
         raise _not_found()
     settings = group_settings(group)
-    member = (await db.execute(select(UserGroupUser.id).where(
-        UserGroupUser.usergroup_id == group.id, UserGroupUser.user_id == uid))).first() is not None
+    # IMAGEPIT: an expired membership no longer opens the space, even before the sync removes its row.
+    current = set((await db.execute(select(UserGroupUser.user_id).where(
+        UserGroupUser.usergroup_id == group.id, ugu_current()))).scalars().all())
+    member = uid in current
     caps = await capabilities_for(request, db, user, group)
     staff = caps["role"] in ("admin", "manager")
     if not staff and (not member or not settings["space_enabled"] or not await advanced_enabled(db, org_id)):
@@ -88,7 +91,7 @@ async def space(request: Request, db: AsyncSession, user: Any, org_id: int, shor
     content = [{"resource_uuid": u, **info[u]} for u in uuids if u in info]
     directory = None
     if settings["space_show_members"] or staff:
-        ids = sorted(await member_ids(db, group.id))[:500]
+        ids = sorted(current)[:500]
         people = await users_by_id(db, ids)
         directory = [user_brief(people[i]) for i in ids if i in people]
         directory.sort(key=lambda p: (p.get("first_name") or p["username"] or "").lower())
@@ -99,7 +102,7 @@ async def space(request: Request, db: AsyncSession, user: Any, org_id: int, shor
                   "description": group.description, "color": group.color, "space_enabled": settings["space_enabled"]},
         "is_member": member, "capabilities": caps, "preview": staff and not member,
         "announcements": await list_announcements_for(db, group),
-        "content": content, "members": directory, "member_count": len(await member_ids(db, group.id)),
+        "content": content, "members": directory, "member_count": len(current),
         "managers": [user_brief(mgr_people[m.user_id]) for m in mgr_rows if m.user_id in mgr_people],
     }
 

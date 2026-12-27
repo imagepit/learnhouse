@@ -11,6 +11,7 @@ from src.services.messaging import agents as agents_service
 from src.services.messaging import messaging as service
 from src.services.messaging import realtime
 from src.services.messaging import reminders as reminders_service
+from src.services.usergroups.imagepit_visibility import visible_people_ids
 
 router = APIRouter()
 
@@ -37,12 +38,17 @@ async def api_stream(
 ):
     await service.require_messaging(org_id, current_user.id, db_session)
     me = await service.get_my_status(org_id, current_user, db_session, gated=True)
+    online = await service.visible_online_ids(org_id, db_session)
+    # IMAGEPIT: None for staff; otherwise presence stays within the people they may see.
+    visible_ids = await visible_people_ids(db_session, current_user.id, org_id)
+    if visible_ids is not None:
+        online &= visible_ids
     hello = {
         "type": "hello",
         "user_id": current_user.id,
         "me": me,
         # Invisible people never show as online, not even in this first list.
-        "online_user_ids": sorted(await service.visible_online_ids(org_id, db_session) | {current_user.id}),
+        "online_user_ids": sorted(online | {current_user.id}),
     }
     user_id = current_user.id
     # FastAPI keeps yield dependencies open until the response finishes, which
@@ -57,7 +63,9 @@ async def api_stream(
         await service.touch_last_seen(user_id, _async_session_factory)
 
     return StreamingResponse(
-        realtime.event_stream(org_id, user_id, hello, presence_payload, on_offline, request.is_disconnected),
+        realtime.event_stream(
+            org_id, user_id, hello, presence_payload, on_offline, request.is_disconnected, visible_ids=visible_ids
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )

@@ -820,6 +820,60 @@
       "feature": "教材パッケージのMCP操作",
       "category": "差し込み口",
       "reason": "再確認や処理照会に進むための案内を返す"
+    },
+    {
+      "path": "apps/api/src/routers/messaging/messaging.py",
+      "feature": "受講者に見える相手",
+      "category": "差し込み口",
+      "reason": "接続時の在席一覧と通知を、見える相手に限る"
+    },
+    {
+      "path": "apps/api/src/services/messaging/messaging.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "宛先一覧、会話の作成と追加、在席の照会、お知らせの参加者一覧を、見える相手に限る。お知らせから抜けた人の記録を残さない"
+    },
+    {
+      "path": "apps/api/src/services/messaging/realtime.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "見えない相手の在席通知を送らない"
+    },
+    {
+      "path": "apps/api/src/services/search/search.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "利用者の検索結果を、見える相手に限る"
+    },
+    {
+      "path": "apps/api/src/services/usergroups/space.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "所属期限を過ぎた人にグループのスペースを見せない"
+    },
+    {
+      "path": "apps/api/src/services/users/usergroups.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "グループの一覧と照会を、見えるグループに限る"
+    },
+    {
+      "path": "apps/api/src/services/users/users.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "番号・UUID・利用者名での照会を、見える相手に限る"
+    },
+    {
+      "path": "apps/api/src/tests/routers/test_messaging_router.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "在席を受け取る範囲の引数を、代わりの関数に加える"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_messaging_service.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "受講者同士の会話の試験で、2人を同じグループに入れる"
     }
   ],
   "added": [
@@ -1390,6 +1444,14 @@
     {
       "path": "apps/api/src/tests/services/test_mcp_course_packages.py",
       "feature": "教材パッケージのMCP操作"
+    },
+    {
+      "path": "apps/api/src/services/usergroups/imagepit_visibility.py",
+      "feature": "受講者に見える相手"
+    },
+    {
+      "path": "apps/api/src/tests/security/test_imagepit_member_visibility.py",
+      "feature": "受講者に見える相手"
     }
   ]
 }

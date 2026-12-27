@@ -43,6 +43,7 @@ from src.security.rbac.constants import ADMIN_OR_MAINTAINER_ROLE_IDS
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
 from src.services.messaging import realtime
+from src.services.usergroups.imagepit_visibility import visible_people, visible_people_ids
 
 logger = logging.getLogger(__name__)
 
@@ -364,6 +365,18 @@ async def serialize_conversations(
         return []
     conv_ids = [c.id for c in conversations]
     members = await _members_of(conv_ids, db)
+    # IMAGEPIT: an announcement adds every learner by itself, across client companies.
+    # Members who are not staff see only the people they may see; the count
+    # stays complete. Other chats list everyone who was invited.
+    listed = dict(members)
+    channels = [c for c in conversations if c.kind == "broadcast"]
+    visible = {
+        org_id: await visible_people_ids(db, viewer_id, org_id) for org_id in {c.org_id for c in channels}
+    }
+    for c in channels:
+        ids = visible[c.org_id]
+        if ids is not None:
+            listed[c.id] = [m for m in members.get(c.id, []) if m.user_id in ids]
 
     # Last message per conversation.
     last_ids = (await db.execute(
@@ -397,7 +410,7 @@ async def serialize_conversations(
                 unread[c_id] = count
 
     preview_user_ids: set[int] = set()
-    for c_id, ms in members.items():
+    for ms in listed.values():
         for m in ms[:member_preview_limit]:
             preview_user_ids.add(m.user_id)
     users = await _users_by_id(preview_user_ids, db)
@@ -445,7 +458,7 @@ async def serialize_conversations(
                         None if (m.user_id in hidden_receipts and m.user_id != viewer_id) else m.last_read_message_id
                     ),
                 }
-                for m in ms[:member_preview_limit] if m.user_id in users
+                for m in listed.get(c.id, [])[:member_preview_limit] if m.user_id in users
             ],
             "my_role": me.role if me else None,
             "muted": me.muted if me else False,
@@ -490,14 +503,19 @@ async def get_conversation_for_member(
     return conv, member
 
 
-async def _org_users_by_uuid(org_id: int, user_uuids: list[str], db: AsyncSession) -> list[User]:
+async def _org_users_by_uuid(org_id: int, user_uuids: list[str], viewer_id: int, db: AsyncSession) -> list[User]:
     if not user_uuids:
         return []
-    rows = (await db.execute(
+    stmt = (
         select(User)
         .join(UserOrganization, UserOrganization.user_id == User.id)
         .where(UserOrganization.org_id == org_id, User.user_uuid.in_(set(user_uuids)))  # type: ignore[attr-defined]
-    )).scalars().unique().all()
+    )
+    # IMAGEPIT: someone the viewer may not see gets the same answer as an outsider.
+    visible = await visible_people(db, viewer_id, org_id)
+    if visible is not None:
+        stmt = stmt.where(visible)
+    rows = (await db.execute(stmt)).scalars().unique().all()
     if len({u.user_uuid for u in rows}) != len(set(user_uuids)):
         raise HTTPException(status_code=404, detail="Some people are not members of this organization")
     return list(rows)
@@ -547,7 +565,7 @@ async def _require_accepting(people: list[User], actor: User, org_id: int, db: A
 
 async def create_conversation(body: ConversationCreate, user: User, db: AsyncSession) -> dict:
     await require_messaging(body.org_id, user.id, db)
-    others = [u for u in await _org_users_by_uuid(body.org_id, body.user_uuids, db) if u.id != user.id]
+    others = [u for u in await _org_users_by_uuid(body.org_id, body.user_uuids, user.id, db) if u.id != user.id]
     now = now_iso()
 
     if body.kind == "dm":
@@ -661,7 +679,7 @@ async def add_members(conversation_uuid: str, body: MembersAdd, user: User, db: 
     if conv.kind != "group":
         raise HTTPException(status_code=400, detail="People can only be added to groups")
     current = set(await member_ids(conv.id, db))
-    new_users = [u for u in await _org_users_by_uuid(conv.org_id, body.user_uuids, db) if u.id not in current]
+    new_users = [u for u in await _org_users_by_uuid(conv.org_id, body.user_uuids, user.id, db) if u.id not in current]
     if len(current) + len(new_users) > GROUP_MAX_MEMBERS:
         raise HTTPException(status_code=400, detail=f"Groups are limited to {GROUP_MAX_MEMBERS} people")
     await _require_accepting(new_users, user, conv.org_id, db)
@@ -698,16 +716,18 @@ async def leave_conversation(conversation_uuid: str, user: User, db: AsyncSessio
         await db.commit()
         return {"left": True}
     await db.delete(me)
-    now = now_iso()
-    db.add(Message(
-        message_uuid=f"message_{uuid4()}",
-        conversation_id=conv.id,
-        org_id=conv.org_id,
-        sender_user_id=user.id,
-        kind="system",
-        content="left the conversation",
-        creation_date=now,
-    ))
+    # IMAGEPIT: in an announcement channel the note would name the person to
+    # learners of every other company.
+    if conv.kind != "broadcast":
+        db.add(Message(
+            message_uuid=f"message_{uuid4()}",
+            conversation_id=conv.id,
+            org_id=conv.org_id,
+            sender_user_id=user.id,
+            kind="system",
+            content="left the conversation",
+            creation_date=now_iso(),
+        ))
     await db.commit()
     realtime.publish_to_users(conv.org_id, await member_ids(conv.id, db), {"type": "conversation.updated", "conversation_uuid": conv.conversation_uuid})
     return {"left": True}
@@ -941,7 +961,11 @@ async def toggle_reaction(message_uuid: str, body: ReactionToggle, user: User, d
 
 
 async def set_typing(conversation_uuid: str, body: TypingUpdate, user: User, db: AsyncSession) -> dict:
-    conv, _ = await get_conversation_for_member(conversation_uuid, user.id, db)
+    conv, me = await get_conversation_for_member(conversation_uuid, user.id, db)
+    # IMAGEPIT: typing carries the person's name, so in an announcement channel
+    # only the people who can post there may send it.
+    if not await _can_post(conv, me, db):
+        return {"ok": True}
     profile = await _profile(user.id, db)
     if profile is not None and not profile.typing_indicators:
         return {"ok": True}
@@ -1105,6 +1129,9 @@ async def directory(org_id: int, q: str, user: User, db: AsyncSession, limit: in
             User.last_name.ilike(like),  # type: ignore[attr-defined]
             func.concat(User.first_name, " ", User.last_name).ilike(like),
         ))
+    visible = await visible_people(db, user.id, org_id)
+    if visible is not None:
+        stmt = stmt.where(visible)
     online = await visible_online_ids(org_id, db)
     # Online people first, then alphabetical.
     users = list((await db.execute(stmt.order_by(User.first_name, User.last_name).limit(400))).scalars().unique().all())
@@ -1127,10 +1154,13 @@ async def presence_for(org_id: int, user_ids: list[int], user: User, db: AsyncSe
     ids = list({i for i in user_ids if i})[:300]
     if not ids:
         return []
-    # Only report on people in the same org.
+    # Only report on people in the same org, and of those the ones the viewer may see.
     allowed = set((await db.execute(select(UserOrganization.user_id).where(
         UserOrganization.org_id == org_id, UserOrganization.user_id.in_(ids)  # type: ignore[attr-defined]
     ))).scalars().all())
+    visible = await visible_people_ids(db, user.id, org_id)
+    if visible is not None:
+        allowed &= visible
     online = realtime.online_user_ids(org_id)
     rows = (await db.execute(select(MessagingProfile).where(MessagingProfile.user_id.in_(allowed)))).scalars().all()  # type: ignore[attr-defined]
     profiles = {p.user_id: p for p in rows}
