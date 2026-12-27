@@ -411,7 +411,7 @@ class RenderTest(unittest.TestCase):
                 self.assertNotIn("persistentVolumeClaim", jobs[1])
                 self.assertIn("outline-backup-drive-production", jobs[1])
                 self.assertIn("drive_transport.py: |\n    ORIGINAL = True", jobs[2])
-                expected = "e558d21308ecfbf0b626130f99ba884950270c5c:backup/drive_transport.py"
+                expected = "58d01f35676753dff80b7bfa208c66bbcce5c944:backup/drive_transport.py"
                 self.assertEqual(git.call_args.args[0][-1], expected)
         for enabled in (False, True):
             manifest = self.daily_render(enable=enabled)

@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 DIRECTORY = Path(__file__).resolve().parent
-PLATFORM_COMMIT = "e558d21308ecfbf0b626130f99ba884950270c5c"
+PLATFORM_COMMIT = "58d01f35676753dff80b7bfa208c66bbcce5c944"
 IMAGE_REF = re.compile(r"[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}")
 DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 KUBE_NAME = re.compile(rf"{DNS_LABEL}(?:\.{DNS_LABEL})*")
