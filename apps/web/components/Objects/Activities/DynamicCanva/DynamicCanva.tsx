@@ -7,7 +7,7 @@ import dynamic from 'next/dynamic'
 import { useEditor, EditorContent } from '@tiptap/react'
 
 import EditorOptionsProvider from '@components/Contexts/Editor/EditorContext'
-import { LessonExampleDrafts, type ExampleDraft } from '@components/Objects/RichMarkdown/ExecutableExample'
+import { LessonRuntimeBar, LessonRuntimeProvider } from '@components/Objects/RichMarkdown/LessonRuntime'
 import TableOfContents from './TableOfContents'
 import { getActivityExtensions, normalizeActivityContent } from './activityExtensions'
 import BlockThemeScope, { type BlockThemeRequest } from '@components/Objects/Activities/BlockTheme/BlockThemeScope'
@@ -43,11 +43,9 @@ export default function Canva(props: Editor) {
   const activityUuid = props.activity?.activity_uuid
   const lessonKey = useMemo(() => props.allowExecutableExamples ? JSON.stringify([activityUuid, document]) : undefined,
     [props.allowExecutableExamples, activityUuid, document])
-  const drafts = useMemo(() => lessonKey === undefined ? null : new Map<string, ExampleDraft>(), [lessonKey])
 
   const blocks = document.content
-  return <LessonExampleDrafts.Provider key={lessonKey} value={drafts}>
-    {sections.length && blocks ? <LessonSectionReader sections={sections} chapterLabel={props.chapterLabel}
+  const lesson = sections.length && blocks ? <LessonSectionReader sections={sections} chapterLabel={props.chapterLabel}
       // IMAGEPIT: 翻訳版は小見出しのIDが原文と違うため、学習の記録を取らない
       studyActivity={servedLocale(props.activity) === courseDefaultLocale(props.activity) ? activityUuid : undefined}
       renderSection={section => {
@@ -62,8 +60,8 @@ export default function Canva(props: Editor) {
           contributionSection={{ blocks, startIndex }}
         />
       )
-    }} /> : <CanvaBody {...props} content={document} />}
-  </LessonExampleDrafts.Provider>
+    }} /> : <CanvaBody {...props} content={document} />
+  return lessonKey === undefined ? lesson : <LessonRuntimeProvider key={lessonKey}>{lesson}</LessonRuntimeProvider>
 }
 
 function CanvaBody(props: Editor & { contributionSection?: { blocks: JSONContent[]; startIndex: number } }) {
@@ -96,6 +94,7 @@ function CanvaBody(props: Editor & { contributionSection?: { blocks: JSONContent
   return (
     <EditorOptionsProvider options={{ isEditable: false }}>
       <BlockThemeScope theme={props.theme} className="w-full mx-auto">
+        <LessonRuntimeBar />
         <div className="canva-content-wrapper" data-lesson-content="">
           {!props.hideTableOfContents && <TableOfContents editor={editor} />}
           {props.contributions ? (

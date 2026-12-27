@@ -18,14 +18,18 @@ const token = '00000000-0000-4000-8000-000000000044'
 const original = 'const input: number = Number(require("node:fs").readFileSync(0, "utf8"));\nconsole.log(input * 2);'
 const recorded = '<b>42</b>\n'
 const probe = 'const answer: number = 42; console.log(answer);'
+const pythonProbe = 'print(42)'
+const offline = 'To change the code and try it, connect to Judge0 on this computer.'
+const connected = 'Connected to Judge0 on this computer. You can change the code and run it.'
 
-function fence(id: string, output: string | null, options: { edited?: boolean; language?: string } = {}) {
+function fence(id: string, output: string | null, options: { edited?: boolean; language?: string; source?: string } = {}) {
   const language = options.language ?? 'typescript'
+  const source = options.source ?? original
   const runtimeVersion = 'TypeScript 5.9.3'
   const stdin = '21'
-  const sha256 = createHash('sha256').update(JSON.stringify([id, language, original, stdin, runtimeVersion, output])).digest('hex')
+  const sha256 = createHash('sha256').update(JSON.stringify([id, language, source, stdin, runtimeVersion, output])).digest('hex')
   return '```lh-exec\n' + JSON.stringify({
-    id, language, source: options.edited ? original.replace('* 2', '* 3') : original, stdin, runtimeVersion, output, sha256,
+    id, language, source: options.edited ? source.replace('* 2', '* 3') : source, stdin, runtimeVersion, output, sha256,
   }) + '\n```'
 }
 
@@ -59,10 +63,31 @@ function example(page: Page, id: string) {
   return page.getByRole('region', { name: `Executable example ${id}`, exact: true })
 }
 
-async function connect(page: Page, card: Locator, key: string | null = fakeKey) {
+function parts(card: Locator) {
+  return {
+    code: card.getByRole('textbox', { name: 'Source code' }),
+    stdin: card.getByRole('textbox', { name: 'Standard input' }),
+    original: card.locator('.lh-exec-code'),
+    run: card.getByRole('button', { name: 'Run', exact: true }),
+    reset: card.getByRole('button', { name: 'Reset to original' }),
+    recorded: card.locator('.lh-exec-recorded'),
+    local: card.locator('.lh-exec-local'),
+  }
+}
+
+const bar = (page: Page) => page.locator('.lh-lesson-runtime')
+
+async function connect(page: Page, key: string | null = fakeKey) {
   page.once('dialog', dialog => key === null ? dialog.dismiss() : dialog.accept(key))
-  await card.getByRole('button', { name: 'Connect to local Judge0' }).click()
+  await bar(page).getByRole('button', { name: 'Connect to local Judge0' }).click()
   page.removeAllListeners('dialog')
+}
+
+/** Every line is on screen: nothing to scroll in either direction. */
+async function expectWholeCode(code: Locator) {
+  await expect.poll(() => code.evaluate(element => [
+    element.scrollHeight - element.clientHeight, element.scrollWidth - element.clientWidth,
+  ])).toEqual([0, 0])
 }
 
 async function screenshot(card: Locator, path: string) {
@@ -84,6 +109,7 @@ async function mockJudge0(page: Page) {
       if (mode === 'unsupported') return route.fulfill({ status: 404 })
       return route.fulfill({ json: { id: 74, name: 'TypeScript (3.7.4)' } })
     }
+    if (path === '/languages/71') return route.fulfill({ json: { id: 71, name: 'Python (3.12.16)' } })
     if (path === '/submissions') {
       sent.push(request.postDataJSON())
       return route.fulfill({ status: 201, json: { token } })
@@ -95,7 +121,7 @@ async function mockJudge0(page: Page) {
       if (mode === 'timeout') return route.fulfill({ json: { status: { id: 5, description: 'Time Limit Exceeded' } } })
       const { source_code, stdin } = sent.at(-1)!
       const code = atob(source_code)
-      const value = code === probe ? 42 : Number(atob(stdin)) * (code.includes('* 3') ? 3 : 2)
+      const value = code === probe || code === pythonProbe ? 42 : Number(atob(stdin)) * (code.includes('* 3') ? 3 : 2)
       return route.fulfill({ json: { status: { id: 3, description: 'Accepted' }, stdout: btoa(`${value}\n`) } })
     }
     return route.abort()
@@ -103,33 +129,45 @@ async function mockJudge0(page: Page) {
   return { sent, setMode: (next: Mode) => { mode = next } }
 }
 
-test('replays only verified recorded text at 390px without requesting Judge0', { tag: '@imagepit' }, async ({ page }, info) => {
+test('shows every line and only the recorded result while disconnected', { tag: '@imagepit' }, async ({ page }, info) => {
   const requests: string[] = []
   page.on('request', request => {
     if (request.url().startsWith(endpoint)) requests.push(request.url())
   })
   await page.setViewportSize({ width: 390, height: 844 })
+  const long = Array.from({ length: 30 }, (_, index) =>
+    `console.log(${index}, "a long line that wraps on a narrow screen", ${index} * 2)`).join('\n')
   const fixture = await openLesson(page, [
-    fence('recorded', recorded), fence('empty', ''), fence('unrecorded', null), fence('no-language', null, { language: 'ruby' }),
+    fence('recorded', recorded, { source: long }), fence('empty', ''), fence('unrecorded', null),
+    fence('no-language', recorded, { language: 'ruby' }),
   ].join('\n\n'))
   const card = example(page, 'recorded')
-  const replay = card.getByRole('button', { name: 'Replay recorded example' })
-  await expect(card.getByRole('textbox', { name: 'Source code' })).toHaveAttribute('readonly')
-  await expect(replay).toBeEnabled()
+  const { code, original: listing, run, recorded: recording } = parts(card)
+  await expect(run).toBeEnabled()
+  await expect(card.getByRole('button')).toHaveCount(1)
+  await expect(code).toHaveCount(0)
+  await expect(listing).toHaveText([long, '21'])
+  await expectWholeCode(listing.first())
   await screenshot(card, info.outputPath('lesson-offline-390.png'))
-  await replay.focus()
+  await run.focus()
   await page.keyboard.press('Enter')
-  await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('<b>42</b>')
-  await expect(card.locator('.lh-exec-recorded > pre b')).toHaveCount(0)
+  await expect(recording.locator('strong')).toHaveText('Recorded result from this lesson')
+  await expect(recording.locator('pre')).toHaveText('<b>42</b>')
+  await expect(recording.locator('pre b')).toHaveCount(0)
+  await expect(run).toBeFocused()
   const bounds = await card.boundingBox()
   expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(390)
-  await screenshot(card, info.outputPath('lesson-replay-390.png'))
+  await screenshot(card, info.outputPath('lesson-recorded-390.png'))
+  await page.setViewportSize({ width: 1280, height: 960 })
+  await expectWholeCode(listing.first())
 
-  const empty = example(page, 'empty')
-  await empty.getByRole('button', { name: 'Replay recorded example' }).click()
-  await expect(empty.getByText('(no output)', { exact: true })).toBeVisible()
-  await expect(example(page, 'unrecorded').getByRole('button', { name: 'Replay recorded example' })).toBeDisabled()
-  await expect(example(page, 'no-language').getByRole('button', { name: 'Connect to local Judge0' })).toHaveCount(0)
+  const empty = parts(example(page, 'empty'))
+  await empty.run.click()
+  await expect(empty.recorded.getByText('(no output)', { exact: true })).toBeVisible()
+  await expect(parts(example(page, 'unrecorded')).run).toBeDisabled()
+  await expect(example(page, 'unrecorded').getByText('No output was recorded for this example.')).toBeVisible()
+  await expect(bar(page)).toHaveCount(1)
+  await expect(bar(page)).toContainText(offline)
 
   await req('PUT', `/activities/${fixture.lesson.activity_uuid}`, fixture.adminToken, {
     content: { type: 'doc', content: [
@@ -138,106 +176,142 @@ test('replays only verified recorded text at 390px without requesting Judge0', {
   })
   await page.reload()
   await expect(card.getByText('The recorded example could not be verified.')).toBeVisible()
-  await expect(replay).toBeDisabled()
-  await expect(card.locator('.lh-exec-recorded')).toHaveCount(0)
+  await expect(run).toBeDisabled()
+  await expect(recording).toHaveCount(0)
+
+  await req('PUT', `/activities/${fixture.lesson.activity_uuid}`, fixture.adminToken, {
+    content: { type: 'doc', content: [
+      { type: 'blockRichMarkdown', attrs: { source: fence('no-language', recorded, { language: 'ruby' }) } },
+    ] },
+  })
+  await page.reload()
+  const unsupported = parts(example(page, 'no-language'))
+  await unsupported.run.click()
+  await expect(unsupported.recorded.locator('pre')).toHaveText('<b>42</b>')
+  await expect(bar(page)).toHaveCount(0)
   expect(requests).toEqual([])
 })
 
 test('ordinary lessons and editor previews keep executable fences as code listings', { tag: '@imagepit' }, async ({ page }) => {
   await openLesson(page, fence('ordinary', recorded), false)
   await expect(page.locator('.lh-rich-markdown .ui-code-block')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Replay recorded example' })).toHaveCount(0)
+  await expect(page.locator('.lh-exec-example, .lh-lesson-runtime')).toHaveCount(0)
 
   const { url } = await openLesson(page, fence('preview', recorded))
-  await expect(example(page, 'preview').getByRole('button', { name: 'Replay recorded example' })).toBeEnabled()
+  await expect(parts(example(page, 'preview')).run).toBeEnabled()
   await page.goto(`${url}?preview=editor`)
   await expect(page.locator('.lh-rich-markdown .ui-code-block')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Replay recorded example' })).toHaveCount(0)
+  await expect(page.locator('.lh-exec-example, .lh-lesson-runtime')).toHaveCount(0)
 })
 
-test('keeps edits through permission refusal, unsupported runtime, disconnect and execution errors', { tag: '@imagepit' }, async ({ page }, info) => {
+test('the same button runs edits while connected and shows the recording after a disconnect', { tag: '@imagepit' }, async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 960 })
   const judge = await mockJudge0(page)
-  await openLesson(page, fence('local', recorded))
+  await openLesson(page, [
+    fence('local', recorded), fence('other', recorded, { language: 'python', source: 'print(int(input()) * 2)' }),
+  ].join('\n\n'))
   const card = example(page, 'local')
-  const code = card.getByRole('textbox', { name: 'Source code' })
-  const run = card.getByRole('button', { name: 'Run on this computer' })
-  const disconnect = card.getByRole('button', { name: 'Disconnect' })
-  const ready = card.getByText('Local language runtime is ready.', { exact: true })
-  await connect(page, card, null)
+  const { code, stdin, original: listing, run, reset, recorded: recording, local } = parts(card)
+  const other = parts(example(page, 'other'))
+  const status = bar(page).getByRole('status')
+  await connect(page, null)
+  await expect(status).toHaveText(offline)
   expect(judge.sent).toEqual([])
-  judge.setMode('blocked')
-  await connect(page, card)
-  await expect(card.getByText(/Chrome allows local connections/)).toBeVisible()
-  judge.setMode('auth')
-  await connect(page, card)
-  await expect(card.getByText('Check the local run key.', { exact: true })).toBeVisible()
-  judge.setMode('unsupported')
-  await connect(page, card)
-  await expect(card.getByText(/does not support the selected language/)).toBeVisible()
+  for (const [mode, message] of [
+    ['blocked', /Chrome allows local connections/],
+    ['auth', 'Check the local run key.'],
+  ] as const) {
+    judge.setMode(mode)
+    await connect(page)
+    await expect(status).toHaveText(message)
+    await expect(code).toHaveCount(0)
+  }
+  await run.click()
+  await expect(recording.locator('pre')).toHaveText('<b>42</b>')
   expect(judge.sent).toEqual([])
 
+  // Only the languages this Judge0 supports become editable.
+  judge.setMode('unsupported')
+  await connect(page)
+  await expect(status).toHaveText(/does not support the selected language/)
+  await expect(other.code).toBeEditable()
+  await expect(code).toHaveCount(0)
+  await bar(page).getByRole('button', { name: 'Disconnect' }).click()
+  await expect(other.code).toHaveCount(0)
+  judge.sent.length = 0
+
+  // One connection checks each language in the lesson and replaces the recording.
   judge.setMode('ready')
-  await connect(page, card)
-  await expect(ready).toBeVisible()
-  expect(judge.sent.map(item => atob(item.source_code))).toEqual([probe])
-  const replay = card.getByRole('button', { name: 'Replay recorded example' })
-  const recording = card.locator('.lh-exec-recorded')
-  const mismatch = recording.getByText('Your code or standard input differs from the recording.')
-  await replay.click()
-  await expect(recording.getByText('Recorded output from the original example')).toBeVisible()
-  await expect(mismatch).toHaveCount(0)
-  await card.getByRole('textbox', { name: 'Standard input' }).fill('14')
-  await expect(mismatch).toBeVisible()
-  await card.getByRole('textbox', { name: 'Standard input' }).fill('21')
-  await expect(mismatch).toHaveCount(0)
-  const edited = original.replace('* 2', '* 3')
-  await code.fill(edited)
-  await expect(mismatch).toBeVisible()
-  await card.getByRole('textbox', { name: 'Standard input' }).fill('14')
-  await disconnect.click()
-  await expect(code).toHaveAttribute('readonly')
-  await expect(code).toHaveValue(edited)
-  await card.getByRole('button', { name: 'Hide recorded output' }).click()
-  await replay.click()
-  await expect(mismatch).toBeVisible()
-  await recording.getByText('View the original code and standard input').click()
-  await expect(recording.locator('details pre')).toHaveText([original, '21'])
-  await expect(card.locator('.lh-exec-local')).toHaveCount(0)
-  expect(judge.sent).toHaveLength(1)
-  await connect(page, card)
-  await expect(ready).toBeVisible()
+  await connect(page)
+  await expect(status).toHaveText(connected)
   await expect(code).toBeEditable()
-  await expect(card.getByRole('textbox', { name: 'Standard input' })).toHaveValue('14')
-  await card.getByRole('textbox', { name: 'Standard input' }).fill('7')
+  await expect(other.code).toBeEditable()
+  await expect(recording).toHaveCount(0)
+  await expect(card.getByRole('button')).toHaveCount(1)
+  await other.run.click()
+  await expect(other.local.locator('pre')).toHaveText('42')
+  expect(judge.sent.pop()).toEqual({ language_id: 71, source_code: btoa('print(int(input()) * 2)'), stdin: btoa('21') })
+  expect(judge.sent.map(item => atob(item.source_code)).sort()).toEqual([probe, pythonProbe])
+
+  const edited = original.replace('* 2', '* 3') + '\n// ' + 'a long comment '.repeat(20) + '\n'.repeat(12)
+  await code.fill(edited)
+  await expectWholeCode(code)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectWholeCode(code)
+  await page.setViewportSize({ width: 1280, height: 960 })
+  await stdin.fill('7')
   await run.click()
-  await expect(card.locator('.lh-exec-local strong')).toHaveText('Your run on this computer')
-  await expect(card.locator('.lh-exec-local pre')).toHaveText('21')
-  await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('<b>42</b>')
+  await expect(local.locator('strong')).toHaveText('Your run on this computer')
+  await expect(local.locator('pre')).toHaveText('21')
+  await expect(recording).toHaveCount(0)
   expect(judge.sent.at(-1)).toEqual({ language_id: 74, source_code: btoa(edited), stdin: btoa('7') })
   await screenshot(card, info.outputPath('lesson-local-desktop.png'))
+  await stdin.fill('14')
+  await expect(local).toHaveCount(0)
 
+  // Disconnected again: the original code and its recording, never the draft.
+  await bar(page).getByRole('button', { name: 'Disconnect' }).click()
+  await expect(status).toHaveText(offline)
+  await expect(code).toHaveCount(0)
+  await expect(other.code).toHaveCount(0)
+  await expect(listing).toHaveText([original, '21'])
+  await expect(card.getByText('Your edits are kept. Reconnect to continue from them.')).toBeVisible()
+  const sent = judge.sent.length
+  await run.click()
+  await expect(recording.locator('pre')).toHaveText('<b>42</b>')
+  await expect(local).toHaveCount(0)
+  expect(judge.sent).toHaveLength(sent)
+  await screenshot(card, info.outputPath('lesson-disconnected-desktop.png'))
+
+  await connect(page)
+  await expect(code).toHaveValue(edited)
+  await expect(stdin).toHaveValue('14')
   for (const [mode, message] of [
     ['compile', 'Compilation failed.'],
     ['timeout', 'Local execution reached its time limit.'],
-    ['offline', /Could not reach the local Judge0 runtime/],
   ] as const) {
     judge.setMode(mode)
     await run.click()
     await expect(card.getByText(message, { exact: true })).toBeVisible()
     await expect(code).toHaveValue(edited)
-    await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('<b>42</b>')
+    await expect(recording).toHaveCount(0)
   }
-  await expect(code).toHaveAttribute('readonly')
+  // A failed run says so instead of falling back to the recording.
+  judge.setMode('offline')
+  await run.click()
+  await expect(card.getByText(/Could not reach the local Judge0 runtime/)).toBeVisible()
+  await expect(listing).toHaveText([original, '21'])
+  await expect(recording).toHaveCount(0)
+  await expect(local).toHaveCount(0)
+
   judge.setMode('ready')
-  await connect(page, card)
-  await expect(ready).toBeVisible()
-  await card.getByRole('button', { name: 'Reset to original' }).click()
+  await connect(page)
+  await expect(code).toHaveValue(edited)
+  await reset.click()
   await expect(code).toHaveValue(original)
-  await expect(mismatch).toHaveCount(0)
-  await expect(recording.locator('details')).toHaveCount(0)
-  await expect(card.locator('.lh-exec-local')).toHaveCount(0)
-  await expect(card.getByRole('textbox', { name: 'Standard input' })).toHaveValue('21')
+  await expect(code).toBeFocused()
+  await expect(stdin).toHaveValue('21')
+  await expect(reset).toHaveCount(0)
 })
 
 test('keeps code and standard input in lesson memory across sections', { tag: '@imagepit' }, async ({ page }) => {
@@ -248,6 +322,7 @@ test('keeps code and standard input in lesson memory across sections', { tag: '@
   const sections = [
     ['First example', fence('first', recorded)],
     ['Second example', fence('second', recorded)],
+    ['No example', 'Plain text'],
   ].flatMap(([title, source]) => [
     { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: title }] },
     { type: 'blockRichMarkdown', attrs: { source } },
@@ -264,11 +339,10 @@ test('keeps code and standard input in lesson memory across sections', { tag: '@
   await page.goto(`${BASE_URL}/course/${s.bareCourseUuid}/activity/${lesson.activity_uuid.replace('activity_', '')}`)
 
   const first = example(page, 'first')
-  const code = first.getByRole('textbox', { name: 'Source code' })
-  const stdin = first.getByRole('textbox', { name: 'Standard input' })
+  const { code, stdin, original: listing, run, reset, local } = parts(first)
   const edited = original.replace('* 2', '* 3')
   const next = page.locator('.lesson-section-nav').getByRole('link', { name: /Second example/ })
-  await connect(page, first)
+  await connect(page)
   await expect(code).toBeEditable()
   await code.fill(edited)
   await stdin.fill('7')
@@ -282,8 +356,9 @@ test('keeps code and standard input in lesson memory across sections', { tag: '@
   }, { times: 1 })
   try {
     const poll = page.waitForRequest(pollUrl)
-    await first.getByRole('button', { name: 'Run on this computer' }).click()
+    await run.click()
     const request = await poll
+    await expect(run).toBeDisabled()
     const [failed] = await Promise.all([
       page.waitForEvent('requestfailed', { predicate: failed => failed === request, timeout: 5000 }),
       next.click(),
@@ -293,36 +368,46 @@ test('keeps code and standard input in lesson memory across sections', { tag: '@
     finishPoll()
   }
   await expect(first).toHaveCount(0)
-  const second = example(page, 'second')
-  await expect(second.getByRole('textbox', { name: 'Source code' })).toHaveValue(original)
-  await expect(second.getByRole('textbox', { name: 'Standard input' })).toHaveValue('21')
+  // The connection outlives the section, and the cancelled run does not block the next one.
+  const second = parts(example(page, 'second'))
+  await expect(second.code).toBeEditable()
+  await expect(second.code).toHaveValue(original)
+  await expect(second.stdin).toHaveValue('21')
+  await second.run.click()
+  await expect(second.local.locator('pre')).toHaveText('42')
+  await page.locator('.lesson-section-nav').getByRole('link', { name: /No example/ }).click()
+  await expect(page.getByText('Plain text')).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  await page.goBack()
+  await expect(second.code).toBeEditable()
   await page.goBack()
   await expect(code).toHaveValue(edited)
   await expect(stdin).toHaveValue('7')
-  await expect(code).toHaveAttribute('readonly')
-  await expect(stdin).toHaveAttribute('readonly')
-  await expect(first.locator('.lh-exec-local')).toHaveCount(0)
+  await expect(code).toBeEditable()
+  await expect(local).toHaveCount(0)
 
-  await connect(page, first)
-  await first.getByRole('button', { name: 'Reset to original' }).click()
+  await reset.click()
   await next.click()
+  await expect(first).toHaveCount(0)
   await page.goBack()
   await expect(code).toHaveValue(original)
   await expect(stdin).toHaveValue('21')
 
-  await connect(page, first)
-  await expect(code).toBeEditable()
+  // Another lesson starts from its own original, already connected with the key kept in this tab.
   await code.fill(edited)
-  await stdin.fill('7')
   await page.getByRole('button', { name: /Next.*Other lesson/i }).first().click()
   await expect(page).toHaveURL(new RegExp(`/activity/${other.activity_uuid.replace('activity_', '')}`))
+  await expect(code).toBeEditable()
   await expect(code).toHaveValue(original)
   await expect(stdin).toHaveValue('21')
-  await expect(code).toHaveAttribute('readonly')
+
+  // After a disconnect the key is gone, so the next lesson stays disconnected.
+  await bar(page).getByRole('button', { name: 'Disconnect' }).click()
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`/activity/${lesson.activity_uuid.replace('activity_', '')}`))
-  await expect(code).toHaveValue(original)
-  await expect(stdin).toHaveValue('21')
+  await expect(listing).toHaveText([original, '21'])
+  await expect(code).toHaveCount(0)
+  await expect(bar(page)).toContainText(offline)
 })
 
 test('runs edited TypeScript and preserves the draft after real Judge0 errors in Chrome', { tag: '@imagepit' }, async ({ page }, info) => {
@@ -332,16 +417,16 @@ test('runs edited TypeScript and preserves the draft after real Judge0 errors in
   await page.setViewportSize({ width: 1280, height: 960 })
   await openLesson(page, fence('real', '42\n'))
   const card = example(page, 'real')
-  const code = card.getByRole('textbox', { name: 'Source code' })
-  const run = card.getByRole('button', { name: 'Run on this computer' })
-  await connect(page, card, key)
-  await expect(code).toBeEditable()
-  await card.getByRole('button', { name: 'Replay recorded example' }).click()
+  const { code, run, reset, recorded: recording, local } = parts(card)
+  await run.click()
+  await expect(recording.locator('pre')).toHaveText('42')
+  await connect(page, key)
+  await expect(code).toBeEditable({ timeout: 20_000 })
   const edited = original.replace('* 2', '* 3')
   await code.fill(edited)
   await run.click()
-  await expect(card.locator('.lh-exec-local pre')).toHaveText('63')
-  await expect(card.locator('.lh-exec-recorded > pre')).toHaveText('42')
+  await expect(local.locator('pre')).toHaveText('63', { timeout: 20_000 })
+  await expect(recording).toHaveCount(0)
   await screenshot(card, info.outputPath('lesson-chrome-real.png'))
   for (const [source, message] of [
     ['const invalid: number = "text";', 'Compilation failed.'],
@@ -349,15 +434,15 @@ test('runs edited TypeScript and preserves the draft after real Judge0 errors in
   ]) {
     await code.fill(source)
     await run.click()
-    await expect(card.getByText(message, { exact: true })).toBeVisible()
+    await expect(card.getByText(message, { exact: true })).toBeVisible({ timeout: 20_000 })
     await expect(code).toHaveValue(source)
   }
-  await card.getByRole('button', { name: 'Disconnect' }).click()
-  await expect(code).toHaveAttribute('readonly')
-  await connect(page, card, key)
-  await expect(code).toHaveValue('while (true) {}')
-  await card.getByRole('button', { name: 'Reset to original' }).click()
+  await bar(page).getByRole('button', { name: 'Disconnect' }).click()
+  await expect(code).toHaveCount(0)
+  await connect(page, key)
+  await expect(code).toHaveValue('while (true) {}', { timeout: 20_000 })
+  await reset.click()
   await expect(code).toHaveValue(original)
   await run.click()
-  await expect(card.locator('.lh-exec-local pre')).toHaveText('42')
+  await expect(local.locator('pre')).toHaveText('42', { timeout: 20_000 })
 })

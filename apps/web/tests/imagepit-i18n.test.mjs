@@ -31,7 +31,7 @@ test('learner translations distinguish accepted submissions from instructor grad
   const ja = await translations('ja')
   const en = await translations('en')
   for (const [key, japanese, english] of [
-    ['lesson_example.replay', '実行例を再生', 'Replay recorded example'],
+    ['lesson_example.run', '実行', 'Run'],
     ['activities.mark_as_complete', '完了にする', 'Mark as complete'],
     ['assignments.submit_for_grading', '採点を依頼', 'Submit for grading'],
     ['assignments.grading_in_progress', '採点待ち', 'Grading in progress'],

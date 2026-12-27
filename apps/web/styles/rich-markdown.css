@@ -853,16 +853,17 @@
   overflow-wrap: anywhere;
 }
 
-.lh-rich-markdown .lh-exec-example label {
+.lh-rich-markdown .lh-exec-example label,
+.lh-rich-markdown .lh-exec-field {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
 }
 
 .lh-rich-markdown .lh-exec-example textarea,
+.lh-rich-markdown .lh-exec-example .lh-exec-code,
 .lh-rich-markdown .lh-exec-example pre.lh-exec-output {
   width: 100%;
-  max-height: 24rem;
   margin: 0;
   padding: 0.75rem;
   border: 1px solid #94a3b8;
@@ -875,26 +876,42 @@
   overflow-wrap: anywhere;
 }
 
+/* The code always shows every line, wrapped ones included. */
 .lh-rich-markdown .lh-exec-example textarea {
+  field-sizing: content;
   resize: vertical;
 }
 
-.lh-rich-markdown .lh-exec-example textarea[readonly] {
+.lh-rich-markdown .lh-exec-example pre.lh-exec-output {
+  max-height: 24rem;
+}
+
+.lh-rich-markdown .lh-exec-example textarea[readonly],
+.lh-rich-markdown .lh-exec-example .lh-exec-code {
   background: #f1f5f9;
 }
 
-.lh-rich-markdown .lh-exec-actions button {
+.lh-rich-markdown .lh-exec-actions button.lh-exec-run {
   min-height: 2.75rem;
-  padding: 0.375rem 0.75rem;
-  border: 1px solid #64748b;
+  padding: 0.375rem 1.25rem;
+  border: 1px solid #1d4ed8;
   border-radius: 0.375rem;
-  background: #fff;
-  text-align: start;
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 600;
 }
 
-.lh-rich-markdown .lh-exec-actions button:disabled {
-  color: #475569;
+.lh-rich-markdown .lh-exec-actions button.lh-exec-run:disabled {
+  border-color: #64748b;
   background: #e2e8f0;
+  color: #475569;
+}
+
+.lh-rich-markdown .lh-exec-actions button.lh-exec-reset {
+  min-height: 2.75rem;
+  color: #1d4ed8;
+  font-size: 0.875rem;
+  text-decoration: underline;
 }
 
 .lh-rich-markdown .lh-exec-actions button:focus-visible,
@@ -907,8 +924,15 @@
   margin: 0;
 }
 
-.lh-rich-markdown .lh-exec-status[data-ready="true"] {
-  color: #166534;
+.lh-rich-markdown .lh-exec-result {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+/* Stays in the page so results are announced; takes no space while empty. */
+.lh-rich-markdown .lh-exec-result:empty {
+  margin-block-start: -0.75rem;
 }
 
 .lh-rich-markdown .lh-exec-recorded,
@@ -924,4 +948,48 @@
 .lh-rich-markdown .lh-exec-local {
   border-inline-start-color: #1d4ed8;
   background: #dbeafe;
+}
+
+.lh-lesson-runtime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  /* Lines up with the lesson text, which is inset by the same amount. */
+  margin: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.875rem;
+}
+
+.lh-lesson-runtime span {
+  flex: 1 1 16rem;
+}
+
+.lh-lesson-runtime button {
+  min-height: 2.75rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid #64748b;
+  border-radius: 0.375rem;
+  background: #fff;
+  color: #0f172a;
+}
+
+.lh-lesson-runtime button:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.lh-lesson-runtime[data-ready="true"] span {
+  color: #166534;
+}
+
+@media (max-width: 768px) {
+  .lh-lesson-runtime {
+    margin-inline: 0.5rem;
+  }
 }
