@@ -8,6 +8,9 @@
     }
   },
   "imagepit": {
+    "legal": {
+      "agreement": "続行すると、<terms>利用規約</terms>と<privacy>プライバシーポリシー</privacy>に同意したことになります。"
+    },
     "packages": {
       "title": "教材パッケージ",
       "back": "コース一覧に戻る",

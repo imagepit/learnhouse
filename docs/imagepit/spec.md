@@ -417,6 +417,7 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `LEARNHOUSE_INTERNAL_API_URL`、`LEARNHOUSE_API_URL` | サーバー内のAPI接続先。サーバー側認証は内部URLを使用 |
 | `NEXT_PUBLIC_LEARNHOUSE_API_URL`、`NEXT_PUBLIC_LEARNHOUSE_BACKEND_URL`、`NEXT_PUBLIC_COLLAB_URL` | ブラウザーに渡すAPI・バックエンド・共同編集の接続先 |
 | `LEARNHOUSE_CONTENT_DELIVERY_TYPE` | PoCの教材保存先は`filesystem` |
+| `NEXT_PUBLIC_LEARNHOUSE_TERMS_URL`、`NEXT_PUBLIC_LEARNHOUSE_PRIVACY_URL` | 運営者の利用規約とプライバシーポリシーのURL。2つとも`https`のURLなら、ログイン・登録などの認証画面に同意の案内、組織を選ぶ画面に2つのリンクを表示する。片方だけの場合、`https`以外の場合、未指定の場合は、案内もリンクも表示しない。起動時に読むため、変更後はWebを再起動する |
 | `LEARNHOUSE_TENANCY`、`NEXT_PUBLIC_LEARNHOUSE_MULTI_ORG`、`NEXT_PUBLIC_LEARNHOUSE_DEFAULT_ORG` | PoCは単一組織。Webの既定組織を指定 |
 | `LEARNHOUSE_IS_AI_ENABLED`、`LEARNHOUSE_MCP_ENABLED` | コミット済みのPoC設定では両方無効 |
 | `LEARNHOUSE_OUTLINE_R2_ENDPOINT`、`LEARNHOUSE_OUTLINE_R2_BUCKET` | Outline原本のR2接続先とバケット |
