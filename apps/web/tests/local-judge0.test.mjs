@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
 import { sleep } from 'bun'
 import { Window } from 'happy-dom'
-import { checkLocalRuntime, runLocalCode, runLocalPython } from '../services/code/localJudge0'
+import { checkLocalRuntime, requestLocalJudge0Key, runLocalCode, runLocalPython } from '../services/code/localJudge0'
 import { LIMITS } from '../components/Objects/Editor/Extensions/CodePlayground/playground/runner'
 
 const key = 'f'.repeat(48)
@@ -59,6 +59,28 @@ test('rejects a token that could change the destination', async () => {
   await expect(runLocalPython({ code: 'print(42)', tests: [], outputLabel: 'Output', key }))
     .rejects.toMatchObject({ reason: 'response' })
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+test('asks for a key only with a message and otherwise uses the one kept in this tab', () => {
+  const values = new Map()
+  const { sessionStorage: storage, window } = globalThis
+  const prompts = []
+  globalThis.sessionStorage = {
+    getItem: name => values.get(name) ?? null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: name => values.delete(name),
+  }
+  globalThis.window = { prompt: message => { prompts.push(message); return key } }
+  try {
+    expect(requestLocalJudge0Key(null)).toBeNull()
+    expect(prompts).toEqual([])
+    expect(requestLocalJudge0Key('Enter the key')).toBe(key)
+    expect(requestLocalJudge0Key(null)).toBe(key)
+    expect(prompts).toEqual(['Enter the key'])
+  } finally {
+    globalThis.sessionStorage = storage
+    globalThis.window = window
+  }
 })
 
 const typeScript = { id: 74, name: 'TypeScript (3.7.4)', is_archived: false }

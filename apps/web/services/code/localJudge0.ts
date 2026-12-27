@@ -47,8 +47,9 @@ export function forgetLocalJudge0Key() {
   globalThis.sessionStorage?.removeItem(keyName)
 }
 
-export function requestLocalJudge0Key(message: string): string | null {
-  const input = sessionStorage.getItem(keyName) ?? window.prompt(message)
+/** Without a message, only a key already stored in this tab is used. */
+export function requestLocalJudge0Key(message: string | null): string | null {
+  const input = sessionStorage.getItem(keyName) ?? (message === null ? null : window.prompt(message))
   if (!input?.trim()) return null
   const key = input.trim().replace(/^Local run key:\s*/i, '')
   if (!/^[a-f0-9]{48}$/.test(key)) {

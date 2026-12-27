@@ -1,11 +1,9 @@
 'use client'
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  LOCAL_PYTHON_LANGUAGE_ID, LOCAL_TYPESCRIPT_LANGUAGE_ID, localResultStatus, type runLocalCode,
-} from '@services/code/localJudge0'
-import { useLocalRuntime } from '@services/code/useLocalRuntime'
+import { localResultStatus, type runLocalCode } from '@services/code/localJudge0'
+import { LessonRuntime, isLocalExample, type ExampleDraft } from './LessonRuntime'
 
 type Example = {
   id: string
@@ -58,31 +56,38 @@ export function ExampleOutput({ text }: { text: string }) {
   return <pre className="lh-exec-output">{text}</pre>
 }
 
+// Not a <pre>: lesson code listings scroll sideways on narrow screens, and this must wrap.
+function OriginalText({ label, text }: { label: string; text: string }) {
+  return <div className="lh-exec-field" role="group" aria-label={label}>
+    <span aria-hidden="true">{label}</span>
+    <div className="lh-exec-code">{text}</div>
+  </div>
+}
+
 export function InvalidExecutableExample() {
   const { t } = useTranslation()
   return <p role="status">{t('lesson_example.invalid')}</p>
 }
 
 type RunResult = Awaited<ReturnType<typeof runLocalCode>>[number]
-export type ExampleDraft = { code: string; stdin: string }
-export const LessonExampleDrafts = createContext<Map<string, ExampleDraft> | null>(null)
 
 export default function ExecutableExample({ example }: { example: Example }) {
   const { t } = useTranslation()
-  const languageId = example.language === 'typescript' ? LOCAL_TYPESCRIPT_LANGUAGE_ID :
-    example.language === 'python' ? LOCAL_PYTHON_LANGUAGE_ID : null
-  const runtime = useLocalRuntime(languageId)
-  const drafts = useContext(LessonExampleDrafts)
+  const lesson = useContext(LessonRuntime)
+  const language = isLocalExample(example.language) ? example.language : null
+  const runtime = lesson && language ? lesson.runtimes[language] : null
+  const status = runtime?.status ?? 'idle'
+  const ready = status === 'ready'
+  const checking = status === 'checking'
+  const original: ExampleDraft = { code: example.source, stdin: example.stdin }
   const draftKey = useMemo(() => JSON.stringify(fields.map(field => example[field])), [example])
-  const [{ code, stdin }, setDraft] = useState<ExampleDraft>(() =>
-    drafts?.get(draftKey) ?? { code: example.source, stdin: example.stdin })
+  const [draft, setDraft] = useState(() => lesson?.drafts.get(draftKey) ?? original)
   const [verified, setVerified] = useState<boolean | null>(null)
-  const [replaying, setReplaying] = useState(false)
+  const [replayed, setReplayed] = useState(false)
   const [running, setRunning] = useState(false)
+  const [attempted, setAttempted] = useState(false)
   const [result, setResult] = useState<RunResult | null>(null)
-  const ready = runtime.status === 'ready'
-  const checking = runtime.status === 'checking'
-  const status = languageId === null ? 'unsupported' : runtime.status
+  const codeField = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     let current = true
@@ -92,88 +97,107 @@ export default function ExecutableExample({ example }: { example: Example }) {
     return () => { current = false }
   }, [example])
 
-  async function run() {
-    setRunning(true)
+  const show = lesson?.show
+  useEffect(() => language ? show?.(language) : undefined, [language, show])
+
+  // Leaving the section stops waiting for this example's run.
+  const cancelRun = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    cancelRun.current = running && runtime ? runtime.cancelRun : null
+  })
+  useEffect(() => () => cancelRun.current?.(), [])
+
+  async function runLocally() {
+    if (!lesson || !language) return
+    setReplayed(false)
+    setAttempted(true)
     setResult(null)
+    setRunning(true)
     try {
-      const results = await runtime.run({
-        code,
-        tests: [{ id: example.id, label: '', stdin, expectedStdout: '' }],
+      const results = await lesson.run(language, {
+        code: draft.code,
+        tests: [{ id: example.id, label: '', stdin: draft.stdin, expectedStdout: '' }],
         outputLabel: '',
       })
-      setResult(results?.[0] ?? null)
+      const outcome = results?.[0]
+      setResult(outcome && localResultStatus(outcome) !== 'disconnected' ? outcome : null)
     } finally {
       setRunning(false)
     }
   }
 
-  function updateDraft(code: string, stdin: string) {
-    const draft = { code, stdin }
-    if (code === example.source && stdin === example.stdin) drafts?.delete(draftKey)
-    else drafts?.set(draftKey, draft)
-    setDraft(draft)
+  function replay() {
+    setAttempted(false)
+    setReplayed(true)
+  }
+
+  function updateDraft(next: ExampleDraft) {
+    if (next.code === original.code && next.stdin === original.stdin) lesson?.drafts.delete(draftKey)
+    else lesson?.drafts.set(draftKey, next)
+    setDraft(next)
     setResult(null)
   }
 
   function reset() {
-    updateDraft(example.source, example.stdin)
+    updateDraft(original)
+    codeField.current?.focus()
   }
 
-  const edited = code !== example.source || stdin !== example.stdin
+  const edited = draft.code !== original.code || draft.stdin !== original.stdin
   const canReplay = verified === true && example.output !== null
-  const runFailure = result && result.status.id !== 3 ? localResultStatus(result) : null
+  const canRun = ready ? !lesson?.busy && draft.code.trim() !== '' : canReplay && !checking
+  const failure = !ready && attempted && status !== 'idle' && !checking ? status :
+    ready && result && result.status.id !== 3 ? localResultStatus(result) : null
   return <section className="lh-exec-example" aria-label={t('lesson_example.label', { id: example.id })}>
     <div className="lh-exec-header">
       <strong>{example.language}</strong>
       <span>{t('lesson_example.recorded_runtime', { version: example.runtimeVersion })}</span>
     </div>
-    <label>
-      {t('lesson_example.source')}
-      <textarea rows={4} value={code} readOnly={!ready || running} spellCheck={false}
-        autoCapitalize="off" onChange={event => updateDraft(event.target.value, stdin)} />
-    </label>
-    {(ready || stdin !== '' || example.stdin !== '') && <label>
-      {t('lesson_example.stdin')}
-      <textarea rows={2} value={stdin} readOnly={!ready || running} spellCheck={false}
-        autoCapitalize="off" onChange={event => updateDraft(code, event.target.value)} />
-    </label>}
+    {ready ? <>
+      <label>
+        {t('lesson_example.source')}
+        <textarea ref={codeField} rows={draft.code.split('\n').length} value={draft.code} readOnly={running}
+          spellCheck={false} autoCapitalize="off"
+          onChange={event => updateDraft({ ...draft, code: event.target.value })} />
+      </label>
+      <label>
+        {t('lesson_example.stdin')}
+        <textarea rows={draft.stdin.split('\n').length} value={draft.stdin} readOnly={running}
+          spellCheck={false} autoCapitalize="off"
+          onChange={event => updateDraft({ ...draft, stdin: event.target.value })} />
+      </label>
+    </> : <>
+      <OriginalText label={t('lesson_example.source')} text={example.source} />
+      {example.stdin !== '' && <OriginalText label={t('lesson_example.stdin')} text={example.stdin} />}
+    </>}
     <div className="lh-exec-actions">
-      <button type="button" disabled={!canReplay} aria-expanded={canReplay && replaying}
-        onClick={() => setReplaying(value => !value)}>
-        {t(replaying ? 'lesson_example.hide_recording' : 'lesson_example.replay')}
+      <button type="button" className="lh-exec-run" disabled={!canRun} onClick={ready ? runLocally : replay}>
+        {t('lesson_example.run')}
       </button>
-      {languageId !== null && (ready || checking
-        ? <button type="button" onClick={runtime.disconnect}>{t('local_judge0.disconnect')}</button>
-        : <button type="button" disabled={running}
-            onClick={() => runtime.connect(t('local_judge0.key_prompt'))}>{t('local_judge0.connect')}</button>)}
-      {ready && <>
-        <button type="button" disabled={running} onClick={reset}>{t('lesson_example.reset')}</button>
-        <button type="button" disabled={running || !code.trim()} onClick={run}>{t('local_judge0.run')}</button>
-      </>}
+      <span className="lh-exec-status">
+        {t(running ? 'local_judge0.running' :
+          ready ? 'lesson_example.runs_here' :
+          checking ? 'local_judge0.checking' :
+          verified === false ? 'lesson_example.invalid' :
+          example.output === null ? 'lesson_example.unrecorded' : 'lesson_example.shows_recording')}
+      </span>
+      {ready && edited && !running && <button type="button" className="lh-exec-reset" onClick={reset}>
+        {t('lesson_example.reset')}
+      </button>}
     </div>
-    <p className="lh-exec-status" data-ready={ready} role="status">
-      {t(running ? 'local_judge0.running' :
-        status === 'idle' ? 'lesson_example.offline' : `local_judge0.${status}`)}
-    </p>
-    {verified === false && <InvalidExecutableExample />}
-    {verified !== false && example.output === null && <p>{t('lesson_example.unrecorded')}</p>}
-    {canReplay && replaying && <div className="lh-exec-recorded">
-      <strong>{t('lesson_example.recorded_output')}</strong>
-      {edited && <p>{t('lesson_example.draft_differs')}</p>}
-      <ExampleOutput text={example.output || t('local_judge0.empty_output')} />
-      {edited && <details>
-        <summary>{t('lesson_example.view_original')}</summary>
-        <ExampleOutput text={example.source} />
-        <strong>{t('lesson_example.stdin')}</strong>
-        <ExampleOutput text={example.stdin || t('lesson_example.empty_stdin')} />
-      </details>}
-    </div>}
-    {result && <div className="lh-exec-local" role="status">
-      <strong>{t('lesson_example.local_output')}</strong>
-      {runFailure && <p>{t(`local_judge0.${runFailure}`)}</p>}
-      <ExampleOutput text={result.actual_stdout || t('local_judge0.empty_output')} />
-      {result.stderr && <ExampleOutput text={result.stderr} />}
-      {result.compile_output && <ExampleOutput text={result.compile_output} />}
-    </div>}
+    {!ready && edited && <p className="lh-exec-status">{t('lesson_example.draft_kept')}</p>}
+    <div className="lh-exec-result" role="status">
+      {failure && <p>{t(`local_judge0.${failure}`)}</p>}
+      {!ready && replayed && <div className="lh-exec-recorded">
+        <strong>{t('lesson_example.recorded_output')}</strong>
+        <ExampleOutput text={example.output || t('local_judge0.empty_output')} />
+      </div>}
+      {ready && result && <div className="lh-exec-local">
+        <strong>{t('lesson_example.local_output')}</strong>
+        <ExampleOutput text={result.actual_stdout || t('local_judge0.empty_output')} />
+        {result.stderr && <ExampleOutput text={result.stderr} />}
+        {result.compile_output && <ExampleOutput text={result.compile_output} />}
+      </div>}
+    </div>
   </section>
 }

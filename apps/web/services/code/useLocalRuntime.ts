@@ -34,12 +34,13 @@ export function useLocalRuntime(languageId: number | null) {
     }
   }, [languageId])
 
-  async function connect(prompt: string) {
+  /** Without a prompt, connects only when this tab already holds a key. */
+  async function connect(prompt: string | null) {
     if (languageId === null || operation.current) return
     try {
       key.current = requestLocalJudge0Key(prompt)
     } catch (error) {
-      setConnection({ languageId, status: localRuntimeFailure(error) })
+      if (prompt !== null) setConnection({ languageId, status: localRuntimeFailure(error) })
       return
     }
     if (!key.current) return
@@ -82,5 +83,12 @@ export function useLocalRuntime(languageId: number | null) {
     }
   }
 
-  return { status, connect, disconnect, run }
+  /** Stops waiting for the current run and keeps the connection. */
+  function cancelRun() {
+    if (status !== 'ready') return
+    operation.current?.abort()
+    operation.current = null
+  }
+
+  return { status, connect, disconnect, run, cancelRun }
 }

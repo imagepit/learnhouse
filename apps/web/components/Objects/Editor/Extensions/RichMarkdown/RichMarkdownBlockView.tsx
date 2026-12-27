@@ -3,13 +3,13 @@
 import { useContext } from 'react'
 import { useEditorProvider } from '@components/Contexts/Editor/EditorContext'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
-import { LessonExampleDrafts } from '@components/Objects/RichMarkdown/ExecutableExample'
+import { LessonRuntime } from '@components/Objects/RichMarkdown/LessonRuntime'
 import RichMarkdown from '@components/Objects/RichMarkdown/RichMarkdown'
 import RichMarkdownField from '@components/Objects/RichMarkdown/RichMarkdownField'
 
 export default function RichMarkdownBlockView({ node, updateAttributes }: NodeViewProps) {
   const options: unknown = useEditorProvider()
-  const allowExecutableExamples = useContext(LessonExampleDrafts) !== null
+  const allowExecutableExamples = useContext(LessonRuntime) !== null
   const isEditable = typeof options === 'object' && options !== null &&
     'isEditable' in options && options.isEditable === true
   const source = typeof node.attrs.source === 'string' ? node.attrs.source : ''

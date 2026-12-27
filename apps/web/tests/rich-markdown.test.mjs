@@ -73,7 +73,6 @@ test('only enables standalone executable fences when the lesson opts in', () => 
   }))
   expect(renderMarkdown(fence)).not.toContain('lh-exec-example')
   expect(renderMarkdown(fence, true)).toContain('lh-exec-example')
-  expect(renderMarkdown(fence, true)).toContain('readOnly')
   expect(renderMarkdown(fence, true)).not.toContain('lh-exec-recorded')
   expect(renderMarkdown(fence.slice(0, -3), true)).not.toContain('lh-exec-example')
   expect(renderMarkdown(fence.replace('lh-exec', 'lh-exec other'), true)).not.toContain('lh-exec-example')
@@ -94,6 +93,20 @@ test('keeps identical quoted and parameterized fences inert beside a standalone 
   expect(document.querySelectorAll('.lh-exec-example')).toHaveLength(1)
   expect(document.querySelector('blockquote .ui-code-block')).toBeTruthy()
   expect(document.querySelector('.lh-exec-example + .ui-code-block')).toBeTruthy()
+})
+
+test('shows every line and a single run button while disconnected', () => {
+  const lines = Array.from({ length: 30 }, (_, index) => `console.log(${index}) // <b>${index}</b>`).join('\n')
+  const source = '```lh-exec\n' + JSON.stringify({ ...example, source: lines }) + '\n```'
+  const { document } = new Window()
+  document.body.innerHTML = renderToStaticMarkup(createElement(RichMarkdown, {
+    source, format: 'markdown', allowExecutableExamples: true,
+  }))
+  const card = document.querySelector('.lh-exec-example')
+  expect([...card.querySelectorAll('.lh-exec-code')].map(code => code.textContent)).toEqual([lines, example.stdin])
+  expect(card.querySelectorAll('textarea')).toHaveLength(0)
+  expect(card.querySelectorAll('button')).toHaveLength(1)
+  expect(card.querySelector('.lh-exec-result').textContent).toBe('')
 })
 
 test('verifies canonical executable examples and invalidates changed recordings', async () => {

@@ -381,7 +381,7 @@
       "path": "apps/web/components/Objects/Activities/DynamicCanva/DynamicCanva.tsx",
       "feature": "章リーダー・固定目次",
       "category": "挙動の変更",
-      "reason": "LessonSectionReaderの組み込み。受講レッスンの実行例を有効化。学習を記録する教材の識別子を渡す"
+      "reason": "LessonSectionReaderの組み込み。受講レッスンの実行例を有効化し、接続欄を本文の先頭に表示。学習を記録する教材の識別子を渡す"
     },
     {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/activityExtensions.ts",
@@ -1145,6 +1145,10 @@
     },
     {
       "path": "apps/web/components/Objects/RichMarkdown/ExecutableExample.tsx",
+      "feature": "教材の実行例"
+    },
+    {
+      "path": "apps/web/components/Objects/RichMarkdown/LessonRuntime.tsx",
       "feature": "教材の実行例"
     },
     {
