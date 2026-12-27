@@ -5,7 +5,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import StringIO
 
 from fastapi import HTTPException
@@ -25,6 +25,7 @@ from src.db.user_organizations import UserOrganization
 from src.db.usergroup_resources import UserGroupResource
 from src.db.usergroup_user import UserGroupUser
 from src.db.usergroups import UserGroup
+from src.db.users import User
 from src.services.courses.course_gradebook import CourseGradebook, GradebookLearner, read_course_gradebook
 
 
@@ -41,6 +42,8 @@ class CourseReport:
     gradebook: CourseGradebook
     completed: dict[int, int]
     total_activities: int
+    # Plain strings: rendering runs in a worker thread, after the session closes.
+    full_names: dict[int, str] = field(default_factory=dict)
 
 
 async def _linked_cohorts(course: Course, db: AsyncSession) -> list[CourseReportCohort]:
@@ -117,7 +120,18 @@ async def prepare_course_report(course: Course, selection: CourseReportCohort, d
         )
         .group_by(col(TrailStep.user_id))
     )).all())
-    return CourseReport(course.name, selection, gradebook, completed, total)
+    names = (await db.exec(
+        select(User.id, User.first_name, User.last_name).where(col(User.id).in_(selected_ids))
+    )).all()
+    return CourseReport(course.name, selection, gradebook, completed, total, {
+        user_id: full_name for user_id, first, last in names if (full_name := _full_name(first, last))
+    })
+
+
+def _full_name(first: str, last: str) -> str:
+    # The sign-up form splits "山田 太郎" at the first space, so first_name holds
+    # the family name and this order gives back what the learner typed.
+    return " ".join(part for part in (first.strip(), last.strip()) if part)
 
 
 _SUBMISSION_LABELS = {
@@ -177,13 +191,14 @@ def render_course_report_csv(report: CourseReport) -> bytes:
         )
 
     row([
-        "企業", "開催回", "受講者", "完了教材数", "全教材数",
+        "企業", "開催回", "受講者", "利用者名", "完了教材数", "全教材数",
         *(["修了状態", "未修了理由"] if has_completion_policy else []),
         *(assignment.title for assignment in report.gradebook.assignments),
     ])
     for learner in report.gradebook.learners:
         row([
-            report.cohort.company, report.cohort.session, learner.username,
+            report.cohort.company, report.cohort.session,
+            report.full_names.get(learner.user_id, learner.username), learner.username,
             str(report.completed.get(learner.user_id, 0)), str(report.total_activities),
             *(_completion_columns(learner) if has_completion_policy else ()),
             *_assignment_results(report, learner),
@@ -221,7 +236,9 @@ def render_course_report(report: CourseReport) -> bytes:
         if pdf.will_page_break(39):
             pdf.add_page()
         pdf.ln(5)
-        line(_pdf_label(learner.username), 13)
+        username = _pdf_label(learner.username)
+        full_name = report.full_names.get(learner.user_id)
+        line(f"{_pdf_label(full_name)}（{username}）" if full_name else username, 13)
         count = report.completed.get(learner.user_id, 0)
         total = report.total_activities
         progress = f"{count}/{total}件（{count / total:.0%}）" if total else "対象教材なし"

@@ -48,7 +48,7 @@ def report_font(tmp_path, monkeypatch):
     # Without the deployment font, exercise PDF text extraction with a minimal Unicode font.
     report_characters = (
         "コース成績レポート企業開催回対象名件（）受講進捗教材なしの課題章クイズ・提出状況未設定第社…　"
-        "修了状態未修了理由未完了の教材あり、再挑戦が必要休止中要確認採点待ち"
+        "修了状態未修了理由未完了の教材あり、再挑戦が必要休止中要確認採点待ち山田太郎"
     )
     codepoints = set(range(32, 127)) | set(map(ord, report_characters))
     cmap = {codepoint: f"uni{codepoint:04X}" for codepoint in sorted(codepoints)}
@@ -66,6 +66,19 @@ def report_font(tmp_path, monkeypatch):
     font_path = tmp_path / "report-test.ttf"
     font.save(font_path)
     monkeypatch.setenv("LEARNHOUSE_REPORT_FONT", str(font_path))
+
+
+def csv_records(data: bytes) -> list[dict[str, str]]:
+    return list(csv.DictReader(StringIO(data.decode("utf-8-sig"))))
+
+
+def pdf_text(data: bytes) -> str:
+    # pypdf can include NULs between characters extracted from the Noto CJK collection.
+    return "\n".join(page.extract_text() for page in PdfReader(BytesIO(data)).pages).replace("\x00", "")
+
+
+def full_name(user) -> str:
+    return f"{user.first_name} {user.last_name}"
 
 
 @pytest.fixture
@@ -143,6 +156,7 @@ async def test_report_csv_has_utf8_bom_and_neutralizes_formula_fields(
     assignment.title = "  ＠3+3"
     learner = await db.get(User, regular_user.id)
     learner.username = "\t受講者"
+    learner.first_name, learner.last_name = "=4+4", "山田"
     await db.commit()
 
     cohort = CourseReportCohort(group_id=group.id, company=company, session=session)
@@ -151,8 +165,8 @@ async def test_report_csv_has_utf8_bom_and_neutralizes_formula_fields(
     assert data.startswith(BOM_UTF8)
     rows = list(csv.reader(StringIO(data.decode("utf-8-sig"))))
     assert rows == [
-        ["企業", "開催回", "受講者", "完了教材数", "全教材数", "'  ＠3+3"],
-        ["'=1+1", "'+2+2", "'\t受講者", "1", "1", "80/100"],
+        ["企業", "開催回", "受講者", "利用者名", "完了教材数", "全教材数", "'  ＠3+3"],
+        ["'=1+1", "'+2+2", "'=4+4 山田", "'\t受講者", "1", "1", "80/100"],
     ]
 
 
@@ -204,8 +218,8 @@ async def test_course_report_downloads_keep_same_course_companies_separate(
     a = {"group_id": 11, "company": "A社", "session": "第1回"}
     b = {"group_id": 12, "company": "B社", "session": "第1回"}
     for selection, expected, other, done, grade in (
-        (a, regular_user.username, admin_user.username, "1", "80/100"),
-        (b, admin_user.username, regular_user.username, "0", "0/100"),
+        (a, regular_user, admin_user, "1", "80/100"),
+        (b, admin_user, regular_user, "0", "0/100"),
     ):
         url = f"{path}/report.{extension}"
         denied = await client.post(url, json=selection, headers={"x-fixture-role": "learner"})
@@ -214,15 +228,21 @@ async def test_course_report_downloads_keep_same_course_companies_separate(
         assert response.status_code == 200, response.text
         assert response.headers["cache-control"] == "private, no-store"
         if extension == "csv":
-            rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
-            assert rows[1:] == [[selection["company"], "第1回", expected, done, "1", grade]]
+            assert csv_records(response.content) == [{
+                "企業": selection["company"], "開催回": "第1回",
+                "受講者": full_name(expected), "利用者名": expected.username,
+                "完了教材数": done, "全教材数": "1", assignment.title: grade,
+            }]
         else:
             assert response.headers["content-type"] == "application/pdf"
-            pdf = PdfReader(BytesIO(response.content))
-            content = "\n".join(page.extract_text() for page in pdf.pages).replace("\x00", "")
-            for value in (expected, selection["company"], chapter.name, assignment.title, grade, f"{done}/1"):
+            content = pdf_text(response.content)
+            for value in (
+                f"{full_name(expected)}（{expected.username}）", selection["company"],
+                chapter.name, assignment.title, grade, f"{done}/1",
+            ):
                 assert value in content
-            assert other not in content
+            assert other.username not in content
+            assert full_name(other) not in content
             assert "修了状態" not in content
         assert (await client.post(url, json={**selection, "company": "C社"})).status_code == 404
 
@@ -239,15 +259,16 @@ async def test_configured_reports_keep_completion_and_progress_separate(
         selection = {"group_id": group_id, "company": company, "session": "第1回"}
         csv_response = await client.post(f"{path}/report.csv", json=selection)
         assert csv_response.status_code == 200
-        assert list(csv.reader(StringIO(csv_response.content.decode("utf-8-sig")))) == [
-            ["企業", "開催回", "受講者", "完了教材数", "全教材数", "修了状態", "未修了理由", assignment.title],
-            [company, "第1回", learner.username, done, "1", status, reasons, grade],
-        ]
+        assert csv_records(csv_response.content) == [{
+            "企業": company, "開催回": "第1回",
+            "受講者": full_name(learner), "利用者名": learner.username,
+            "完了教材数": done, "全教材数": "1",
+            "修了状態": status, "未修了理由": reasons, assignment.title: grade,
+        }]
 
         pdf_response = await client.post(f"{path}/report.pdf", json=selection)
         assert pdf_response.status_code == 200
-        pdf = PdfReader(BytesIO(pdf_response.content))
-        content = "\n".join(page.extract_text() for page in pdf.pages).replace("\x00", "")
+        content = pdf_text(pdf_response.content)
         assert other.username not in content
         assert f"受講進捗　{done}/1" in content
         assert f"修了状態　{status}" in content
@@ -320,10 +341,12 @@ async def test_report_csv_labels_assignments_without_a_grade(
     selection = CourseReportCohort(group_id=11, company="A社", session="第1回")
 
     report = await prepare_course_report(course, selection, db)
-    rows = list(csv.reader(StringIO(render_course_report_csv(report).decode("utf-8-sig"))))
 
-    assert rows[0][-1] == assignment.title
-    assert rows[1:] == [["A社", "第1回", regular_user.username, "1", "1", label]]
+    assert csv_records(render_course_report_csv(report)) == [{
+        "企業": "A社", "開催回": "第1回",
+        "受講者": full_name(regular_user), "利用者名": regular_user.username,
+        "完了教材数": "1", "全教材数": "1", assignment.title: label,
+    }]
 
 
 def test_pdf_report_paginates_learners_without_assignments_or_activities(report_font):
@@ -358,5 +381,50 @@ async def test_configured_csv_never_infers_completion_from_progress_if_decision_
 ):
     report = await prepare_course_report(course, CourseReportCohort(group_id=11, company="A社", session="第1回"), db)
     report.gradebook.completion_policy.required_assignment_uuids = ["missing"]
-    rows = list(csv.reader(StringIO(render_course_report_csv(report).decode("utf-8-sig"))))
-    assert rows[1][3:7] == ["1", "1", "未修了", "要確認"]
+    [row] = csv_records(render_course_report_csv(report))
+    assert [row[column] for column in ("完了教材数", "全教材数", "修了状態", "未修了理由")] == ["1", "1", "未修了", "要確認"]
+
+
+@pytest.mark.parametrize(("first_name", "last_name", "in_csv", "in_pdf"), [
+    # The sign-up form stores "山田 太郎" as first_name="山田", last_name="太郎".
+    ("山田", "太郎", "山田 太郎", "山田 太郎（regular）"),
+    (" 山田 ", "　太郎　", "山田 太郎", "山田 太郎（regular）"),
+    ("山田", "", "山田", "山田（regular）"),
+    ("", "太郎", "太郎", "太郎（regular）"),
+    ("=1+1", "太郎", "'=1+1 太郎", "=1+1 太郎（regular）"),
+    ("", "", "regular", "regular"),
+    ("  ", "　", "regular", "regular"),
+])
+async def test_reports_name_the_learner_and_fall_back_to_the_username(
+    db, course, report_cohorts, report_font, regular_user, first_name, last_name, in_csv, in_pdf,
+):
+    learner = await db.get(User, regular_user.id)
+    learner.first_name, learner.last_name = first_name, last_name
+    await db.commit()
+
+    report = await prepare_course_report(course, CourseReportCohort(group_id=11, company="A社", session="第1回"), db)
+
+    [row] = csv_records(render_course_report_csv(report))
+    assert (row["受講者"], row["利用者名"]) == (in_csv, "regular")
+    content = pdf_text(render_course_report(report))
+    assert in_pdf in content.splitlines()
+
+
+async def test_reports_tell_learners_with_the_same_name_apart(
+    db, course, report_cohorts, report_font, regular_user, admin_user,
+):
+    membership = (await db.exec(select(UserGroupUser).where(UserGroupUser.usergroup_id == 12))).one()
+    await db.delete(membership)
+    db.add(UserGroupUser(usergroup_id=11, org_id=course.org_id, user_id=admin_user.id))
+    for user in (regular_user, admin_user):
+        learner = await db.get(User, user.id)
+        learner.first_name, learner.last_name = "山田", "太郎"
+    await db.commit()
+
+    report = await prepare_course_report(course, CourseReportCohort(group_id=11, company="A社", session="第1回"), db)
+
+    assert [(row["受講者"], row["利用者名"], row["完了教材数"]) for row in csv_records(render_course_report_csv(report))] == [
+        ("山田 太郎", "admin", "0"), ("山田 太郎", "regular", "1"),
+    ]
+    content = pdf_text(render_course_report(report))
+    assert content.index("山田 太郎（admin）") < content.index("山田 太郎（regular）")
