@@ -6,6 +6,7 @@ scope, Standard plan). Pro-only parts are checked in the services.
 """
 
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import Response
@@ -241,7 +242,11 @@ async def api_progress(request: Request, usergroup_id: int, db: AsyncSession = D
 async def api_progress_csv(request: Request, usergroup_id: int, db: AsyncSession = Depends(get_db_session),
                            current_user: PublicUser = Depends(get_current_user)) -> Response:
     text, name = await progress.group_progress_csv(request, db, current_user, usergroup_id)
-    return Response(content=text, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    # IMAGEPIT: headers are latin-1, so a Japanese group name only fits percent-encoded
+    # in ``filename*``; the BOM makes Excel read the names in the file as UTF-8.
+    return Response(content=text.encode("utf-8-sig"), media_type="text/csv", headers={
+        "Content-Disposition": f"attachment; filename=\"group-progress.csv\"; filename*=UTF-8''{quote(name, safe='')}",
+    })
 
 
 @router.post("/{usergroup_id}/digest", tags=T, summary="Email the progress digest to the group's managers now")
