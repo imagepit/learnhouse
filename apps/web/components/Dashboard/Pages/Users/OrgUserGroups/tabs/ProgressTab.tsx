@@ -10,6 +10,7 @@ import { getAPIUrl } from '@services/config/config'
 import { PersonCell, RowSkeleton } from '../../usersUi'
 import { formatDate, personName, ugKeys, useUG, type GroupDetail } from '../groupsApi'
 import LearnerStudyView from '@components/Pages/Trail/ImagepitStudy/LearnerStudyView'
+import { downloadName } from '@/lib/imagepitDownloadName'
 
 export default function ProgressTab({ group }: { group: GroupDetail }) {
   const { t, i18n } = useTranslation()
@@ -29,7 +30,7 @@ export default function ProgressTab({ group }: { group: GroupDetail }) {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = (res.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'progress.csv'
+      a.download = downloadName(res.headers.get('content-disposition'), 'progress.csv')
       a.click()
       URL.revokeObjectURL(url)
     } catch {

@@ -6,6 +6,7 @@ and the API-token scope docs.
 
 from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -430,6 +431,34 @@ async def client(db, world):
     app.dependency_overrides[get_current_user] = lambda: world["admin"]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
         yield c
+
+
+@pytest.mark.parametrize("group_name, file_name", [
+    ("サンプル商事 / 2027年4月", "サンプル商事---2027年4月-progress.csv"),
+    ("Group A", "group-a-progress.csv"),
+    ("!!!", "group-progress.csv"),
+])
+async def test_progress_csv_downloads_for_any_group_name(client, db, world, group_name, file_name):
+    learner = await db.get(User, 4)
+    learner.first_name, learner.last_name = "山田", "太郎"
+    group = await mkgroup(db, 41, group_name)
+    db.add(UserGroupUser(usergroup_id=group.id, user_id=4, org_id=1, sources=["manual"]))
+    await db.commit()
+    r = await client.get("/u/41/progress.csv")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "text/csv; charset=utf-8"
+    assert r.headers["content-disposition"] == (
+        f"attachment; filename=\"group-progress.csv\"; filename*=UTF-8''{quote(file_name, safe='')}")
+    assert r.content.startswith(b"\xef\xbb\xbf") and r.content.count(b"\xef\xbb\xbf") == 1
+    header, row = r.content.decode("utf-8-sig").splitlines()
+    assert header.startswith("username,first_name,last_name,email") and row.startswith("u4,山田,太郎,")
+
+
+async def test_progress_csv_stays_closed_to_learners(client, world):
+    from src.routers.usergroups_manage import get_current_user
+
+    client._transport.app.dependency_overrides[get_current_user] = lambda: world["ben"]
+    assert (await client.get("/u/10/progress.csv")).status_code == 403
 
 
 async def test_every_route_answers(client, db, world, course):
