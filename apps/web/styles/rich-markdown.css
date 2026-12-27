@@ -956,7 +956,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
-  margin-block-end: 1rem;
+  /* Lines up with the lesson text, which is inset by the same amount. */
+  margin: 0.5rem 1rem;
   padding: 0.5rem 1rem;
   border: 1px solid #cbd5e1;
   border-radius: 0.75rem;
@@ -985,4 +986,10 @@
 
 .lh-lesson-runtime[data-ready="true"] span {
   color: #166534;
+}
+
+@media (max-width: 768px) {
+  .lh-lesson-runtime {
+    margin-inline: 0.5rem;
+  }
 }
