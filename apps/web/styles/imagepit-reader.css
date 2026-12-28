@@ -5,6 +5,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* 本文は選択してコピーできる。編集画面の仕組みがブロックに付ける選択の禁止を打ち消す。 */
+.ProseMirror .lh-rich-markdown {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
 .lh-rich-markdown :where(p, ul, ol, figure, blockquote, table) { margin-block: .5em; }
 .lh-rich-markdown :where(ul, ol) { padding-inline-start: 1.5em; }
 .lh-rich-markdown :where(ul) { list-style: disc; }

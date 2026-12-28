@@ -64,13 +64,19 @@ export default function Canva(props: Editor) {
   return lessonKey === undefined ? lesson : <LessonRuntimeProvider key={lessonKey}>{lesson}</LessonRuntimeProvider>
 }
 
+function hasRichMarkdown(content: string | JSONContent): boolean {
+  return typeof content !== 'string' &&
+    (content.type === 'blockRichMarkdown' || !!content.content?.some(hasRichMarkdown))
+}
+
 function CanvaBody(props: Editor & { contributionSection?: { blocks: JSONContent[]; startIndex: number } }) {
   /**
    * Important Note : This is a workaround to enable user interaction features to be implemented easily, like text selection, AI features and other planned features, this is set to true but otherwise it should be set to false.
    * Another workaround is implemented below to disable the editor from being edited by the user by setting the caret-color to transparent and using a custom extension to filter out transactions that add/edit/remove text.
    * To let the various Custom Extensions know that the editor is not editable, React context (EditorOptionsProvider) will be used instead of props.extension.options.editable.
    */
-  const isEditable = true
+  // IMAGEPIT: リッチMarkdownの本文は1つのブロックなので、編集可能なままだと全体が選択された扱いになり、文字を選択もコピーもできない。
+  const isEditable = !hasRichMarkdown(props.content)
 
   const editor: any = useEditor({
     immediatelyRender: false,

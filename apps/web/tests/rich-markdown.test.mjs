@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { Window } from 'happy-dom'
 import { render } from 'pele'
 import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdown/RichMarkdown'
+import { leaveToBrowser } from '../components/Objects/Editor/Extensions/RichMarkdown/readerEvents'
 import { highlightAnnotated } from '../components/Objects/RichMarkdown/vendor/highlight'
 import { ExampleOutput, parseExecutableExample, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
 
@@ -124,4 +125,22 @@ test('renders executable example output as literal text', () => {
   const html = renderToStaticMarkup(createElement(ExampleOutput, { text: '<img src=x onerror=alert(1)>\n<b>確認</b>' }))
   expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;\n&lt;b&gt;確認&lt;/b&gt;')
   expect(html).not.toContain('<img')
+})
+
+test('leaves selecting and copying lesson text to the browser', () => {
+  const window = new Window()
+  const previous = globalThis.Element
+  globalThis.Element = window.Element
+  try {
+    window.document.body.innerHTML = '<div id="block"><div class="lh-rich-markdown"><p>Text</p><button>Copy</button></div></div>'
+    const text = window.document.querySelector('p')
+    const block = window.document.querySelector('#block')
+    for (const type of ['mousedown', 'copy']) {
+      expect(leaveToBrowser({ type, target: text })).toBe(true)
+      expect(leaveToBrowser({ type, target: block })).toBe(false)
+    }
+    expect(leaveToBrowser({ type: 'mousedown', target: window.document.querySelector('button') })).toBe(true)
+  } finally {
+    globalThis.Element = previous
+  }
 })
