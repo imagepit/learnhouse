@@ -37,6 +37,28 @@
   max-inline-size: 100%;
   margin-block: -2rem 1rem;
 }
+/* 表は列の幅を内容に合わせ、色の付いた枠の中でも地の色を白（ダークでは黒）に保つ。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown table {
+  table-layout: auto;
+  background: var(--ip-color-background);
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown :is(th, td) {
+  padding: 0.5rem 0.75rem;
+  line-height: 1.65;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown li + li { margin-block-start: 0.25rem; }
+/* 引用は左の線で本文と分ける。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown blockquote {
+  padding: 0.5rem 1rem;
+  border-inline-start: 0.25rem solid var(--ip-color-border);
+  background: var(--ip-color-muted);
+}
+/* 色付けや描画が終わる前に、上流の黒いコード枠を見せない。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown :is(.ui-code-block, .ui-mermaid) pre {
+  border: 0;
+  background: transparent;
+  color: var(--ip-color-code-foreground);
+}
 /* 先頭のコールアウトは、枠の上へ出る題の分だけ空ける。 */
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > .rw-learning-callout:first-child { margin-block-start: 1rem; }
 
