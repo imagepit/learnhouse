@@ -32,6 +32,8 @@
 
 デザインシステムから必要な部品とスタイルをコピーして、`apps/web/components/Objects/RichMarkdown/vendor/`と`apps/web/styles/rich-markdown.css`で管理します。取り込み元の基点は`imagepit/design-system@8d0629a66b413a733993b9fe538a14e41b291508`です。対応ソースと再配布の扱いは[フォーク方針](../../IMAGEPIT-FORK-POLICY.md)と[取り込み元の記録](../../apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md)に従います。
 
+受講者は、レッスン本文の文章、見出し、表、コードを選択してコピーできます。
+
 仕様の根拠は[DB定義](../../apps/api/src/db/courses/assignments.py)、[保存時の検証](../../apps/api/src/services/courses/activities/assignments.py)、[Markdown表示](../../apps/web/components/Objects/RichMarkdown/RichMarkdown.tsx)、[レッスン用ブロック](../../apps/web/components/Objects/Editor/Extensions/RichMarkdown/RichMarkdownBlock.ts)です。
 
 ## Outlineからのコース取り込み
