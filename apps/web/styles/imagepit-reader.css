@@ -12,6 +12,34 @@
 .lh-rich-markdown a { text-decoration: underline; }
 .lh-rich-markdown :where(h1, h2, h3, h4, h5, h6) { font-weight: 700; }
 
+/* 本文の縦の余白。上流の「見出しは下だけ24px」（html .canva-content-wrapper .ProseMirror h2 など）
+   より優先させるため、クラスを重ねて詳細度を上げる。余白は次の要素の上側だけに付ける。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown { line-height: 1.8; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown :is(h1, h2, h3, h4, h5, h6) { line-height: 1.4; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > *,
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown :is(.rw-learning-callout__body, .ui-step__body) > * {
+  margin-block: 0;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > * + *,
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown :is(.rw-learning-callout__body, .ui-step__body:not(.ui-step__body--columns)) > * + * {
+  margin-block-start: 1rem;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > :where(.rw-learning-callout) + * { margin-block-start: 1.5rem; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > * + .rw-learning-callout { margin-block-start: 2.5rem; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > * + :is(h3, h4, h5, h6) { margin-block-start: 2rem; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > * + :is(h1, h2) { margin-block-start: 3rem; }
+/* 題は枠線に重ねたまま行内に置き、折り返して高くなっても中身（コードの枠など）と1rem空ける。 */
+.lh-rich-markdown.lh-rich-markdown .rw-learning-callout__title {
+  position: relative;
+  inset-block-start: auto;
+  display: flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block: -2rem 1rem;
+}
+/* 先頭のコールアウトは、枠の上へ出る題の分だけ空ける。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > .rw-learning-callout:first-child { margin-block-start: 1rem; }
+
 .lesson-section-reader {
   --lesson-reader-top: 8.5rem;
   scroll-margin-top: calc(var(--lesson-reader-top) + 1.5rem);
