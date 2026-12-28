@@ -626,7 +626,8 @@ async def api_update_course_drip_schedule(
         "Paginated list of courses for an organization identified by slug. "
         "Set include_unpublished=true to include unpublished courses (requires "
         "update permission on the organization). Set published_only=true for the "
-        "learner catalog: no drafts, even for their authors and group members."
+        "learner catalog: no drafts, even for their authors and group members, "
+        "in extra_metadata.catalog_order, then newest first."
     ),
     responses={
         200: {"description": "Paginated list of courses", "model": List[CourseRead]},

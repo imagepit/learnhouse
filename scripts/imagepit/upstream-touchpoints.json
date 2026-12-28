@@ -195,7 +195,7 @@
       "path": "apps/api/src/services/courses/courses.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "複製先へ元のアクティビティの画像登録を付与しない。受講者向けの一覧は下書きを作成者にも出さない"
+      "reason": "複製先へ元のアクティビティの画像登録を付与しない。受講者向けの一覧は下書きを作成者にも出さず、カタログ順に並べる"
     },
     {
       "path": "apps/api/src/services/courses/lms_import/package.py",

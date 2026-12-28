@@ -437,6 +437,32 @@ class TestGetCoursesOrgslug:
         assert [c.course_uuid for c in catalog] == ["course_test"]
 
     @pytest.mark.asyncio
+    async def test_get_courses_orgslug_published_only_follows_catalog_order(
+        self, db, org, course, admin_user, mock_request, bypass_rbac
+    ):
+        orders = {"second": 2, "tenth": 10, "first": 1, "broken": "x"}
+        for i, (name, order) in enumerate(orders.items()):
+            row = await _make_course(db, org, id=20 + i, name=name, course_uuid=f"course_{name}")
+            row.extra_metadata = {"catalog_order": order}
+            db.add(row)
+        await db.commit()
+
+        with patch(
+            "src.services.courses.courses.is_user_backoffice_staff", return_value=False
+        ):
+            pages = [
+                [c.course_uuid for c in await get_courses_orgslug(
+                    mock_request, admin_user, "test-org", db, page=page, limit=2, published_only=True
+                )]
+                for page in (1, 2, 3, 4)
+            ]
+
+        assert pages[0] == ["course_first", "course_second"]
+        assert pages[1][0] == "course_tenth"
+        assert {pages[1][1], *pages[2]} == {"course_broken", "course_test"}
+        assert pages[3] == []
+
+    @pytest.mark.asyncio
     async def test_get_courses_orgslug_include_unpublished_for_admin(
         self, db, org, course, admin_user, mock_request, bypass_rbac
     ):

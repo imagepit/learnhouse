@@ -83,6 +83,15 @@ def _validate_course_extra_metadata(meta: dict) -> dict:
     return {**meta, "course_end": config.model_dump()}
 
 
+def _catalog_position(row) -> tuple:
+    """Sort key of the learner catalog: courses given a numeric
+    ``extra_metadata.catalog_order`` first, in that order, then the rest."""
+    order = (row.extra_metadata or {}).get("catalog_order")
+    if isinstance(order, bool) or not isinstance(order, (int, float)):
+        return (1, 0)
+    return (0, order)
+
+
 def _validate_course_seo(seo: dict) -> dict:
     """Validate ``course.seo`` against the shared SEO schema (400 on bad input)."""
     from src.db.seo import clean_seo
@@ -483,12 +492,24 @@ async def get_courses_orgslug(
 
         query = query.where(available_in_language(language))
 
-    # Apply ordering and pagination; only use DISTINCT when outerjoins may produce duplicates
-    query = query.order_by(Course.creation_date.desc()).offset(offset).limit(limit)
-    if needs_distinct:
-        query = query.distinct()
+    if published_only:
+        # Sorted here rather than in SQL: the outer joins above need DISTINCT,
+        # and a non-numeric catalog_order must not fail the whole list.
+        visible = (await db_session.execute(
+            select(Course.id, Course.extra_metadata)
+            .where(Course.id.in_(query.with_only_columns(Course.id)))  # type: ignore
+            .order_by(Course.creation_date.desc())
+        )).all()
+        page_ids = [row.id for row in sorted(visible, key=_catalog_position)][offset:offset + limit]
+        found = (await db_session.execute(select(Course).where(Course.id.in_(page_ids)))).scalars().all()  # type: ignore
+        courses = sorted(found, key=lambda course: page_ids.index(course.id))
+    else:
+        # Apply ordering and pagination; only use DISTINCT when outerjoins may produce duplicates
+        query = query.order_by(Course.creation_date.desc()).offset(offset).limit(limit)
+        if needs_distinct:
+            query = query.distinct()
 
-    courses = (await db_session.execute(query)).scalars().all()
+        courses = (await db_session.execute(query)).scalars().all()
 
     if not courses:
         return []
