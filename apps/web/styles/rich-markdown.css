@@ -862,6 +862,7 @@
 
 .lh-rich-markdown .lh-exec-example textarea,
 .lh-rich-markdown .lh-exec-example .lh-exec-code,
+.lh-rich-markdown .lh-exec-example .lh-exec-paint,
 .lh-rich-markdown .lh-exec-example pre.lh-exec-output {
   width: 100%;
   margin: 0;
@@ -880,6 +881,28 @@
 .lh-rich-markdown .lh-exec-example textarea {
   field-sizing: content;
   resize: vertical;
+}
+
+/* The colored copy lies under the editor, whose own text is transparent. */
+.lh-rich-markdown .lh-exec-editor {
+  display: grid;
+  min-width: 0;
+}
+
+.lh-rich-markdown .lh-exec-editor > * {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.lh-rich-markdown .lh-exec-editor > textarea,
+.lh-rich-markdown .lh-exec-editor > textarea[readonly] {
+  position: relative;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  caret-color: #0f172a;
 }
 
 .lh-rich-markdown .lh-exec-example pre.lh-exec-output {
@@ -932,7 +955,7 @@
 
 /* Stays in the page so results are announced; takes no space while empty. */
 .lh-rich-markdown .lh-exec-result:empty {
-  margin-block-start: -0.75rem;
+  position: absolute;
 }
 
 .lh-rich-markdown .lh-exec-recorded,
