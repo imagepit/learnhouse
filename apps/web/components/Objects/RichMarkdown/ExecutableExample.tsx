@@ -1,6 +1,9 @@
 'use client'
 
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { jsx, jsxs } from 'react/jsx-runtime'
+import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
+import type { Element, Root } from 'hast'
 import { useTranslation } from 'react-i18next'
 import { localResultStatus, type runLocalCode } from '@services/code/localJudge0'
 import { LessonRuntime, isLocalExample, type ExampleDraft } from './LessonRuntime'
@@ -56,11 +59,34 @@ export function ExampleOutput({ text }: { text: string }) {
   return <pre className="lh-exec-output">{text}</pre>
 }
 
+/** The highlighter's lines as inline text, so they wrap exactly like the plain source. */
+export function inlineCodeTree(tree: Root): Root {
+  const pre = tree.children[0] as Element
+  const lines = (pre.children[0] as Element).children
+  return { type: 'root', children: lines.flatMap((line, index) =>
+    index === 0 ? [line] : [{ type: 'text' as const, value: '\n' }, line]) }
+}
+
+function ColoredSource({ source, language }: { source: string; language: string }) {
+  const [colored, setColored] = useState<{ source: string; language: string; tree: Root }>()
+  useEffect(() => {
+    let current = true
+    import('./vendor/highlight').then(({ highlightCode }) => highlightCode(source, language)).then(tree => {
+      if (current) setColored({ source, language, tree: inlineCodeTree(tree) })
+    }).catch(() => {
+      // The source remains readable if a language grammar cannot load.
+    })
+    return () => { current = false }
+  }, [source, language])
+  return colored?.source === source && colored.language === language
+    ? toJsxRuntime(colored.tree, { Fragment, jsx, jsxs }) : source
+}
+
 // Not a <pre>: lesson code listings scroll sideways on narrow screens, and this must wrap.
-function OriginalText({ label, text }: { label: string; text: string }) {
+function OriginalText({ label, text, language }: { label: string; text: string; language?: string }) {
   return <div className="lh-exec-field" role="group" aria-label={label}>
     <span aria-hidden="true">{label}</span>
-    <div className="lh-exec-code">{text}</div>
+    <div className="lh-exec-code">{language ? <ColoredSource source={text} language={language} /> : text}</div>
   </div>
 }
 
@@ -156,9 +182,12 @@ export default function ExecutableExample({ example }: { example: Example }) {
     {ready ? <>
       <label>
         {t('lesson_example.source')}
-        <textarea ref={codeField} rows={draft.code.split('\n').length} value={draft.code} readOnly={running}
-          spellCheck={false} autoCapitalize="off"
-          onChange={event => updateDraft({ ...draft, code: event.target.value })} />
+        <span className="lh-exec-editor">
+          <span className="lh-exec-paint" aria-hidden="true"><ColoredSource source={draft.code} language={example.language} /></span>
+          <textarea ref={codeField} rows={draft.code.split('\n').length} value={draft.code} readOnly={running}
+            spellCheck={false} autoCapitalize="off"
+            onChange={event => updateDraft({ ...draft, code: event.target.value })} />
+        </span>
       </label>
       <label>
         {t('lesson_example.stdin')}
@@ -167,7 +196,7 @@ export default function ExecutableExample({ example }: { example: Example }) {
           onChange={event => updateDraft({ ...draft, stdin: event.target.value })} />
       </label>
     </> : <>
-      <OriginalText label={t('lesson_example.source')} text={example.source} />
+      <OriginalText label={t('lesson_example.source')} text={example.source} language={example.language} />
       {example.stdin !== '' && <OriginalText label={t('lesson_example.stdin')} text={example.stdin} />}
     </>}
     <div className="lh-exec-actions">

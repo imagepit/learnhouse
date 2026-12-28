@@ -53,6 +53,25 @@
   line-height: 1.65;
 }
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown li + li { margin-block-start: 0.25rem; }
+/* 手順は本文の左端にそろえ、題を番号の高さの中央に置く。上流の番号リストと見出しの余白を打ち消す。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-steps {
+  gap: 2rem;
+  padding: 0;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-step { margin-block: 0; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-step::before { inset-block-end: -2rem; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-step:last-child::before { inset-block-end: 0; }
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-step__title {
+  margin: 0;
+  padding-block-start: 0.2rem;
+  font-size: 1.125rem;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-step__body { margin-block-start: 0.5rem; }
+/* コードの文字の大きさと行間を、実行例のコードとそろえる。スマホの大きさは上流の13pxのまま。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-code-block pre code { line-height: 1.5; }
+@media (min-width: 768px) {
+  .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-code-block pre code { font-size: 0.875rem; }
+}
 /* 引用は左の線で本文と分ける。 */
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown blockquote {
   padding: 0.5rem 1rem;

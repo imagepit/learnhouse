@@ -6,8 +6,8 @@ import { Window } from 'happy-dom'
 import { render } from 'pele'
 import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdown/RichMarkdown'
 import { leaveToBrowser } from '../components/Objects/Editor/Extensions/RichMarkdown/readerEvents'
-import { highlightAnnotated } from '../components/Objects/RichMarkdown/vendor/highlight'
-import { ExampleOutput, parseExecutableExample, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
+import { highlightAnnotated, highlightCode } from '../components/Objects/RichMarkdown/vendor/highlight'
+import { ExampleOutput, inlineCodeTree, parseExecutableExample, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
 
 test('renders callouts, steps with divider and both file tree forms', () => {
   const markdown = [
@@ -108,6 +108,15 @@ test('shows every line and a single run button while disconnected', () => {
   expect(card.querySelectorAll('textarea')).toHaveLength(0)
   expect(card.querySelectorAll('button')).toHaveLength(1)
   expect(card.querySelector('.lh-exec-result').textContent).toBe('')
+})
+
+test('colors executable code without changing its text', async () => {
+  const text = node => node.type === 'text' ? node.value : (node.children ?? []).map(text).join('')
+  const source = 'class A {\n\n  // <--[x]\n  int n = 1;\n}\n'
+  const tree = inlineCodeTree(await highlightCode(source, 'java'))
+  expect(text(tree)).toBe(source)
+  expect(JSON.stringify(tree)).toContain('--shiki-token-keyword')
+  expect(text(inlineCodeTree(await highlightCode(source, 'unknown')))).toBe(source)
 })
 
 test('verifies canonical executable examples and invalidates changed recordings', async () => {
