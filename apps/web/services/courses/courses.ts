@@ -18,10 +18,13 @@ export async function getOrgCourses(
   include_unpublished: boolean = false,
   // `lang`: the learner's content language list (localized names);
   // `language`: only courses available in that locale.
-  i18n?: { lang?: string; language?: string }
+  i18n?: { lang?: string; language?: string },
+  // The learner catalog: no drafts, even for the authors who can open them.
+  published_only: boolean = false
 ) {
   const qs = new URLSearchParams()
   if (include_unpublished) qs.set('include_unpublished', 'true')
+  if (published_only) qs.set('published_only', 'true')
   if (i18n?.lang) qs.set('lang', i18n.lang)
   if (i18n?.language) qs.set('language', i18n.language)
   const url = `${getAPIUrl()}courses/org_slug/${org_slug}/page/1/limit/100${qs.toString() ? `?${qs.toString()}` : ''}`

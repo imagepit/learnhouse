@@ -410,6 +410,33 @@ class TestGetCoursesOrgslug:
         assert len(result) == 2
 
     @pytest.mark.asyncio
+    async def test_get_courses_orgslug_published_only_hides_own_drafts(
+        self, db, org, course, admin_user, mock_request, bypass_rbac
+    ):
+        draft = await _make_course(
+            db, org, id=13, name="Own Draft", course_uuid="course_own_draft",
+            public=False, published=False,
+        )
+        db.add(ResourceAuthor(
+            resource_uuid=draft.course_uuid, user_id=admin_user.id,
+            authorship=ResourceAuthorshipEnum.CREATOR,
+            authorship_status=ResourceAuthorshipStatusEnum.ACTIVE,
+            creation_date=str(datetime.now()), update_date=str(datetime.now()),
+        ))
+        await db.commit()
+
+        with patch(
+            "src.services.courses.courses.is_user_backoffice_staff", return_value=False
+        ):
+            default = await get_courses_orgslug(mock_request, admin_user, "test-org", db)
+            catalog = await get_courses_orgslug(
+                mock_request, admin_user, "test-org", db, published_only=True
+            )
+
+        assert {c.course_uuid for c in default} == {"course_test", "course_own_draft"}
+        assert [c.course_uuid for c in catalog] == ["course_test"]
+
+    @pytest.mark.asyncio
     async def test_get_courses_orgslug_include_unpublished_for_admin(
         self, db, org, course, admin_user, mock_request, bypass_rbac
     ):

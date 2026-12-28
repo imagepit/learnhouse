@@ -195,7 +195,7 @@
       "path": "apps/api/src/services/courses/courses.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "複製先へ元のアクティビティの画像登録を付与しない"
+      "reason": "複製先へ元のアクティビティの画像登録を付与しない。受講者向けの一覧は下書きを作成者にも出さない"
     },
     {
       "path": "apps/api/src/services/courses/lms_import/package.py",
@@ -892,6 +892,36 @@
       "feature": "受講者に見える相手",
       "category": "挙動の変更",
       "reason": "受講者同士の会話の試験で、2人を同じグループに入れる"
+    },
+    {
+      "path": "apps/api/src/routers/courses/courses.py",
+      "feature": "受講者向けのコース一覧",
+      "category": "挙動の変更",
+      "reason": "受講者向けのコース一覧を公開中のコースだけにする"
+    },
+    {
+      "path": "apps/web/components/LandingPages/render/blockQueries.ts",
+      "feature": "受講者向けのコース一覧",
+      "category": "挙動の変更",
+      "reason": "受講者向けのコース一覧を公開中のコースだけにする"
+    },
+    {
+      "path": "apps/web/hooks/queries/useCourses.ts",
+      "feature": "受講者向けのコース一覧",
+      "category": "挙動の変更",
+      "reason": "受講者向けのコース一覧を公開中のコースだけにする"
+    },
+    {
+      "path": "apps/web/services/courses/courses.ts",
+      "feature": "受講者向けのコース一覧",
+      "category": "挙動の変更",
+      "reason": "受講者向けのコース一覧を公開中のコースだけにする"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_courses_service.py",
+      "feature": "受講者向けのコース一覧",
+      "category": "挙動の変更",
+      "reason": "受講者向けのコース一覧を公開中のコースだけにする"
     }
   ],
   "added": [

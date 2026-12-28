@@ -10,7 +10,7 @@ export const LANDING_BLOCK_STALE = 60_000
 export const landingCoursesQuery = (orgslug: string, accessToken?: string) => ({
   queryKey: ['landing-block', 'courses', orgslug, !!accessToken] as const,
   queryFn: async () => {
-    const res = await getOrgCourses(orgslug, null, accessToken)
+    const res = await getOrgCourses(orgslug, null, accessToken, false, undefined, true)
     return Array.isArray(res) ? res : []
   },
   staleTime: LANDING_BLOCK_STALE,

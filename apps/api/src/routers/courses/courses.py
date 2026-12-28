@@ -625,7 +625,8 @@ async def api_update_course_drip_schedule(
     description=(
         "Paginated list of courses for an organization identified by slug. "
         "Set include_unpublished=true to include unpublished courses (requires "
-        "update permission on the organization)."
+        "update permission on the organization). Set published_only=true for the "
+        "learner catalog: no drafts, even for their authors and group members."
     ),
     responses={
         200: {"description": "Paginated list of courses", "model": List[CourseRead]},
@@ -640,6 +641,7 @@ async def api_get_course_by_orgslug(
     limit: Annotated[int, Path(ge=0, description="Items per page (capped at 100)")],
     org_slug: str,
     include_unpublished: bool = False,
+    published_only: bool = False,
     lang: Optional[str] = Query(None, max_length=200, description="Preferred languages, most preferred first (e.g. fr,en). Serves published translations."),
     language: Optional[str] = Query(None, max_length=20, description="Only courses available in this language (default or published translation)."),
     db_session: AsyncSession = Depends(get_db_session),
@@ -649,7 +651,8 @@ async def api_get_course_by_orgslug(
     Get courses by page and limit
     """
     courses = await get_courses_orgslug(
-        request, current_user, org_slug, db_session, page, limit, include_unpublished, language=language
+        request, current_user, org_slug, db_session, page, limit, include_unpublished, language=language,
+        published_only=published_only,
     )
     return await localize_course_list(db_session, courses, lang)
 

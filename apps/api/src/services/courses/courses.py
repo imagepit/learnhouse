@@ -354,6 +354,7 @@ async def get_courses_orgslug(
     limit: int = 10,
     include_unpublished: bool = False,
     language: Optional[str] = None,
+    published_only: bool = False,
 ) -> List[CourseRead]:
     # Cap limit to prevent excessive DB reads; never let a caller produce a
     # negative OFFSET or LIMIT (Postgres rejects both).
@@ -469,6 +470,11 @@ async def get_courses_orgslug(
                     ResourceAuthor.user_id.isnot(None)  # Courses where user is an ACTIVE resource author
                 ))
             )
+
+    if published_only:
+        # The learner catalog: drafts stay in the dashboard, even for their
+        # authors and for members of a group they are shared with.
+        query = query.where(Course.published == True)
 
     if language:
         # Courses available in that language: written in it, or with a
