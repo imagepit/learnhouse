@@ -87,8 +87,8 @@ export function richMarkdownTree(source: string) {
       }
       if (node.type === 'imagepitTocMarker' || node.type === 'imagepitCodeTree' || node.type === 'imagepitCustomDirective') return []
       // Only the standalone occurrence is eligible, even if a quote or list repeats its exact text.
-      if (topLevel && node.type === 'code' && node.lang === 'lh-exec' && !node.meta) {
-        return [{ ...node, data: { ...node.data, hProperties: { 'data-standalone-exec': true } } }]
+      if (topLevel && node.type === 'code' && node.lang === 'lh-exec' && (!node.meta || EXEC_META.test(node.meta))) {
+        return [{ ...node, data: { ...node.data, hProperties: { 'data-standalone-exec': true, 'data-fence-meta': node.meta ?? undefined } } }]
       }
       if (node.type === 'code' && node.meta) {
         return [{ ...node, data: { ...node.data, hProperties: { 'data-fence-meta': node.meta } } }]
@@ -107,6 +107,12 @@ export function richMarkdownTree(source: string) {
   return { tree: { type: 'root', children } satisfies Root, fileTrees }
 }
 
+/** The only parameter an executable fence may carry. */
+const EXEC_META = /^title="[^"]*"$/
+
+const fenceTitle = (meta: unknown) =>
+  typeof meta === 'string' ? /(?:^|\s)title="([^"]*)"/.exec(meta)?.[1] : undefined
+
 function executableFences(source: string) {
   const examples = new Map<string, ReturnType<typeof parseExecutableExample>>()
   const keysById = new Map<string, string>()
@@ -114,7 +120,7 @@ function executableFences(source: string) {
   for (const node of parseMarkdownBase(source).children) {
     if (node.type !== 'code' || node.lang !== 'lh-exec' || !node.position) continue
     const { start, end } = node.position
-    const opener = /^ {0,3}(`{3,}|~{3,})[ \t]*lh-exec[ \t]*$/.exec(lines[start.line - 1])
+    const opener = /^ {0,3}(`{3,}|~{3,})[ \t]*lh-exec(?:[ \t]+title="[^"]*")?[ \t]*$/.exec(lines[start.line - 1])
     if (!opener) continue
     const marker = opener[1]
     const closer = new RegExp(`^ {0,3}${marker[0]}{${marker.length},}[ \t]*$`)
@@ -167,9 +173,10 @@ const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = tru
         const classes = code.properties.className
         const language = Array.isArray(classes) ? String(classes[0] ?? '').replace(/^language-/, '').toLowerCase() : ''
         const raw = code.children.map(child => child.type === 'text' ? child.value : '').join('').replace(/\n$/, '')
+        const title = fenceTitle(code.properties['data-fence-meta'])
         if (code.properties['data-standalone-exec'] && examples?.has(raw)) {
           const example = examples.get(raw)
-          return example ? <ExecutableExample key={raw} example={example} /> : <InvalidExecutableExample />
+          return example ? <ExecutableExample key={raw} example={example} title={title} /> : <InvalidExecutableExample />
         }
         if (language === 'mermaid') return <PeleDiagram source={raw} />
         if (language === 'file-tree' || language === 'tree') {
@@ -183,7 +190,7 @@ const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = tru
           const fileTree = fileTrees.get(id)
           if (fileTree) return <FileTree entries={fileTree.entries} title={fileTree.title} />
         }
-        return <AnnotatedCode source={raw} language={language} copy={copyCode} />
+        return <AnnotatedCode source={raw} language={language} copy={copyCode} title={title} />
       },
     }
     return { tree, components }

@@ -106,7 +106,7 @@ export function FileTree({ title, entries }: { title?: string; entries: readonly
   </section>
 }
 
-export function AnnotatedCode({ source, language, copy }: { source: string; language: string; copy: boolean }) {
+export function AnnotatedCode({ source, language, copy, title }: { source: string; language: string; copy: boolean; title?: string }) {
   const [result, setResult] = useState<{ source: string; language: string; tree: Root }>()
   const parsed = parseAnnotations(source, { callouts: true, turnCallouts: true })
 
@@ -125,7 +125,7 @@ export function AnnotatedCode({ source, language, copy }: { source: string; lang
   const { Icon, label } = getLanguageMeta(language || 'text')
   return <figure className="ui-code-block" data-slot="code-block">
     <figcaption className="ui-code-block__header">
-      <span className="ui-code-block__filename"><Icon className="ui-code-block__lang-icon" aria-hidden="true" />{label}</span>
+      <span className="ui-code-block__filename"><Icon className="ui-code-block__lang-icon" aria-hidden="true" />{title || label}</span>
       {copy && <button className="copy-button" aria-label="コードをコピー" type="button" onClick={() => { void navigator.clipboard.writeText(parsed.code).catch(() => {}) }}>
         <Copy size={15} aria-hidden="true" />コピー
       </button>}

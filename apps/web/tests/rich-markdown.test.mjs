@@ -7,7 +7,7 @@ import { render } from 'pele'
 import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdown/RichMarkdown'
 import { leaveToBrowser } from '../components/Objects/Editor/Extensions/RichMarkdown/readerEvents'
 import { highlightAnnotated, highlightCode } from '../components/Objects/RichMarkdown/vendor/highlight'
-import { ExampleOutput, inlineCodeTree, parseExecutableExample, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
+import { ExampleOutput, inlineCodeTree, parseExecutableExample, runnableSource, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
 
 test('renders callouts, steps with divider and both file tree forms', () => {
   const markdown = [
@@ -108,6 +108,26 @@ test('shows every line and a single run button while disconnected', () => {
   expect(card.querySelectorAll('textarea')).toHaveLength(0)
   expect(card.querySelectorAll('button')).toHaveLength(1)
   expect(card.querySelector('.lh-exec-result').textContent).toBe('')
+})
+
+test('shows highlights, callouts and the title of an executable example but runs plain code', () => {
+  const annotated = ['//highlightstart', 'const price = 3000; // <--[Changed]', '//highlightend', 'console.log(price); // keep'].join('\n')
+  const plain = 'const price = 3000;\nconsole.log(price); // keep'
+  const source = '```lh-exec title="3,000円の注文"\n' + JSON.stringify({ ...example, source: annotated }) + '\n```'
+  const { document } = new Window()
+  document.body.innerHTML = renderToStaticMarkup(createElement(RichMarkdown, {
+    source, format: 'markdown', allowExecutableExamples: true,
+  }))
+  const card = document.querySelector('.lh-exec-example')
+  expect(card.querySelector('.lh-exec-header strong').textContent).toBe('3,000円の注文')
+  expect(card.querySelector('.ui-code-block__pre').textContent).toBe(plain)
+  expect(runnableSource(annotated)).toBe(plain)
+  expect(runnableSource(example.source)).toBe(example.source)
+})
+
+test('names a code block by its title', () => {
+  const html = renderToStaticMarkup(createElement(RichMarkdown, { source: '```java title="誤った条件式"\nint n = 1;\n```', format: 'markdown' }))
+  expect(html).toContain('誤った条件式</span>')
 })
 
 test('colors executable code without changing its text', async () => {

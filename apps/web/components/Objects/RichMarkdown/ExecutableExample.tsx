@@ -7,6 +7,8 @@ import type { Element, Root } from 'hast'
 import { useTranslation } from 'react-i18next'
 import { localResultStatus, type runLocalCode } from '@services/code/localJudge0'
 import { LessonRuntime, isLocalExample, type ExampleDraft } from './LessonRuntime'
+import { parseAnnotations } from './vendor/annotations'
+import { AnnotatedCode } from './vendor/blocks'
 
 type Example = {
   id: string
@@ -97,7 +99,12 @@ export function InvalidExecutableExample() {
 
 type RunResult = Awaited<ReturnType<typeof runLocalCode>>[number]
 
-export default function ExecutableExample({ example }: { example: Example }) {
+/** Line highlights and callouts are for reading; the code that runs leaves them out. */
+export function runnableSource(source: string): string {
+  return parseAnnotations(source, { callouts: true, turnCallouts: true }).code
+}
+
+export default function ExecutableExample({ example, title }: { example: Example; title?: string }) {
   const { t } = useTranslation()
   const lesson = useContext(LessonRuntime)
   const language = isLocalExample(example.language) ? example.language : null
@@ -105,7 +112,8 @@ export default function ExecutableExample({ example }: { example: Example }) {
   const status = runtime?.status ?? 'idle'
   const ready = status === 'ready'
   const checking = status === 'checking'
-  const original: ExampleDraft = { code: example.source, stdin: example.stdin }
+  const source = useMemo(() => runnableSource(example.source), [example.source])
+  const original: ExampleDraft = { code: source, stdin: example.stdin }
   const draftKey = useMemo(() => JSON.stringify(fields.map(field => example[field])), [example])
   const [draft, setDraft] = useState(() => lesson?.drafts.get(draftKey) ?? original)
   const [verified, setVerified] = useState<boolean | null>(null)
@@ -176,7 +184,7 @@ export default function ExecutableExample({ example }: { example: Example }) {
     ready && result && result.status.id !== 3 ? localResultStatus(result) : null
   return <section className="lh-exec-example" aria-label={t('lesson_example.label', { id: example.id })}>
     <div className="lh-exec-header">
-      <strong>{example.language}</strong>
+      <strong>{title || example.language}</strong>
       <span>{t('lesson_example.recorded_runtime', { version: example.runtimeVersion })}</span>
     </div>
     {ready ? <>
@@ -196,7 +204,9 @@ export default function ExecutableExample({ example }: { example: Example }) {
           onChange={event => updateDraft({ ...draft, stdin: event.target.value })} />
       </label>
     </> : <>
-      <OriginalText label={t('lesson_example.source')} text={example.source} language={example.language} />
+      {source === example.source
+        ? <OriginalText label={t('lesson_example.source')} text={source} language={example.language} />
+        : <AnnotatedCode source={example.source} language={example.language} copy />}
       {example.stdin !== '' && <OriginalText label={t('lesson_example.stdin')} text={example.stdin} />}
     </>}
     <div className="lh-exec-actions">
