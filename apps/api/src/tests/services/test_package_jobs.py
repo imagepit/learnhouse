@@ -410,6 +410,20 @@ async def test_saving_at_once_replaces_a_waiting_edit(db, source, approved, cloc
     assert len(await _versions(db)) == len(await _jobs(db)) == 2
 
 
+async def test_naming_unchanged_content_adds_no_version(db, source, approved, clock):
+    course, _, activity = source
+    course.published = True
+    await db.commit()
+    published = activity.content
+    activity.content = _page("Undone edit")
+    await db.commit()
+    activity.content = published
+    database.note_package_edit(db.sync_session, course.id, origin="edit")
+    await db.commit()
+    await _settle(db)
+    assert [version.origin for version in await _versions(db)] == ["publish"]
+
+
 async def test_a_waiting_edit_outlives_unpublishing_and_deletion(db, source, approved, clock):
     course, _, activity = source
     course.published = True
