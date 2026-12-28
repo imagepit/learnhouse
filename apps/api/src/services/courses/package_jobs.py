@@ -109,8 +109,13 @@ def capture(
     actor_id: int | None = None,
     operation_id: str | None = None,
     arguments_sha256: str = "",
+    deferred: bool = False,
 ) -> PackageVersion | None:
-    """Pin the course and its assets before commit. A caller owns the transaction."""
+    """Pin the course and its assets before commit. A caller owns the transaction.
+
+    A deferred edit only freezes the course rows. The package worker builds the
+    version once the course has gone unedited for the quiet period.
+    """
     manual = origin == "manual"
     if manual and not operation_id:
         raise ValueError("operation_id_required")
@@ -154,7 +159,6 @@ def capture(
     revision = version_id
     payload = None
     sha256 = content_sha256 = ""
-    deferred = origin == "collab"
     try:
         snapshot = collect_course(session, org_id=org_id, course_id=course_id)
         revision = digest(canonical(snapshot.course))

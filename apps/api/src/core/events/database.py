@@ -590,8 +590,11 @@ def _package_before_commit(session: SASession) -> None:
         select(Course.id, Course.org_id).where(Course.id.in_(changes.courses)).order_by(Course.id)
     )
     for course_id, org_id in rows:
-        origin = "publish" if changes.was_published.get(course_id) is False else changes.origins.get(course_id, "edit")
-        capture(session, org_id=org_id, course_id=course_id, origin=origin, now=now)
+        noted = changes.origins.get(course_id)
+        publishing = changes.was_published.get(course_id) is False
+        # Publishing and named versions save at once. Every other edit waits for a quiet period.
+        capture(session, org_id=org_id, course_id=course_id, origin="publish" if publishing else noted or "edit",
+                now=now, deferred=not publishing and noted != "edit")
 
 
 def _package_after_commit(session: SASession) -> None:

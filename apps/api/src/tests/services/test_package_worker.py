@@ -56,10 +56,11 @@ def _result(root, operation, *, data=None, patch=None):
 
 
 async def test_transfer_two_revisions_recover_original_and_reject_duplicates(work, db, org):
-    root, factory, course, command, run, _ = work
+    root, factory, course, command, run, now = work
     first = await command("save", course_uuid=course.course_uuid)
     course.name = "Revision"
     await db.commit()
+    now[0] += jobs._PACKAGE_QUIET_SECONDS
     assert (await run(batch=2))["staged"] == 2
     assert (await run())["received"] == 0
     uploads = list(root.glob("*/*/upload.zip"))
