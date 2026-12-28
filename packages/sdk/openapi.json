@@ -16176,7 +16176,7 @@
           "courses"
         ],
         "summary": "List courses for an organization",
-        "description": "Paginated list of courses for an organization identified by slug. Set include_unpublished=true to include unpublished courses (requires update permission on the organization).",
+        "description": "Paginated list of courses for an organization identified by slug. Set include_unpublished=true to include unpublished courses (requires update permission on the organization). Set published_only=true for the learner catalog: no drafts, even for their authors and group members.",
         "operationId": "api_get_course_by_orgslug_api_v1_courses_org_slug__org_slug__page__page__limit__limit__get",
         "parameters": [
           {
@@ -16220,6 +16220,16 @@
               "type": "boolean",
               "default": false,
               "title": "Include Unpublished"
+            }
+          },
+          {
+            "name": "published_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Published Only"
             }
           },
           {

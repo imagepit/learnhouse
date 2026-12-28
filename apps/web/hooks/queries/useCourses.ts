@@ -13,7 +13,7 @@ export function coursesQueryOptions(orgSlug: string, accessToken?: string, i18n?
   const language = i18n?.language || undefined
   return {
     queryKey: queryKeys.courses.catalog(orgSlug, lang, language),
-    queryFn: () => getOrgCourses(orgSlug, {}, accessToken, false, lang || language ? { lang, language } : undefined),
+    queryFn: () => getOrgCourses(orgSlug, {}, accessToken, false, lang || language ? { lang, language } : undefined, true),
     staleTime: 60_000,
   }
 }

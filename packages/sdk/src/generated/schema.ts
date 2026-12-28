@@ -4961,7 +4961,7 @@ export interface paths {
         };
         /**
          * List courses for an organization
-         * @description Paginated list of courses for an organization identified by slug. Set include_unpublished=true to include unpublished courses (requires update permission on the organization).
+         * @description Paginated list of courses for an organization identified by slug. Set include_unpublished=true to include unpublished courses (requires update permission on the organization). Set published_only=true for the learner catalog: no drafts, even for their authors and group members.
          */
         get: operations["api_get_course_by_orgslug_api_v1_courses_org_slug__org_slug__page__page__limit__limit__get"];
         put?: never;
@@ -43296,6 +43296,7 @@ export interface operations {
         parameters: {
             query?: {
                 include_unpublished?: boolean;
+                published_only?: boolean;
                 /** @description Preferred languages, most preferred first (e.g. fr,en). Serves published translations. */
                 lang?: string | null;
                 /** @description Only courses available in this language (default or published translation). */
