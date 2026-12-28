@@ -1106,6 +1106,10 @@
       "feature": "運営者の利用規約とプライバシーポリシー"
     },
     {
+      "path": "apps/web/tests/code-blanks.test.mjs",
+      "feature": "コード穴埋めの講師・受講者画面"
+    },
+    {
       "path": "apps/web/tests/imagepit-legal-links.test.mjs",
       "feature": "運営者の利用規約とプライバシーポリシー"
     },
