@@ -170,7 +170,7 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 
 練習ではブラウザーが受講者PCのJudge0へコードと公開テストの標準入力を送り、結果を表示します。従来のCODE課題の採点とCode Playgroundのサーバー実行は共通Judge0設定を使い、Playgroundの提出履歴はLearnHouseのAPIが管理します。 [ローカルJudge0の構築手順](../local-judge0.md)
 
-保存済みの設問形式が `code_blanks` の場合に限り、LearnHouse APIが専用のJudge0リレーで正式採点します。APIは読み取り専用の任意Secretから採点ごとに同じ世代の設定と証明書を読み、設問の組織IDとコースIDの組を照合します。無効、未設定、不整合、許可対象外の場合は送信を止め、実行が必要な提出を採点待ちにします。 [専用接続の実装](../../apps/api/src/services/courses/activities/code_blanks_judge0.py)
+保存済みの設問形式が `code_blanks` の場合に限り、LearnHouse APIが正式採点します。全空欄が完全一致の設問は、APIが正答と照合するだけで、Judge0へは送りません。複数の書き方を認める空欄を含む設問は、専用のJudge0リレーで実行します。APIは読み取り専用の任意Secretから採点ごとに同じ世代の設定と証明書を読み、設問の組織IDとコースIDの組を照合します。無効、未設定、不整合、許可対象外の場合は送信を止め、実行が必要な提出を採点待ちにします。 [専用接続の実装](../../apps/api/src/services/courses/activities/code_blanks_judge0.py)
 
 専用接続は相互TLSを使い、通信相手の発行元、接続先名、証明書のSHA-256指紋をHTTP送信前に照合します。APIは言語ID、復元したコード、各テストの標準入力だけを提出し、状態と標準出力を受け取ります。期待出力との比較と配点はAPIで行います。コード、入出力、照会URL、認証情報はログや監査に含めません。 [配備手順](../../deploy/README.md)
 

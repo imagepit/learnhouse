@@ -1,4 +1,4 @@
-"""Validation and safe snapshots for TypeScript fill-in-the-blank tasks."""
+"""Validation and safe snapshots for code fill-in-the-blank tasks."""
 
 import hashlib
 import json

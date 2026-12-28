@@ -447,7 +447,7 @@
   "code_blanks": {
     "format": "Code task format",
     "regular_code": "Regular code",
-    "title": "TypeScript code blanks",
+    "title": "Code blanks",
     "template": "Code template",
     "marker_help": "Enclose each blank ID in double braces. Start each ID with a letter and use letters, numbers, or underscores.",
     "duplicate_id": "Give each blank a unique ID.",

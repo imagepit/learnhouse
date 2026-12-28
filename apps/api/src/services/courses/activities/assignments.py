@@ -840,6 +840,11 @@ async def _grade_code_task_async(task, task_submission):
     if task_max <= 0:
         return 0
 
+    if is_blanks and all(blank["mode"] == "exact" for blank in contents["blanks"]):
+        # Every answer already equals the teacher's, so the code does too.
+        # Running it would only tie the task to a language the grader supports.
+        return task_max
+
     if is_blanks:
         try:
             judge0_cfg = code_blanks_judge0.load_config(task.org_id, task.course_id)
