@@ -87,6 +87,12 @@ async def _jobs(db):
     return (await db.scalars(select(PackageJob).order_by(PackageJob.id))).all()
 
 
+async def _settle(db):
+    """End the quiet period of every waiting edit, the way the periodic worker does."""
+    while await db.run_sync(package_jobs.finalize_candidates, now=database._package_now() + 300):
+        await db.commit()
+
+
 def _checked(version):
     return check_package(version.payload, expected_sha256=version.sha256, org_uuid=version.org_uuid)
 
@@ -115,6 +121,7 @@ async def test_first_publication_and_multiple_flushes_pin_distinct_payloads(db, 
     await db.flush()
     activity.content = _page("Second published lesson")
     await db.commit()
+    await _settle(db)
     old, new = await _versions(db)
     assert old.version == first.version and _lesson(old)["content"] == _page("First published lesson")
     assert new.origin == "edit" and _lesson(new)["content"] == _page("Second published lesson")
@@ -125,6 +132,7 @@ async def test_first_publication_and_multiple_flushes_pin_distinct_payloads(db, 
     await db.flush()
     activity.content = _page("Second published lesson")
     await db.commit()
+    await _settle(db)
     assert len(await _versions(db)) == 2
 
     await db.execute(delete(Course).where(Course.id == course.id))
@@ -183,6 +191,7 @@ async def test_bulk_definitions_and_required_rule_are_captured_individually(db, 
     await db.execute(update(AssignmentTask), [{"id": task.id, "contents": {"correct_value": 3}}])
     await db.execute(update(Assignment).where(Assignment.id == assignment.id).values(title="Revised exercise"))
     await db.commit()
+    await _settle(db)
     second = (await _versions(db))[1]
     exercise = _checked(second).course["chapters"][0]["activities"][1]["assignment"]
     assert exercise["title"] == "Revised exercise"
@@ -192,6 +201,7 @@ async def test_bulk_definitions_and_required_rule_are_captured_individually(db, 
         course_id=course.id, required_assignment_uuids=[assignment.assignment_uuid],
     ))
     await db.commit()
+    await _settle(db)
     third = (await _versions(db))[2]
     assert _checked(third).course["required_assignment_uuids"] == [assignment.assignment_uuid]
 
@@ -200,17 +210,20 @@ async def test_bulk_definitions_and_required_rule_are_captured_individually(db, 
         anonymity="double_blind", score_mode="feedback_only", rubric=[], calibration_samples=[], **STAMP,
     ))
     await db.commit()
+    await _settle(db)
     fourth = (await _versions(db))[3]
     assert _checked(fourth).course["chapters"][0]["activities"][1]["assignment"]["peer_review"]["enabled"]
     peer = (await db.scalars(select(AssignmentPeerReviewSettings))).one()
     peer.reviews_required = 5
     await db.commit()
+    await _settle(db)
     assert _checked((await _versions(db))[4]).course["chapters"][0]["activities"][1]["assignment"]["peer_review"]["reviews_required"] == 5
 
     await db.execute(update(AssignmentPeerReviewSettings).where(AssignmentPeerReviewSettings.id == peer.id).values(
         assignment_id=assignment.id, reviews_required=6,
     ))
     await db.commit()
+    await _settle(db)
     assert _checked((await _versions(db))[5]).course["chapters"][0]["activities"][1]["assignment"]["peer_review"]["reviews_required"] == 6
 
     db.add(AssignmentUserSubmission(
@@ -221,10 +234,12 @@ async def test_bulk_definitions_and_required_rule_are_captured_individually(db, 
     await db.commit()
     activity.update_date = "2026-03-02"
     await db.commit()
+    await _settle(db)
     assert len(await _versions(db)) == 6
 
     await db.execute(delete(CourseCompletionRule).where(CourseCompletionRule.course_id == course.id))
     await db.commit()
+    await _settle(db)
     assert _checked((await _versions(db))[6]).course["required_assignment_uuids"] == []
 
 
@@ -247,6 +262,7 @@ async def test_rollback_and_savepoints_only_capture_committed_edits(db, source, 
     await db.flush()
     await nested.rollback()
     await db.commit()
+    await _settle(db)
     second = (await _versions(db))[1]
     assert second.origin == "edit" and _lesson(second)["content"] == _page("Original lesson")
 
@@ -276,6 +292,7 @@ async def test_collab_and_translation_share_a_quiet_period_and_explicit_save(db,
          "content": _page("Initial translation"), "status": "draft", "version": 1},
     ]))
     await db.commit()
+    await _settle(db)
     start = clock.now
     ydoc = base64.b64encode(b"state").decode()
     await collab.put_collab_state(
@@ -334,6 +351,80 @@ async def test_collab_and_translation_share_a_quiet_period_and_explicit_save(db,
     assert await db.run_sync(package_jobs.finalize_candidates, now=clock.now + 300) == 0
 
 
+async def test_ordinary_edits_share_a_quiet_period(db, source, approved, clock):
+    course, chapter, activity = source
+    course.published = True
+    await db.commit()
+    start = clock.now
+    # A bulk rewrite commits page by page and touches other course rows as well.
+    for index in range(5):
+        clock.now = start + index * 299
+        activity.content = _page(f"Rewritten {index}")
+        chapter.name = f"Chapter {index}"
+        await db.commit()
+    published, waiting = await _versions(db)
+    assert (waiting.status, waiting.origin, waiting.ready_at) == ("candidate", "edit", clock.now + 300)
+    assert len(await _jobs(db)) == 1
+    assert await db.run_sync(package_jobs.finalize_candidates, now=clock.now + 299) == 0
+    await _settle(db)
+    published, saved = await _versions(db)
+    assert (saved.status, saved.origin, saved.created_at) == ("queued", "edit", clock.now)
+    assert _lesson(saved)["content"] == _page("Rewritten 4")
+    assert _checked(saved).course["chapters"][0]["name"] == "Chapter 4"
+
+    clock.now += 300
+    activity.content = _page("Next session")
+    await db.commit()
+    await _settle(db)
+    versions = await _versions(db)
+    assert [_lesson(version)["content"] for version in versions[1:]] == [_page("Rewritten 4"), _page("Next session")]
+    assert [job.version for job in await _jobs(db)] == [version.version for version in versions]
+
+
+@pytest.mark.parametrize("action", ["manual", "named", "publish"])
+async def test_saving_at_once_replaces_a_waiting_edit(db, source, approved, clock, action):
+    course, _, activity = source
+    course.published = True
+    await db.commit()
+    activity.content = _page("Waiting edit")
+    await db.commit()
+    assert (await _versions(db))[-1].status == "candidate"
+    clock.now += 10
+    if action == "manual":
+        await db.run_sync(
+            package_jobs.capture, org_id=course.org_id, course_id=course.id, origin="manual", now=clock.now,
+            actor_id=41, operation_id="save-now",
+        )
+    elif action == "named":
+        database.note_package_edit(db.sync_session, course.id, origin="edit")
+    else:
+        course.published = False
+        await db.commit()
+        assert (await _versions(db))[-1].status == "candidate"
+        course.published = True
+    await db.commit()
+    _, saved = await _versions(db)
+    assert (saved.status, saved.origin) == ("queued", "edit" if action == "named" else action)
+    assert _lesson(saved)["content"] == _page("Waiting edit")
+    await _settle(db)
+    assert len(await _versions(db)) == len(await _jobs(db)) == 2
+
+
+async def test_a_waiting_edit_outlives_unpublishing_and_deletion(db, source, approved, clock):
+    course, _, activity = source
+    course.published = True
+    await db.commit()
+    activity.content = _page("Last public lesson")
+    await db.commit()
+    course.published = False
+    await db.commit()
+    await db.execute(delete(Course).where(Course.id == course.id))
+    await db.commit()
+    await _settle(db)
+    _, saved = await _versions(db)
+    assert saved.status == "queued" and _lesson(saved)["content"] == _page("Last public lesson")
+
+
 async def test_due_candidate_survives_later_edit_without_periodic_worker(db, source, approved, clock):
     course, _, activity = source
     course.published = True
@@ -390,6 +481,7 @@ async def test_snapshot_failure_is_sanitized_and_never_substituted(db, source, a
     course.thumbnail_image = None
     activity.content = _page("New revision")
     await db.commit()
+    await _settle(db)
     failed, replacement = await _versions(db)
     assert failed.payload is None and failed.version != replacement.version
     assert _lesson(replacement)["content"] == _page("New revision")
@@ -426,6 +518,7 @@ async def test_attachment_bytes_and_private_payload_remain_pinned(db, source, ap
     await db.flush()
     course.name = name
     await db.commit()
+    await _settle(db)
     db.sync_session.expunge_all()
     first, second = (await db.scalars(select(PackageVersion).order_by(PackageVersion.id))).all()
     assert "payload" in inspect(first).unloaded
@@ -492,6 +585,7 @@ async def test_recovered_history_is_ordered_and_deduplicated_by_save_time(
     await db.commit()
     course.name = "Older version recovered later"
     await db.commit()
+    await _settle(db)
     newest, older = await _versions(db)
     older.created_at = clock.now - 30
     older.origin = "recovered"
@@ -510,9 +604,11 @@ async def test_recovered_history_is_ordered_and_deduplicated_by_save_time(
     clock.now += 5
     course.name = newest.course_name
     await db.commit()
+    await _settle(db)
     assert len(await _versions(db)) == 2
     course.name = older.course_name
     await db.commit()
+    await _settle(db)
     saved = await _versions(db)
     assert len(saved) == 3 and saved[-1].content_sha256 == older.content_sha256
     saved[-1].created_at = newest.created_at
