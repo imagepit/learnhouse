@@ -24,6 +24,13 @@ export function fillTemplate(template: string, answers: Record<string, string>) 
   return template.replace(marker, (_, id) => Object.hasOwn(answers, id) ? answers[id] : '')
 }
 
+// `size` counts half-width characters. Japanese text takes about two each, and
+// a clipped end hides the `);` a learner has to check.
+export function fieldSize(value: string) {
+  const width = Array.from(value).reduce((sum, char) => sum + (char.charCodeAt(0) > 0xff ? 2 : 1), 0)
+  return Math.min(80, Math.max(12, width + 2))
+}
+
 const fieldClass = 'rounded-md border border-slate-300 bg-white px-2 py-1 text-sm'
 
 export function CodeBlanksEditor({ template, blanks, onChange }: {
@@ -118,7 +125,7 @@ export function CodeBlanks({ template, answers, onChange, locked, antiPaste }: {
               autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
-              size={Math.min(32, Math.max(12, value.length + 2))}
+              size={fieldSize(value)}
               maxLength={answerLimit}
               readOnly={locked}
               value={value}
