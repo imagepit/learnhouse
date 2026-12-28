@@ -152,6 +152,7 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-136 | グループの一覧と照会は、属するグループと管理するグループに限る。講師と管理者には全グループを返す。 | docs/imagepit/spec.md § 受講者に見える相手 | `apps/api/src/tests/security/test_imagepit_member_visibility.py::test_group_names_stay_within_the_company` |
 | LH-137 | 所属期限を過ぎた人にはグループのスペースを開かせず、メンバー一覧と人数にも含めない。 | docs/imagepit/spec.md § 受講者に見える相手 | `apps/api/src/tests/security/test_imagepit_member_visibility.py::test_group_space_follows_current_membership` |
 | LH-138 | APIトークンの検索とグループ一覧は、トークンの権限だけで判定する。 | docs/imagepit/spec.md § 受講者に見える相手 | `apps/api/src/tests/security/test_imagepit_member_visibility.py::test_search_with_a_token_is_unchanged`<br>`apps/api/src/tests/security/test_imagepit_member_visibility.py::test_group_names_with_a_token_are_unchanged` |
+| LH-145 | 全空欄が完全一致の穴埋めは、言語を問わず、Judge0へ送らずに正答との照合だけで採点する。 | docs/imagepit/spec.md § TypeScriptのコード穴埋め課題 | `apps/api/src/tests/services/test_code_blanks.py::test_exact_only_blanks_are_graded_in_any_language_without_running` |
 
 ## 試験とCIの対応
 

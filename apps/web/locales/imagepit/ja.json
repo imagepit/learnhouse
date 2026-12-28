@@ -443,7 +443,7 @@
   "code_blanks": {
     "format": "コード課題の形式",
     "regular_code": "通常のコード",
-    "title": "TypeScriptのコード穴埋め",
+    "title": "コードの穴埋め",
     "template": "コードのひな型",
     "marker_help": "空欄IDを二重の波括弧で囲みます。IDは英字で始め、英数字とアンダースコアを使います。",
     "duplicate_id": "空欄ごとに異なるIDを指定してください。",

@@ -176,6 +176,33 @@ async def test_unanswered_or_case_mismatched_exact_blanks_score_zero(judge, valu
     judge.submit.assert_not_awaited()
 
 
+@pytest.mark.parametrize(("keyword", "end", "grade"), [
+    ("class", ";", 100),
+    (" class ", ";", 100),
+    ("Class", ";", 0),
+    ("class", "", 0),
+    ("class", "；", 0),
+])
+async def test_exact_only_blanks_are_graded_in_any_language_without_running(judge, keyword, end, grade):
+    task = blank_task(
+        language_id=62,
+        template='public {{keyword}} Main {\n  static { System.out.println("ok"){{end}} }\n}',
+        blanks=[
+            {"id": "keyword", "mode": "exact", "answer": "class"},
+            {"id": "end", "mode": "exact", "answer": ";"},
+        ],
+    )
+    submission = SimpleNamespace(task_submission={
+        "format": "code_blanks",
+        "version": task.contents["version"],
+        "answers": [{"id": "keyword", "value": keyword}, {"id": "end", "value": end}],
+    })
+    assert await assignments._grade_code_task_async(task, submission) == grade
+    judge.load.assert_not_called()
+    judge.verify.assert_not_awaited()
+    judge.submit.assert_not_awaited()
+
+
 @pytest.mark.parametrize("failure", ["unsupported", "offline"])
 async def test_unavailable_judge_leaves_grade_undetermined(judge, failure):
     task = blank_task()
