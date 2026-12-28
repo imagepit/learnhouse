@@ -60,7 +60,8 @@ spec:
               cpu: 100m
               memory: 256Mi
             limits:
-              memory: 1Gi
+              # 教材ZIP（imagepit_package_version.payload、最大約100MB）をpg_dumpが読むと、1Giでは強制終了する
+              memory: 2Gi
   volumeClaimTemplates:
     - metadata:
         name: postgres-data
