@@ -237,6 +237,22 @@ async def test_a_failure_on_our_side_is_never_a_zero(monkeypatch, result):
     assert checked == {"version": contents["version"], "status": "pending"}
 
 
+def test_required_tests_are_found_but_not_compiled():
+    contents = java_zip.validate_definition(definition(
+        source_root="src/main/java", main_class="lesson.Check",
+        required_files=["src/main/java/lesson/Fee.java", "src/test/java/lesson/FeeTest.java"],
+        support_files=[],
+    ))
+    files = {"src/main/java/lesson/Fee.java": "a", "src/test/java/lesson/FeeTest.java": "b"}
+    for prefix in ("", "practice/"):
+        raw = java_zip.build_bundle(make_zip({prefix + name: text for name, text in files.items()}), contents)
+        names = zipfile.ZipFile(io.BytesIO(base64.b64decode(raw))).namelist()
+        assert [name for name in names if name.endswith(".java")] == ["main/lesson/Fee.java"]
+    with pytest.raises(java_zip.Rejected) as error:
+        java_zip.build_bundle(make_zip({"src/main/java/lesson/Fee.java": "a"}), contents)
+    assert error.value.files == ["src/test/java/lesson/FeeTest.java"]
+
+
 async def test_files_that_cannot_be_prepared(monkeypatch):
     contents = java_zip.validate_definition(definition())
     missing = await java_zip.check(make_zip({"App.java": ""}), contents, 100)

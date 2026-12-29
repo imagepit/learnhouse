@@ -37,7 +37,7 @@ MAX_BUNDLE = 280 * 1024
 _PART = r"[A-Za-z0-9_$][A-Za-z0-9_$.-]*"
 _PATH = re.compile(rf"{_PART}(?:/{_PART})*")
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*", re.ASCII)
-_IGNORED = {"__MACOSX", "build", "out", "bin", "target", "test"}
+_IGNORED = {"__MACOSX", "build", "out", "bin", "target"}
 _DIAGNOSTIC = re.compile(r"^src/main/(\S+\.java):(\d+): ")
 
 
@@ -204,8 +204,11 @@ def build_bundle(raw, contents):
     root = base + (contents["source_root"] + "/" if contents["source_root"] else "")
     wanted = {}
     for name in files:
-        if name.startswith(root) and name.endswith(".java") and _PATH.fullmatch(name[len(root):]):
-            wanted["main/" + name[len(root):]] = name
+        path = name[len(root):]
+        # The learner's tests need JUnit, which the runner does not have.
+        if (name.startswith(root) and path.endswith(".java") and _PATH.fullmatch(path)
+                and "test" not in path.split("/")[:-1]):
+            wanted["main/" + path] = name
     for path in contents["data_files"]:
         if base + path in files:
             wanted["data/" + path] = base + path
