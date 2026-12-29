@@ -538,6 +538,14 @@
       "next_question": "Next question",
       "complete_before_submit": "Wait for the quiz to load and answer all questions before submitting."
     },
+    "upload_error": {
+      "corrupted": "This file can't be opened. It is damaged, or its extension does not match its content. Create it again and choose it once more.",
+      "type_not_allowed": "This type of file is not accepted. Choose the type the assignment asks for.",
+      "too_large": "This file is too large. Keep it to 50 MB or less (200 MB for video and audio).",
+      "too_many": "Too many uploads in a short time. Wait a while, then choose the file again.",
+      "past_due": "The deadline has passed, so you can no longer submit a file.",
+      "failed": "The upload failed. Check your connection and choose the file again."
+    },
     "reopen": {
       "submit_confirm": "Submit your assignment for grading? You can still change it until your teacher starts grading.",
       "button": "Change my hand-in",

@@ -160,6 +160,7 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-150 | 採点を待つファイル提出の課題は、受講者が提出を取り消して出し直せる。取り消しても回答とファイルを残し、替えたファイルを採点する。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_wrong_zip_is_replaced_and_the_written_answer_stays` |
 | LH-151 | 講師が採点を始めたあと、点数の確定後、締め切り後は、提出を取り消せない。採点しない課題とファイルのない課題も対象にしない。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_grading_that_has_started_wins`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_a_final_grade_stays`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_deadline_and_ungraded_work_are_refused`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_an_assignment_without_a_file_is_refused` |
 | LH-152 | 講師の操作より先に受講者が提出を取り消すか出し直したときは、点数の保存と確定を止め、新しいファイルを古いファイルで上書きしない。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_a_final_grade_stops_when_the_learner_was_faster`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_an_old_grading_page_cannot_score_or_restore_the_old_file` |
+| LH-153 | 提出するファイルを受け付けられないときは、壊れている、種類が違う、大きすぎるなどの理由を、受講者の表示言語で伝える。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/web/tests/imagepit-upload-error.test.mjs::a refused file is explained in the language of the learner` |
 
 ## 試験とCIの対応
 
