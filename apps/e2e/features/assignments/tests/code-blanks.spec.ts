@@ -10,12 +10,14 @@ import { AssignmentEditorPage, TeacherSubmissionsPage } from '../pages/teacher'
 import { setupScenario, type Scenario } from '../scenario'
 
 const tag = '@imagepit'
-const offlineTemplate = 'const value: {{type}} = "example"\nconsole.log({{output}})'
+const javaTemplate = 'class Main { public static void main(String[] args) {\n  {{type}} value = "example";\n  System.out.println({{output}});\n} }'
+const typescriptTemplate = 'const value: {{type}} = "example"\nconsole.log({{output}})'
 const liveGrading = process.env.E2E_CODE_BLANKS_LIVE === '1'
 if (liveGrading) assertIsolatedRuntime()
 const typescriptId = 74
 const localEndpoint = 'http://127.0.0.1:2358'
-const practiceKey = 'a'.repeat(48)
+const localKey = !liveGrading && process.env.E2E_LOCAL_JUDGE0 === '1' ? process.env.E2E_LOCAL_JUDGE0_KEY : undefined
+const practiceKey = localKey ?? 'a'.repeat(48)
 
 const test = base.extend<{ isolatedGrading: void }>({
   isolatedGrading: [async ({ context }, use) => {
@@ -36,7 +38,7 @@ const test = base.extend<{ isolatedGrading: void }>({
 
 test.use({
   storageState: ADMIN_STATE,
-  channel: process.env.E2E_CHROME === '1' ? 'chrome' : undefined,
+  channel: localKey || process.env.E2E_CHROME === '1' ? 'chrome' : undefined,
   serviceWorkers: 'block',
   trace: 'off',
   video: 'off',
@@ -62,15 +64,23 @@ function blank(page: Page, id: string) {
 type PracticeTest = { stdin: string; expectedStdout: string }
 type PracticeSubmission = { language_id: number; source_code: string; stdin: string }
 
-async function mockPractice(page: Page, tests: PracticeTest[]) {
+async function observePractice(page: Page, tests: PracticeTest[], languageId = typescriptId) {
   const sent: PracticeSubmission[] = []
+  if (localKey) {
+    page.on('request', request => {
+      if (request.method() === 'POST' && request.url().startsWith(`${localEndpoint}/submissions?`)) {
+        sent.push(request.postDataJSON())
+      }
+    })
+    return sent
+  }
   const job = '00000000-0000-4000-8000-000000000045'
   // This page route fulfills the loopback protocol entirely in Playwright.
   await page.route(`${localEndpoint}/**`, async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
-    if (path === `/languages/${typescriptId}` && request.method() === 'GET') {
-      return route.fulfill({ json: { id: typescriptId, name: 'TypeScript (5.9.3)' } })
+    if (path === `/languages/${languageId}` && request.method() === 'GET') {
+      return route.fulfill({ json: { id: languageId, name: languageId === 62 ? 'Java (OpenJDK 13.0.1)' : 'TypeScript (3.7.4)' } })
     }
     if (path === '/submissions' && request.method() === 'POST') {
       sent.push(request.postDataJSON())
@@ -89,8 +99,13 @@ async function mockPractice(page: Page, tests: PracticeTest[]) {
 }
 
 test('code blanks can be authored, restored, submitted offline, manually graded and retried', { tag }, async ({ browser, page: teacher }, testInfo) => {
+  const languageId = liveGrading ? typescriptId : 62
+  const language = liveGrading ? 'TypeScript' : 'Java'
+  const template = liveGrading ? typescriptTemplate : javaTemplate
+  const typeAnswer = liveGrading ? 'unknown' : 'String'
+  const outputAnswer = liveGrading ? 'String(value)' : 'value'
   const scenario = await setupScenario('code-blanks', {
-    courseName: 'TypeScript syntax', assignmentTitle: 'Code blanks',
+    courseName: `${language} syntax`, assignmentTitle: 'Code blanks',
     tasks: [], autoGrading: true, showCorrectAnswers: true, allowRetries: true, antiCopyPaste: true,
   })
   const { assignmentUuid } = scenario.seeded
@@ -102,7 +117,7 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     await editor.open(scenario.bareAssignmentUuid)
     await editor.addTask('Code')
     const title = teacher.getByRole('textbox', { name: 'Title', exact: true })
-    const taskTitle = 'Complete the TypeScript fragment'
+    const taskTitle = `Complete the ${language} fragment`
     await title.fill(taskTitle)
     const [saved] = await Promise.all([
       teacher.waitForResponse(response => response.request().method() === 'PUT' &&
@@ -112,12 +127,11 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     expect(saved.ok()).toBe(true)
     await expect(title).toHaveValue(taskTitle)
     await teacher.getByRole('combobox', { name: 'Code task format' }).selectOption('code_blanks')
-    const languageId = liveGrading ? typescriptId : Number(process.env.E2E_CODE_BLANKS_OUTAGE_LANGUAGE_ID ?? 9999)
-    await teacher.getByRole('spinbutton', { name: /Official grading language ID/ }).fill(String(languageId))
-    await teacher.getByRole('textbox', { name: 'Code template' }).fill(offlineTemplate)
+    await teacher.getByRole('spinbutton', { name: /Language ID for local practice and grading/ }).fill(String(languageId))
+    await teacher.getByRole('textbox', { name: 'Code template' }).fill(template)
     await teacher.getByRole('combobox', { name: 'Scoring method' }).first().selectOption('exact')
-    await teacher.getByRole('textbox', { name: 'Reference answer for type' }).fill('unknown')
-    await teacher.getByRole('textbox', { name: 'Reference answer for output' }).fill('String(value)')
+    await teacher.getByRole('textbox', { name: 'Reference answer for type' }).fill(typeAnswer)
+    await teacher.getByRole('textbox', { name: 'Reference answer for output' }).fill(outputAnswer)
     await teacher.getByPlaceholder('Expected output').first().fill('example')
     await teacher.getByRole('button', { name: /Add test case/i }).click()
     await teacher.getByPlaceholder('Input', { exact: true }).last().fill('PRIVATE-INPUT')
@@ -136,7 +150,7 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     const output = blank(learner, 'output')
     await expect(type).toBeEditable()
     await learner.screenshot({ path: testInfo.outputPath('code-blanks-before.png'), fullPage: true })
-    await type.fill('unknown')
+    await type.fill(typeAnswer)
     await type.press('Tab')
     await expect(output).toBeFocused()
     const pasteAllowed = await output.evaluate((input) =>
@@ -146,26 +160,28 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     await expect(learner.getByText('1 blank unanswered', { exact: true })).toBeVisible()
     await expect.poll(async () => {
       const submissions = await apiGet(`/assignments/${assignmentUuid}/tasks/submissions/me`, studentToken)
-      return Object.values(submissions).some((row: any) => row?.task_submission?.answers[0]?.value === 'unknown')
+      return Object.values(submissions).some((row: any) => row?.task_submission?.answers[0]?.value === typeAnswer)
     }).toBe(true)
     await learner.reload()
-    await expect(type).toHaveValue('unknown')
+    await expect(type).toHaveValue(typeAnswer)
     await expect(output).toHaveValue('')
     await expect(learner.getByText('1 of 1 answered', { exact: true }).first()).toBeVisible()
     await learner.screenshot({ path: testInfo.outputPath('code-blanks-draft.png'), fullPage: true })
-    await output.fill('String(value)')
-    const sent = await mockPractice(learner, [{ stdin: '', expectedStdout: 'example' }])
+    await output.fill(outputAnswer)
+    const submissionPath = `/assignments/${assignmentUuid}/submissions/me`
+    expect(await apiGet(submissionPath, studentToken)).toEqual([])
+    const sent = await observePractice(learner, [{ stdin: '', expectedStdout: 'example' }], languageId)
     await activity.connectLocal(practiceKey)
     await expect(learner.getByText('Local language runtime is ready.')).toBeVisible()
     await activity.runCodeTests()
     await activity.expectLocalOutput('example')
     expect(sent).toHaveLength(2)
     expect(sent[1]).toEqual({
-      language_id: typescriptId,
-      source_code: btoa('const value: unknown = "example"\nconsole.log(String(value))'),
+      language_id: languageId,
+      source_code: btoa(template.replace('{{type}}', typeAnswer).replace('{{output}}', outputAnswer)),
       stdin: '',
     })
-    expect(await apiGet(`/assignments/${assignmentUuid}/submissions/me`, studentToken)).toEqual([])
+    expect(await apiGet(submissionPath, studentToken)).toEqual([])
     await learner.screenshot({ path: testInfo.outputPath('code-blanks-practice.png'), fullPage: true })
     await learner.getByRole('button', { name: 'Disconnect' }).click()
     await activity.submitForGrading()
@@ -178,9 +194,9 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     await submissions.open(scenario.bareAssignmentUuid)
     await expect(teacher.getByRole('button', { name: 'Grade all ungraded with AI' })).toHaveCount(0)
     const modal = await submissions.evaluateFirst()
-    await expect(blank(teacher, 'type')).toHaveValue('unknown')
+    await expect(blank(teacher, 'type')).toHaveValue(typeAnswer)
     await expect(teacher.getByRole('button', { name: 'Grade with AI' })).toHaveCount(0)
-    await expect(blank(teacher, 'output')).toHaveValue('String(value)')
+    await expect(blank(teacher, 'output')).toHaveValue(outputAnswer)
     await teacher.getByText('Instructor reference answers', { exact: true }).click()
     await expect(teacher.getByText('Awaiting final grade', { exact: true })).toBeVisible()
     await teacher.screenshot({ path: testInfo.outputPath('code-blanks-grading.png'), fullPage: true })
@@ -300,6 +316,27 @@ async function expectPending(page: Page, scenario: Scenario, attempt = 1) {
   return grade
 }
 
+test.describe('local TypeScript practice', () => {
+  test.use({ storageState: STUDENT_STATE })
+  test('practices a TypeScript blank without submitting or grading it', { tag }, async ({ page }, info) => {
+    const { task, correct } = chapterTask(10)
+    const scenario = await seedChapter(10, 'TypeScript practice', task, true)
+    const studentToken = await login(scenario.student.email, scenario.student.password)
+    const path = `/assignments/${scenario.seeded.assignmentUuid}/submissions/me`
+    const sent = await observePractice(page, [{ stdin: '"hello"', expectedStdout: 'HELLO' }])
+    const activity = await openActivity(page, scenario)
+    await fillBlanks(page, correct)
+    expect(await apiGet(path, studentToken)).toEqual([])
+    await activity.connectLocal(practiceKey)
+    await expect(page.getByText('Local language runtime is ready.')).toBeVisible()
+    await activity.runCodeTests()
+    await activity.expectLocalOutput('HELLO')
+    expect(sent.map(item => item.language_id)).toEqual([74, 74])
+    expect(await apiGet(path, studentToken)).toEqual([])
+    await page.screenshot({ path: info.outputPath('typescript-blanks.png'), fullPage: true })
+  })
+})
+
 test.describe('dedicated Judge0', () => {
   test.skip(!liveGrading, 'Set E2E_CODE_BLANKS_LIVE=1 to run against the isolated grading runtime.')
   test.use({ storageState: STUDENT_STATE })
@@ -357,7 +394,7 @@ test.describe('dedicated Judge0', () => {
     const publicCases = cases.filter(({ hidden }) => !hidden)
     expect(publicCases.length).toBeGreaterThan(0)
     expect(publicCases.length).toBeLessThan(cases.length)
-    const sent = await mockPractice(page, publicCases)
+    const sent = await observePractice(page, publicCases)
     const activity = await openActivity(page, practice)
     const studentToken = await login(practice.student.email, practice.student.password)
     const submissionPath = `/assignments/${practice.seeded.assignmentUuid}/submissions/me`
