@@ -474,6 +474,24 @@
     "manual_review": "Review the submitted answers and record a manual score.",
     "practice_hint": "Practice uses public tests on your computer. The server grades your submitted answers separately."
   },
+  "java_zip": {
+    "title": "Program check result",
+    "summary": "{{passed}} of {{total}} checks passed.",
+    "pending": "The grading server could not run the program. Your teacher will review it and give a score.",
+    "reason": {
+      "compile_error": "The program did not compile. Fix the following errors.",
+      "check_mismatch": "The check program could not call your code. Compare the class names, method names, parameters and return types with the exercise.",
+      "missing_files": "The ZIP file does not contain the following files.",
+      "not_a_zip": "The ZIP file could not be opened. Create it again.",
+      "too_large": "The ZIP file contains files that are too large or too many. Include only your source code."
+    },
+    "outcome": {
+      "passed": "Passed",
+      "different": "The output differs from the exercise",
+      "error": "Stopped with an error",
+      "timeout": "Did not finish in time"
+    }
+  },
   "lesson_example": {
     "label": "Executable example {{id}}",
     "source": "Source code",
