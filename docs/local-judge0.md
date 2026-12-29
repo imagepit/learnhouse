@@ -9,7 +9,7 @@ Apple SiliconのMacで、Python・TypeScript・Java・Go・Rust・C#をChromeか
 受講者はターミナルで次のコマンドを実行します。導入に使うファイルは、公開リポジトリの `scripts/local-judge0/` から取得します。GitHubやLearnHouseへのログインは必要ありません。
 
 ```sh
-asset_url='https://raw.githubusercontent.com/imagepit/learnhouse/863856c1518784b122782a3d0f937988e989a7c0/scripts/local-judge0'
+asset_url='https://raw.githubusercontent.com/imagepit/learnhouse/d9ee4dfb581819654ab09d2b892b6452774b37d8/scripts/local-judge0'
 curl -fsS "${asset_url}/setup.sh" -o setup.sh
 bash setup.sh "$asset_url"
 ```
