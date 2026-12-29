@@ -17,7 +17,7 @@ import {
   UserRoundPen,
   XCircle,
 } from 'lucide-react'
-import { getFinalGrade, retryAssignmentSubmission, submitAssignmentForGrading } from '@services/courses/assignments'
+import { getFinalGrade, reopenAssignmentSubmission, retryAssignmentSubmission, submitAssignmentForGrading } from '@services/courses/assignments'
 import { useAssignmentSubmission } from '@components/Contexts/Assignments/AssignmentSubmissionContext'
 import { useAssignmentTasksQuery } from '@components/Contexts/Assignments/AssignmentContext'
 import { useAssignmentDirtyTasks } from '@components/Contexts/Assignments/AssignmentDirtyTasksContext'
@@ -27,7 +27,7 @@ import { AIChip } from '@components/Objects/AI/AIBrand'
 import { navControlClass } from '@components/Pages/Activity/ActivityNavBar'
 import ConfirmationModal from '@components/Objects/StyledElements/ConfirmationModal/ConfirmationModal'
 import Modal from '@components/Objects/StyledElements/Modal/Modal'
-import { ASSIGNMENT_SUBMIT_EVENT, getSequentialQuizQuestions, hasCodeBlankTasks } from '@components/Objects/Activities/Assignment/assignmentUI'
+import { ASSIGNMENT_REOPEN_EVENT, ASSIGNMENT_SUBMIT_EVENT, canReopenSubmission, getSequentialQuizQuestions, hasCodeBlankTasks } from '@components/Objects/Activities/Assignment/assignmentUI'
 import { isAssignmentPastDue } from '@components/Objects/Activities/Assignment/AssignmentStudentActivity'
 import { queryKeys } from '@/lib/query/keys'
 import { useContentLanguage } from '@/hooks/useContentLanguage'
@@ -172,6 +172,30 @@ export default function AssignmentTools(props: {
       setIsRetrying(false);
     }
   };
+
+  const reopenSubmissionUI = async () => {
+    const uuid = props.assignment?.assignment_uuid
+    try {
+      const res = await reopenAssignmentSubmission(uuid, session.data?.tokens?.access_token)
+      if (res.success) {
+        // Load the kept answers first: the editors remount on the new attempt
+        // number and read this cache once.
+        await queryClient.invalidateQueries({ queryKey: queryKeys.assignments.taskSubmission(uuid) })
+        toast.success(t('assignments.reopen.success'))
+      } else {
+        toast.error(t(res.status === 409 ? 'assignments.reopen.grading_started' : 'assignments.reopen.failed'))
+      }
+      // After a refusal too: the page shows an older state than the server's.
+      queryClient.invalidateQueries({ queryKey: queryKeys.assignments.submission(uuid) })
+      // The model answer locks again until the next hand-in.
+      queryClient.invalidateQueries({ queryKey: queryKeys.assignments.tasks(uuid) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.assignments.detail(uuid) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.assignments.mine(org?.id) })
+      if (org?.id) void queryClient.invalidateQueries({ queryKey: queryKeys.trail.org(org.id) })
+    } catch {
+      toast.error(t('assignments.reopen.failed'))
+    }
+  }
 
   const getGradingBasedOnMethod = async () => {
     const res = await getFinalGrade(
@@ -335,10 +359,28 @@ export default function AssignmentTools(props: {
     }
 
     return (
-      <span role="status" className={navControlClass('warn', opts)}>
-        <UserRoundPen size={16} className="shrink-0" />
-        {t('assignments.grading_in_progress')}
-      </span>
+      <>
+        <span role="status" className={navControlClass('warn', opts)}>
+          <UserRoundPen size={16} className="shrink-0" />
+          {t('assignments.grading_in_progress')}
+        </span>
+        {canReopenSubmission({
+          status: submission[0].submission_status,
+          ungraded: isUngradedAssignment,
+          pastDue: isAssignmentPastDue(props.assignment?.due_date),
+          tasks,
+        }) && (
+          // Opened by the button in the learner view's "waiting for a grade" card.
+          <ConfirmationModal
+            confirmationButtonText={t('assignments.reopen.confirm')}
+            confirmationMessage={t('assignments.reopen.body')}
+            dialogTitle={t('assignments.reopen.title')}
+            functionToExecute={reopenSubmissionUI}
+            status="info"
+            openOnEvent={ASSIGNMENT_REOPEN_EVENT}
+          />
+        )}
+      </>
     )
   }
 

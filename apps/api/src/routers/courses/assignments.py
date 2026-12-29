@@ -63,6 +63,7 @@ from src.services.courses.activities.assignments import (
     update_assignment_submission,
     update_assignment_task,
 )
+from src.services.courses.activities.imagepit_resubmission import reopen_assignment_submission
 
 
 class GradeSubmissionBody(BaseModel):
@@ -1105,6 +1106,34 @@ async def api_retry_assignment_submission(
     retry should reject the submission via the existing delete endpoint.
     """
     return await retry_assignment_submission(
+        request, assignment_uuid, current_user, db_session
+    )
+
+
+@router.post(
+    "/{assignment_uuid}/submissions/me/reopen",
+    summary="Reopen the current user's ungraded hand-in",
+    description=(
+        "Take back a hand-in that includes a file task and still waits for a "
+        "grade. The answers and files stay, so the learner can replace a file "
+        "and hand in again. Refused once a teacher has scored or commented on "
+        "a task."
+    ),
+    responses={
+        200: {"description": "Hand-in reopened; returns the new attempt info."},
+        401: {"description": "Authentication required"},
+        403: {"description": "Deadline passed, or the assignment has no graded file task"},
+        404: {"description": "Assignment or submission not found"},
+        409: {"description": "Not waiting for a grade, or grading has started"},
+    },
+)
+async def api_reopen_assignment_submission(
+    request: Request,
+    assignment_uuid: str,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session=Depends(get_db_session),
+):
+    return await reopen_assignment_submission(
         request, assignment_uuid, current_user, db_session
     )
 

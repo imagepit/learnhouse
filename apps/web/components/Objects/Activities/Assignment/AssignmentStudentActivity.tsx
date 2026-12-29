@@ -16,7 +16,7 @@ import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { sortTasksByOrder } from '@/lib/assignments/taskOrder'
-import { ASSIGNMENT_SUBMIT_EVENT, getSequentialQuizQuestions, taskSubmissionHasAnswer } from './assignmentUI'
+import { ASSIGNMENT_REOPEN_EVENT, ASSIGNMENT_SUBMIT_EVENT, canReopenSubmission, getSequentialQuizQuestions, taskSubmissionHasAnswer } from './assignmentUI'
 import PeerReviewCard from './PeerReview/PeerReviewCard'
 
 type ParsedDueDate = { at: Date; hasTime: boolean }
@@ -178,6 +178,7 @@ function AssignmentStudentActivity() {
   const submissionStatus = Array.isArray(submission) && submission.length > 0 ? submission[0]?.submission_status : null
   const isSubmitted = submissionStatus === 'SUBMITTED'
   const isAwaitingSubmission = !isSubmitted && !isGraded
+  const canReopen = canReopenSubmission({ status: submissionStatus, ungraded: isUngraded, pastDue: isPastDue, tasks })
   // Peer review (opt-in per assignment). The card makes one GET /peer-review/me
   // and renders nothing when peer review is off. Handed in: the stepper sits
   // above the tasks; before that, a one-line "what comes next" by the hand-in bar.
@@ -508,14 +509,24 @@ function AssignmentStudentActivity() {
         </div>
       )}
       {isSubmitted && !isUngraded && (
-        <div className='flex items-start gap-3 rounded-2xl bg-amber-50/70 p-4 sm:p-5'>
-          <Hourglass size={18} className='mt-0.5 shrink-0 text-amber-600' />
-          <div>
+        <div className='flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50/70 p-4 sm:p-5'>
+          <Hourglass size={18} className='mt-0.5 shrink-0 self-start text-amber-600' />
+          <div className='min-w-0 flex-1 basis-60'>
             <p className='text-sm font-semibold text-amber-800'>{t('assignments.grading_in_progress')}</p>
             <p className='text-sm text-amber-700/90'>
               {t('assignments.awaiting_grade_body', { defaultValue: "Your work is with your teacher. Your score will show here once it's graded." })}
             </p>
+            {canReopen && <p className='mt-1 text-sm text-amber-700/90'>{t('assignments.reopen.hint')}</p>}
           </div>
+          {canReopen && (
+            <button
+              type='button'
+              onClick={() => window.dispatchEvent(new Event(ASSIGNMENT_REOPEN_EVENT))}
+              className='lh-press flex h-11 flex-none items-center justify-center gap-2 rounded-xl bg-white px-5 text-sm font-semibold text-neutral-900 nice-shadow transition-colors hover:bg-neutral-50'>
+              <RotateCcw size={15} />
+              {t('assignments.reopen.button')}
+            </button>
+          )}
         </div>
       )}
     </div>

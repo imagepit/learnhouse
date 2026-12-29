@@ -4,6 +4,20 @@
 /** Fired to open the hand-in confirmation from the inline panel at the end of the tasks. */
 export const ASSIGNMENT_SUBMIT_EVENT = 'lh:assignment-submit'
 
+/** Fired to open the confirmation that takes back a hand-in waiting for a grade. */
+export const ASSIGNMENT_REOPEN_EVENT = 'lh:assignment-reopen'
+
+/** Whether to offer taking a hand-in back. The server also refuses once grading has started. */
+export function canReopenSubmission({ status, ungraded, pastDue, tasks }: {
+  status?: string | null
+  ungraded?: boolean | null
+  pastDue: boolean
+  tasks: readonly { assignment_type: string }[] | undefined
+}): boolean {
+  return status === 'SUBMITTED' && !ungraded && !pastDue &&
+    Array.isArray(tasks) && tasks.some(task => task.assignment_type === 'FILE_SUBMISSION')
+}
+
 export function hasCodeBlankTasks(tasks: readonly { contents?: { format?: string } }[] | undefined): boolean {
   return Array.isArray(tasks) && tasks.some(task => task.contents?.format === 'code_blanks')
 }

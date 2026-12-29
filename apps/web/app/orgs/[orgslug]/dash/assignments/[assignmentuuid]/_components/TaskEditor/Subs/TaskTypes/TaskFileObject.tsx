@@ -14,6 +14,8 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query/keys';
 import { applyManualGrade } from './applyManualGrade';
+import { canReopenSubmission } from '@components/Objects/Activities/Assignment/assignmentUI';
+import { isAssignmentPastDue } from '@components/Objects/Activities/Assignment/AssignmentStudentActivity';
 
 type FileSchema = {
     fileUUID: string;
@@ -110,6 +112,12 @@ export default function TaskFileObject({ view, user_id, assignmentTaskUUID, onGr
     const submissionIsGraded = latestSubmissionStatus === 'GRADED';
     const canStudentSave =
         !submissionIsGraded && latestSubmissionStatus !== 'SUBMITTED';
+    const canReopen = canReopenSubmission({
+        status: latestSubmissionStatus,
+        ungraded: assignment?.assignment_object?.ungraded,
+        pastDue: isAssignmentPastDue(assignment?.assignment_object?.due_date),
+        tasks: assignment?.assignment_tasks,
+    });
 
     /* TEACHER VIEW CODE */
     /* TEACHER VIEW CODE */
@@ -468,7 +476,7 @@ export default function TaskFileObject({ view, user_id, assignmentTaskUUID, onGr
                             // the previous file.
                             <p className='flex items-center gap-1.5 text-xs font-medium text-neutral-500'>
                                 <Lock size={13} />
-                                {submissionIsGraded
+                                {canReopen ? t('assignments.reopen.file_hint') : submissionIsGraded
                                     ? t('dashboard.assignments.editor.task_editor.general.upload_locked_graded', {
                                         defaultValue: 'This submission has been graded; your file can no longer be changed.',
                                     })

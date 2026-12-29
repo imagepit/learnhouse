@@ -332,6 +332,18 @@ export async function retryAssignmentSubmission(
   return res
 }
 
+// Take back a hand-in that still waits for a grade. The answers stay.
+export async function reopenAssignmentSubmission(
+  assignmentUUID: string,
+  access_token: string
+) {
+  const result: any = await fetch(
+    `${getAPIUrl()}assignments/${assignmentUUID}/submissions/me/reopen`,
+    RequestBodyWithAuthHeader('POST', null, null, access_token)
+  )
+  return getResponseMetadata(result)
+}
+
 export async function markActivityAsDoneForUser(
   user_id: string,
   assignmentUUID: string,
