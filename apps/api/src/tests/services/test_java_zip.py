@@ -2,7 +2,9 @@
 
 import base64
 import io
+import random
 import zipfile
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -12,14 +14,22 @@ from fastapi import HTTPException
 from src.db.courses.assignments import (
     AssignmentTaskCreate,
     AssignmentTaskSubmission,
+    AssignmentTaskSubmissionCreate,
     AssignmentTaskSubmissionUpdate,
     AssignmentTaskTypeEnum,
     AssignmentTaskUpdate,
     AssignmentUserSubmission,
     AssignmentUserSubmissionStatus,
 )
-from src.services.courses.activities import assignments, code_blanks_judge0, java_zip
-from src.services.courses.transfer import package_export, storage_utils
+from src.services.courses.activities import assignment_ai_grading, assignments, code_blanks_judge0, java_zip
+from src.services.courses.transfer import package_export, package_restore, package_verify, storage_utils
+from src.services.courses.transfer.package_check import check_package
+from src.services.courses.transfer.package_format import PackageError, build_package, digest
+from src.tests.services.test_package_export import EXPORT_OPTIONS
+from src.tests.services.test_package_export import teaching_course as _teaching_course
+from src.tests.services.test_package_restore import _package
+
+teaching_course = _teaching_course
 
 DRIVER = 'class AutoCheck { public static void main(String[] a) { Main.main(a); } } // private-driver'
 
@@ -66,10 +76,12 @@ def run_result(*cases, compile_line="compile 0 -", status=3):
     {"required_files": ["/Main.java"]},
     {"main_class": "Main; rm"},
     {"source_root": "../src"},
+    {"support_files": ["A.java"]},
     {"support_files": [{"path": "A.java", "content": 1}]},
     {"support_files": [{"path": "A.java", "content": ""}, {"path": "A.java", "content": ""}]},
     {"data_files": ["C:\\x"]},
     {"test_cases": []},
+    {"test_cases": ["one"]},
     {"test_cases": [{"id": "x", "label": " "}]},
     {"test_cases": [{"id": "x", "label": "a", "weight": True}]},
     {"test_cases": [{"id": "x", "label": "a"}] * 2},
@@ -110,7 +122,7 @@ def test_zip_may_wrap_the_program_in_a_folder(prefix):
         prefix + "Main.java": "\ufeffclass Main {}", prefix + "app/Bill.java": "package app;",
         prefix + "AutoCheck.java": "learner copy", prefix + "Main.class": "x",
         prefix + "setting.txt": "税率=10", prefix + "note.txt": "x", prefix + "out/Old.java": "x",
-        "__MACOSX/" + prefix + "._Main.java": "x", prefix + ".idea/X.java": "x",
+        prefix + "docs/": "", "__MACOSX/" + prefix + "._Main.java": "x", prefix + ".idea/X.java": "x",
     }), contents))
     assert files == {
         "main/Main.java": "class Main {}", "main/app/Bill.java": "package app;",
@@ -140,11 +152,24 @@ def test_unusable_zip_files_are_explained(monkeypatch):
         start = -1
         while (start := encrypted.find(marker, start + 1)) >= 0:
             encrypted[start + offset] |= 1
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("Main.java", "class Main {}" * 50)
+        archive.writestr("Bill.java", "b")
+    broken = bytearray(packed.getvalue())
+    broken[30 + len("Main.java")] = 0xFF  # An invalid deflate block
+    noise = "".join(chr(33 + b % 90) for b in random.Random(1).randbytes(java_zip.MAX_TEXT - 1))
+    monkeypatch.setattr(java_zip, "MAX_ZIP", 2 * 1024 * 1024)
     damaged = make_zip({"Main.java": "abcdef", "Bill.java": "b"}).replace(b"abcdef", b"abcdeX", 1)
     for raw, reason, files in (
         (b"not a zip", "not_a_zip", []),
         (bytes(encrypted), "not_a_zip", []),
         (damaged, "not_a_zip", []),
+        (bytes(broken), "not_a_zip", []),
+        (b"0" * (java_zip.MAX_ZIP + 1), "too_large", []),
+        (make_zip({f"F{n}.java": "" for n in range(java_zip.MAX_FILES + 1)}
+                  | {"Main.java": "", "Bill.java": ""}), "too_large", []),
+        (make_zip({"Main.java": noise, "Bill.java": noise[::-1], "C.java": noise[1:] + "a"}), "too_large", []),
         (bomb, "too_large", []),
         (make_zip({f"f{n}.txt": "" for n in range(java_zip.MAX_ENTRIES + 1)}), "too_large", []),
         (make_zip({}), "missing_files", ["Main.java", "Bill.java"]),
@@ -210,6 +235,22 @@ async def test_a_failure_on_our_side_is_never_a_zero(monkeypatch, result):
     contents = java_zip.validate_definition(definition())
     checked = await java_zip.check(make_zip({"Main.java": ""}), contents, 100)
     assert checked == {"version": contents["version"], "status": "pending"}
+
+
+async def test_files_that_cannot_be_prepared(monkeypatch):
+    contents = java_zip.validate_definition(definition())
+    missing = await java_zip.check(make_zip({"App.java": ""}), contents, 100)
+    assert (missing["status"], missing["grade"], missing["reason"]) == ("graded", 0, "missing_files")
+    assert (await java_zip.check(None, contents, 100))["status"] == "pending"
+    monkeypatch.setattr(java_zip, "build_bundle", Mock(side_effect=MemoryError()))
+    assert (await java_zip.check(b"", contents, 100))["status"] == "pending"
+
+
+def test_a_stored_result_survives_only_with_its_file():
+    stored = {"fileUUID": "a.zip", "auto_check": {"grade": 1}}
+    assert java_zip.keep_server_result({"fileUUID": "a.zip", "auto_check": {"grade": 9}}, stored) == stored
+    assert java_zip.keep_server_result({"fileUUID": "b.zip"}, stored) == {"fileUUID": "b.zip"}
+    assert java_zip.keep_server_result(None, stored) is None
 
 
 @pytest.fixture
@@ -303,6 +344,11 @@ async def test_an_unavailable_judge_waits_for_a_teacher_score(
             assignment_user_submission=attempt, db_session=db, dispatch_webhook=False, request=mock_request,
         )
 
+    kept = await assignments._apply_grade_and_finalize(
+        assignment=assignment, course=course, user_id=regular_user.id,
+        assignment_user_submission=attempt, db_session=db, auto_graded=True, request=mock_request,
+    )
+    assert kept == {"finalized": False, "reason": "java_zip_unverifiable"}
     with pytest.raises(HTTPException) as error:
         await finalize()
     assert error.value.status_code == 409
@@ -329,6 +375,71 @@ async def test_result_is_dropped_when_the_teacher_was_faster(judge, handed_in, d
     assert attempt.submission_status == AssignmentUserSubmissionStatus.SUBMITTED
 
 
+async def test_result_is_dropped_when_the_attempt_was_finalized(judge, handed_in, db, assignment, regular_user):
+    await handed_in.save({"fileUUID": handed_in.name})
+
+    async def teacher_finalizes(_bundle):
+        attempt = (await db.execute(assignments.select(AssignmentUserSubmission).where(
+            AssignmentUserSubmission.assignment_id == assignment.id,
+            AssignmentUserSubmission.user_id == regular_user.id,
+        ))).scalars().one()
+        attempt.submission_status = AssignmentUserSubmissionStatus.GRADED
+        db.add(attempt)
+        await db.commit()
+        return run_result((0, "private-1000"), (0, "750円\n余り0円"))
+
+    judge.run.side_effect = teacher_finalizes
+    await handed_in.submit()
+    assert "auto_check" not in (await handed_in.row()).task_submission
+
+
+async def test_an_unreadable_file_waits_and_a_missing_file_is_not_run(judge, handed_in):
+    await handed_in.save({})
+    attempt = await handed_in.submit()
+    assert attempt.submission_status == AssignmentUserSubmissionStatus.SUBMITTED
+    judge.run.assert_not_awaited()
+
+
+async def test_a_storage_failure_waits_for_a_teacher(judge, handed_in):
+    judge.read.side_effect = OSError("storage")
+    await handed_in.save({"fileUUID": handed_in.name})
+    await handed_in.submit()
+    assert (await handed_in.row()).task_submission["auto_check"]["status"] == "pending"
+    judge.run.assert_not_awaited()
+
+
+async def test_ai_grading_refuses_a_java_zip_task(handed_in, assignment_task, regular_user, db):
+    with pytest.raises(HTTPException) as error:
+        await assignment_ai_grading._task_submissions(db, [assignment_task], regular_user.id)
+    assert error.value.status_code == 400
+
+
+async def test_the_second_write_path_ignores_a_client_result(handed_in, regular_user, db, mock_request):
+    await handed_in.save({"fileUUID": handed_in.name})
+    row = await handed_in.row()
+    await assignments.update_assignment_task_submission(
+        mock_request, row.assignment_task_submission_uuid,
+        AssignmentTaskSubmissionCreate(**{
+            **row.model_dump(), "task_submission": {"fileUUID": handed_in.name, "auto_check": {"grade": 100}},
+        }), regular_user, db,
+    )
+    assert "auto_check" not in (await handed_in.row()).task_submission
+
+
+@pytest.mark.parametrize("kind", [AssignmentTaskTypeEnum.FILE_SUBMISSION, AssignmentTaskTypeEnum.QUIZ])
+async def test_create_validates_the_definition(kind, assignment, admin_user, db, mock_request, judge):
+    task = AssignmentTaskCreate(
+        title="t", description="", hint="", assignment_type=kind, contents=definition(), max_grade_value=100,
+    )
+    create = assignments.create_assignment_task(mock_request, assignment.assignment_uuid, task, admin_user, db)
+    if kind == AssignmentTaskTypeEnum.QUIZ:
+        with pytest.raises(HTTPException) as error:
+            await create
+        assert error.value.status_code == 422
+    else:
+        assert (await create).contents["version"]
+
+
 async def test_java_zip_needs_a_file_task(handed_in, assignment_task, admin_user, db, mock_request):
     with pytest.raises(HTTPException) as error:
         await assignments.update_assignment_task(
@@ -352,3 +463,32 @@ def test_course_package_keeps_the_definition_without_its_version():
     assert package_export._task_definition(exported, "task") == exported
     restored = java_zip.validate_definition(exported["contents"])
     assert {**restored, "version": contents["version"]} == contents
+    with pytest.raises(PackageError, match="unsupported_task"):
+        package_export._task_definition({**task, "contents": {"format": "other"}}, "task")
+
+
+async def test_course_package_is_checked_and_restored_with_the_definition(db, org, teaching_course):
+    package = await _package(db, org, teaching_course[0])
+
+    def java_task(course):
+        return course["chapters"][0]["activities"][2]["assignment"]["tasks"][0]
+
+    def check(contents):
+        course = deepcopy(package.course)
+        java_task(course).update(assignment_type="FILE_SUBMISSION", contents=contents)
+        raw = build_package(course, package.assets, org_uuid=org.org_uuid, **EXPORT_OPTIONS)
+        return check_package(raw, expected_sha256=digest(raw), org_uuid=org.org_uuid).course
+
+    valid = java_zip.validate_definition(definition())
+    del valid["version"]
+    course = check(valid)
+    with pytest.raises(PackageError, match="invalid_definition"):
+        check({**valid, "main_class": "1"})
+
+    package_verify._without_schedule(course)
+    task = java_task(course)
+    assert task["contents"] == valid
+    package_restore._task_contents(task, {})
+    assert task["contents"].pop("version") and task["contents"] == valid
+    with pytest.raises(PackageError, match="invalid_definition"):
+        package_restore._task_contents({**task, "assignment_type": "QUIZ"}, {})

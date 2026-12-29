@@ -235,12 +235,9 @@ def build_bundle(raw, contents):
         bundle[f"cases/{number}"] = test["stdin"].encode()
 
     output = io.BytesIO()
-    try:
-        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as result:
-            for name, data in bundle.items():
-                result.writestr(name, data)
-    except UnicodeEncodeError:
-        raise Rejected("not_a_zip") from None
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as result:
+        for name, data in bundle.items():
+            result.writestr(name, data)
     if output.tell() > MAX_BUNDLE:
         raise Rejected("too_large")
     return base64.b64encode(output.getvalue()).decode("ascii")

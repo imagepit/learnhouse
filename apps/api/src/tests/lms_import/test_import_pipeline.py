@@ -499,6 +499,31 @@ async def test_invalid_code_blanks_roll_back_course(db, org, admin_user, mock_re
     assert not (import_env["imports"] / f"{temp_id}-importing").exists()
 
 
+@pytest.mark.parametrize(("overrides", "accepted"), [
+    ({}, True), ({"assignment_type": "FORM"}, False), ({"main_class": "1"}, False),
+])
+async def test_import_checks_java_zip_definitions(
+    db, org, admin_user, mock_request, tmp_path, import_env, overrides, accepted
+):
+    contents = {
+        "format": "java_zip", "required_files": ["Main.java"], "main_class": overrides.get("main_class", "Main"),
+        "test_cases": [{"id": "a", "label": "表示", "expectedStdout": "1"}], "version": "exported",
+    }
+    temp_id, key = _write_package(tmp_path, import_env["imports"])
+    _add_blank_task(import_env["imports"] / temp_id / "extracted", contents=contents,
+                    assignment_type=overrides.get("assignment_type", "FILE_SUBMISSION"))
+    run = import_courses(mock_request, temp_id, org.id, ImportOptions(course_uuids=[key]), admin_user, db)
+    if not accepted:
+        with pytest.raises(HTTPException) as error:
+            await run
+        assert error.value.status_code == 422
+        return
+    assert (await run).successful == 1
+    tasks = (await db.execute(select(AssignmentTask))).scalars().all()
+    [saved] = [t.contents for t in tasks if t.contents.get("format") == "java_zip"]
+    assert saved["version"] != "exported" and saved["test_cases"][0]["expectedStdout"] == "1"
+
+
 async def test_bad_blanks_do_not_prevent_next_course_import(db, org, admin_user, mock_request, tmp_path, import_env):
     import shutil
 
