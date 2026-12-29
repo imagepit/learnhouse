@@ -352,6 +352,10 @@ test('実機のAPIから上限を指定しても言語ごとの実行制限が�
     console.log(`${language}: CPU ${timed.time}s, wall ${timed.wall_time}s, network status ${blocked.status.id}`)
   }
 
+  // Go reserves about 700 MiB at startup and fails intermittently with the 1,024,000 KiB limit.
+  const goLimit = await result(60, 'package main\nimport ("os"; "syscall")\nfunc main() { var r syscall.Rlimit; if syscall.Getrlimit(syscall.RLIMIT_AS, &r) != nil || r.Cur != 2048000*1024 { os.Exit(1) } }', { memory_limit: 1024000 })
+  expect(goLimit.status.id).toBe(3)
+
   const unsupported = await result(50, 'int main(void) { return 0; }')
   expect(unsupported).toMatchObject({
     status: { id: 13 }, time: null, wall_time: null,
