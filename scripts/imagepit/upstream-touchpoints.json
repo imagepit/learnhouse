@@ -285,7 +285,7 @@
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskCodeObject.tsx",
       "feature": "課題・ローカルJudge0",
       "category": "挙動の変更",
-      "reason": "公開テストのPC練習とコード穴埋めの編集・回答・提出時の復元を表示する"
+      "reason": "コード穴埋めを含む課題の公開テストを保存した言語（6言語対応）でPC実行し、穴埋めの編集・回答・提出時の復元を表示する"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskShortAnswerObject.tsx",
@@ -411,7 +411,7 @@
       "path": "apps/web/components/Objects/Editor/Extensions/CodePlayground/CodePlaygroundComponent.tsx",
       "feature": "ローカルJudge0",
       "category": "挙動の変更",
-      "reason": "単一ファイルのPython・TypeScriptにPC接続とローカルの実行結果を表示する"
+      "reason": "単一ファイルのPython・TypeScript・Java・Go・Rust・C#にPC接続とローカルの実行結果を表示する"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageBlock.ts",
