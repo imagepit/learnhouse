@@ -7,6 +7,7 @@ import { render } from 'pele'
 import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdown/RichMarkdown'
 import { leaveToBrowser } from '../components/Objects/Editor/Extensions/RichMarkdown/readerEvents'
 import { highlightAnnotated, highlightCode } from '../components/Objects/RichMarkdown/vendor/highlight'
+import { markCommandPrompts } from '../components/Objects/RichMarkdown/vendor/blocks'
 import { ExampleOutput, inlineCodeTree, parseExecutableExample, runnableSource, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
 
 test('renders callouts, steps with divider and both file tree forms', () => {
@@ -128,6 +129,31 @@ test('shows highlights, callouts and the title of an executable example but runs
 test('names a code block by its title', () => {
   const html = renderToStaticMarkup(createElement(RichMarkdown, { source: '```java title="誤った条件式"\nint n = 1;\n```', format: 'markdown' }))
   expect(html).toContain('誤った条件式</span>')
+})
+
+test('shows terminal commands in the command frame and program code in the plain frame', () => {
+  const frame = language => {
+    const { document } = new Window()
+    document.body.innerHTML = renderToStaticMarkup(createElement(RichMarkdown, { source: '```' + language + '\ncd ~/work\n```', format: 'markdown' }))
+    return document.querySelector('.ui-code-block')
+  }
+  for (const language of ['bash', 'sh', 'cmd', 'powershell']) {
+    expect(frame(language).classList.contains('ui-code-block--command')).toBe(true)
+    expect(frame(language).querySelector('.ui-code-block__filename').textContent).toBe('COMMAND')
+  }
+  for (const language of ['java', 'text']) expect(frame(language).classList.contains('ui-code-block--command')).toBe(false)
+})
+
+test('marks the first line of each command without changing the text', async () => {
+  const { code, tree } = await highlightAnnotated('cd ~/work # <--[Move]\n\ngradle test \\\n  --info', 'text', { callouts: true, turnCallouts: true })
+  const lines = []
+  const visit = node => {
+    if (node.properties && 'dataPrompt' in node.properties) lines.push(node.properties.dataPrompt)
+    node.children?.forEach(visit)
+  }
+  visit(markCommandPrompts(tree, code, 'bash'))
+  expect(lines).toEqual(['command', 'command', 'continued'])
+  expect(JSON.stringify(tree)).not.toContain('❯')
 })
 
 test('colors executable code without changing its text', async () => {
