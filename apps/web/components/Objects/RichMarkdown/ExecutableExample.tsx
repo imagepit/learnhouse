@@ -109,6 +109,20 @@ export function needsExternalLibrary({ language, source }: Pick<Example, 'langua
   return language === 'java' && /^[ \t]*import\b(?!\s+(?:static\s+)?javax?\.)/m.test(source)
 }
 
+const stdinReaders: Record<string, RegExp> = {
+  python: /\binput\s*\(|\bstdin\b|\bopen\s*\(\s*0\b/,
+  typescript: /\bstdin\b|\breadFileSync\s*\(\s*0\b/,
+  java: /\bSystem\s*\.\s*in\b/,
+  go: /\bos\.Stdin\b|\bfmt\.Scan/,
+  rust: /\bstdin\b/,
+  csharp: /\bConsole\s*\.\s*(?:Read|In\b|OpenStandardInput)|\bReadLine\s*\(/,
+}
+
+/** Whether the code reads standard input, judged by each language's usual ways to do so. */
+export function readsStdin(language: string, code: string): boolean {
+  return stdinReaders[language]?.test(code) ?? false
+}
+
 export default function ExecutableExample({ example, title }: { example: Example; title?: string }) {
   const { t } = useTranslation()
   const lesson = useContext(LessonRuntime)
@@ -183,6 +197,7 @@ export default function ExecutableExample({ example, title }: { example: Example
   }
 
   const edited = draft.code !== original.code || draft.stdin !== original.stdin
+  const showStdin = original.stdin !== '' || draft.stdin !== '' || readsStdin(example.language, draft.code)
   const canReplay = verified === true && example.output !== null
   const canRun = ready ? !lesson?.busy && draft.code.trim() !== '' : canReplay && !checking
   const failure = !ready && attempted && status !== 'idle' && !checking ? status :
@@ -202,12 +217,12 @@ export default function ExecutableExample({ example, title }: { example: Example
             onChange={event => updateDraft({ ...draft, code: event.target.value })} />
         </span>
       </label>
-      <label>
+      {showStdin && <label>
         {t('lesson_example.stdin')}
         <textarea rows={draft.stdin.split('\n').length} value={draft.stdin} readOnly={running}
           spellCheck={false} autoCapitalize="off"
           onChange={event => updateDraft({ ...draft, stdin: event.target.value })} />
-      </label>
+      </label>}
     </> : <>
       {source === example.source
         ? <OriginalText label={t('lesson_example.source')} text={source} language={example.language} />
