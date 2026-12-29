@@ -6,17 +6,19 @@ Apple SiliconのMacで、Python・TypeScript・Java・Go・Rust・C#をChromeか
 
 ## 初めて導入するときと更新するとき
 
-講師は `scripts/local-judge0/` の `setup.sh`、`compose.yaml`、`Dockerfile`、`python-arm64.patch` を同じHTTPS配布先に置き、リリースごとに固定のURLを案内します。受講者は案内されたURLを使って次のコマンドを実行します。
+受講者はターミナルで次のコマンドを実行します。導入に使うファイルは、公開リポジトリの `scripts/local-judge0/` から取得します。GitHubやLearnHouseへのログインは必要ありません。
 
 ```sh
-asset_url='https://配布先の固定URL'
+asset_url='https://raw.githubusercontent.com/imagepit/learnhouse/863856c1518784b122782a3d0f937988e989a7c0/scripts/local-judge0'
 curl -fsS "${asset_url}/setup.sh" -o setup.sh
 bash setup.sh "$asset_url"
 ```
 
+URLの英数字40桁はコミットSHAで、案内した後にファイルの内容が変わらないように固定しています。`scripts/local-judge0/` を更新したら、mergeした後のコミットSHAに書き換え、受講者に新しいURLを案内します。
+
 初回はJudge0 1.13.1を取得し、ARM64のisolate 2.4と下表の実行環境を含むワーカーをビルドします。6言語の出力が `42` になり、Python以外の5言語で型の不一致を検出できると、`Judge0 is ready` とローカル実行キーが表示されます。キーは接続時に使います。ログやスクリーンショットには残さないでください。
 
-**以前の版を使っている場合**も、新しい配布先のスクリプトを同じ導入先とオリジンで再実行します。以前のキーとデータベースは引き継がれます。Pythonのみの版で設定された古い上限は更新されます。Python・TypeScript版から4言語を追加するために `judge0.conf` を変更する必要はありません。画面で言語に対応していないと表示された場合も、更新後に接続し直してください。
+**以前の版を使っている場合**も、上のコマンドを同じ導入先とオリジンで再実行します。以前のキーとデータベースは引き継がれます。Pythonのみの版で設定された古い上限は更新されます。Python・TypeScript版から4言語を追加するために `judge0.conf` を変更する必要はありません。画面で言語に対応していないと表示された場合も、更新後に接続し直してください。
 
 既定のオリジンは `https://learnhouse.image-pit.com`、設定ファイルの保存先は `~/.local/share/learnhouse-local-judge0/` です。ローカルで検証する場合は、ループバック上のHTTPサーバーから資材を配布し、`bash setup.sh "$asset_url" http://localhost:18043` のように第2引数でLearnHouseのオリジンを指定できます。別のオリジンを使うときは、先に既存環境を停止し、`LEARNHOUSE_JUDGE0_DIR` と `COMPOSE_PROJECT_NAME` をそれぞれ別の値にしてください。
 
