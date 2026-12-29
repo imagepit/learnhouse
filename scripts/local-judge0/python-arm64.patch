@@ -97,7 +97,7 @@
 @@ -143,2 +198,2 @@
 -    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{Config::MAX_MEMORY_LIMIT} \
 -    -f #{Config::MAX_MAX_FILE_SIZE} \
-+    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}1024000 \
++    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{submission.language_id == 60 ? 2048000 : 1024000} \
 +    -f #{submission.language_id == 51 ? 32768 : Config::MAX_MAX_FILE_SIZE} \
 @@ -150 +205 @@
 -    -- /bin/bash compile > #{compile_output_file} \
@@ -132,7 +132,7 @@
 +      cpu_time_limit = [[cpu_time_limit, 0.001].max, 2].min
 +      cpu_extra_time = 0
 +      wall_time_limit = [wall_time_limit, 4].min
-+      memory_limit = [memory_limit, 1024000].min
++      memory_limit = submission.language_id == 60 ? 2048000 : [memory_limit, 1024000].min # Go reserves about 700 MiB at startup.
 +      limits = submission.language_id == 74 ? "-p#{[submission.max_processes_and_or_threads, 16].min}" : compiled_limits
 +      shell = compiled_shell
 +      run_command = compiled_program
