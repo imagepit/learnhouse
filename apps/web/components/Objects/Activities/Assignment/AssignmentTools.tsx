@@ -283,7 +283,9 @@ export default function AssignmentTools(props: {
                 defaultValue:
                   'Your work will be handed in to your teacher. It is not graded.',
               })
-            : t('assignments.submit_assignment_confirm')
+            : canReopenSubmission({ status: 'SUBMITTED', pastDue: false, tasks })
+              ? t('assignments.reopen.submit_confirm')
+              : t('assignments.submit_assignment_confirm')
         }
         dialogTitle={
           isUngradedAssignment
