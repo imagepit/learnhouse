@@ -52,6 +52,20 @@
   padding: 0.5rem 0.75rem;
   line-height: 1.65;
 }
+/* 上流の表の枠線は .ProseMirror の中（レッスン本文）だけに付く。課題の画面の表も、本文と同じ見た目にする。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown:not(.ProseMirror *) table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown:not(.ProseMirror *) :is(th, td) {
+  border: 1px solid rgb(139 139 139 / 0.4);
+  vertical-align: top;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown:not(.ProseMirror *) th {
+  background-color: rgb(217 217 217 / 0.4);
+  font-weight: bold;
+  text-align: start;
+}
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown li + li { margin-block-start: 0.25rem; }
 /* ファイルツリーは箇条書きではない。上流の .ProseMirror ul が付ける「•」と左の余白を打ち消す。 */
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-file-tree ul {
