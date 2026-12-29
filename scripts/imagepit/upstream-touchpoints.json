@@ -1574,6 +1574,10 @@
     {
       "path": "apps/web/tests/imagepit-resubmission.test.mjs",
       "feature": "提出のやり直し"
+    },
+    {
+      "path": "apps/web/tests/imagepit-upload-error.test.mjs",
+      "feature": "提出のやり直し"
     }
   ]
 }

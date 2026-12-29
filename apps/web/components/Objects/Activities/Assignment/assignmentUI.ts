@@ -18,6 +18,17 @@ export function canReopenSubmission({ status, ungraded, pastDue, tasks }: {
     Array.isArray(tasks) && tasks.some(task => task.assignment_type === 'FILE_SUBMISSION')
 }
 
+/** The learner's message for a refused file. The server's own text is English. */
+export function uploadErrorKey({ status, data }: { status?: number; data?: any }): string {
+  const reason = status === 413 ? 'too_large'
+    : status === 415
+      ? String(data?.detail).includes('corrupted') ? 'corrupted' : 'type_not_allowed'
+      : status === 429 ? 'too_many'
+        : status === 403 && String(data?.detail).includes('deadline') ? 'past_due'
+          : 'failed'
+  return `assignments.upload_error.${reason}`
+}
+
 export function hasCodeBlankTasks(tasks: readonly { contents?: { format?: string } }[] | undefined): boolean {
   return Array.isArray(tasks) && tasks.some(task => task.contents?.format === 'code_blanks')
 }

@@ -173,6 +173,14 @@
     }
   },
   "assignments": {
+    "upload_error": {
+      "corrupted": "Impossible d'ouvrir ce fichier. Il est endommagé ou son extension ne correspond pas à son contenu. Recréez-le, puis choisissez-le à nouveau.",
+      "type_not_allowed": "Ce type de fichier n'est pas accepté. Choisissez le type demandé dans le devoir.",
+      "too_large": "Ce fichier est trop volumineux. La limite est de 50 Mo (200 Mo pour la vidéo et l’audio).",
+      "too_many": "Trop de fichiers envoyés en peu de temps. Patientez, puis choisissez à nouveau le fichier.",
+      "past_due": "La date limite est dépassée : vous ne pouvez plus envoyer de fichier.",
+      "failed": "L'envoi a échoué. Vérifiez votre connexion et choisissez à nouveau le fichier."
+    },
     "reopen": {
       "submit_confirm": "Envoyer votre devoir ? Vous pourrez encore le modifier tant que la correction n'a pas commencé.",
       "button": "Modifier mon envoi",

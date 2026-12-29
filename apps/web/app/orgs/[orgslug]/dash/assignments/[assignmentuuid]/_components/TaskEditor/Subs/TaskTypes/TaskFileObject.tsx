@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query/keys';
 import { applyManualGrade } from './applyManualGrade';
-import { canReopenSubmission } from '@components/Objects/Activities/Assignment/assignmentUI';
+import { canReopenSubmission, uploadErrorKey } from '@components/Objects/Activities/Assignment/assignmentUI';
 import { isAssignmentPastDue } from '@components/Objects/Activities/Assignment/AssignmentStudentActivity';
 
 type FileSchema = {
@@ -149,22 +149,32 @@ export default function TaskFileObject({ view, user_id, assignmentTaskUUID, onGr
         }
 
         const file = event.target.files[0]
+        if (!file) return
+        // Picking a rebuilt file with the same name must fire a change again.
+        event.target.value = ''
 
-        setLocalUploadFile(file)
+        setError(null)
         setIsLoading(true)
-        const res = await updateSubFile(
-            file,
-            assignmentTask.assignment_task_uuid,
-            assignment.assignment_object.assignment_uuid,
-            access_token
-        )
+        let res: any
+        try {
+            res = await updateSubFile(
+                file,
+                assignmentTask.assignment_task_uuid,
+                assignment.assignment_object.assignment_uuid,
+                access_token
+            )
+        } catch {
+            res = { success: false }
+        }
 
         // wait for 1 second to show loading animation
         await new Promise((r) => setTimeout(r, 1500))
         if (res.success === false) {
-            setError(res.data.detail)
+            setError(t(uploadErrorKey(res)))
             setIsLoading(false)
         } else {
+            // Only now: a refused file must not be listed as uploaded.
+            setLocalUploadFile(file)
             assignmentTaskStateHook({ type: 'reload' })
             // Only the file uuid comes back from this endpoint: it uploads the
             // file and does NOT create/return a submission row. Reading
