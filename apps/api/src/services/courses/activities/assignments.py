@@ -66,7 +66,7 @@ from src.security.rbac import (
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.access import verify_activity_reader_access
 from src.services.courses.activities.activities import outline_quiz_binding
-from src.services.courses.activities import code_blanks, code_blanks_judge0
+from src.services.courses.activities import code_blanks, code_blanks_judge0, java_zip
 from src.services.courses.activities.uploads.sub_file import upload_submission_file
 from src.services.courses.activities.uploads.tasks_ref_files import (
     upload_reference_file,
@@ -255,6 +255,8 @@ def _strip_answer_key(contents, keep_answer_keys: bool = False):
         return contents
     if code_blanks.is_code_blanks(contents):
         return code_blanks.public_definition(contents)
+    if java_zip.is_java_zip(contents):
+        return java_zip.public_definition(contents)
     c = copy.deepcopy(contents)
 
     # Stamp the resolved quiz response mode onto this COPY before anything is
@@ -1758,6 +1760,10 @@ async def create_assignment_task(
         assignment_task_object.contents = code_blanks.validate_definition(
             assignment_task_object.contents, assignment_task_object.max_grade_value
         )
+    elif java_zip.is_java_zip(assignment_task_object.contents):
+        if assignment_task_object.assignment_type != AssignmentTaskTypeEnum.FILE_SUBMISSION:
+            raise HTTPException(422, "Java ZIP checks require a file submission task.")
+        assignment_task_object.contents = java_zip.validate_definition(assignment_task_object.contents)
     assignment_task = AssignmentTask(**assignment_task_object.model_dump())
 
     assignment_task.assignment_task_uuid = str(f"assignmenttask_{uuid4()}")
@@ -2168,6 +2174,19 @@ async def update_assignment_task(
             )
             assignment_task_object.contents = code_blanks.validate_definition(
                 new_contents, new_max, assignment_task.contents
+            )
+
+    new_contents = (
+        assignment_task.contents if assignment_task_object.contents is None
+        else assignment_task_object.contents
+    )
+    if java_zip.is_java_zip(new_contents):
+        new_type = assignment_task_object.assignment_type or assignment_task.assignment_type
+        if new_type != AssignmentTaskTypeEnum.FILE_SUBMISSION:
+            raise HTTPException(422, "Java ZIP checks require a file submission task.")
+        if assignment_task_object.contents is not None:
+            assignment_task_object.contents = java_zip.validate_definition(
+                new_contents, assignment_task.contents
             )
 
     # A change to how a task is scored (its type, its answer key/definition, or
@@ -2701,6 +2720,10 @@ async def handle_assignment_task_submission(
     previous_payload = (
         assignment_task_submission.task_submission if assignment_task_submission else None
     )
+    if assignment_task.assignment_type == AssignmentTaskTypeEnum.FILE_SUBMISSION:
+        assignment_task_submission_object.task_submission = java_zip.keep_server_result(
+            assignment_task_submission_object.task_submission, previous_payload
+        )
     if code_blanks.is_code_blanks(assignment_task.contents) or code_blanks.is_code_blanks(previous_payload):
         if not is_instructor and assignment_task_submission and assignment_task_submission.user_id != submitter.id:
             raise HTTPException(403, "You can only update your own submissions.")
@@ -3125,6 +3148,10 @@ async def update_assignment_task_submission(
         or code_blanks.is_code_blanks(assignment_task_submission_object.task_submission)
     ):
         raise HTTPException(409, "Use the assignment task submission endpoint for code blanks.")
+    if assignment_task.assignment_type == AssignmentTaskTypeEnum.FILE_SUBMISSION:
+        assignment_task_submission_object.task_submission = java_zip.keep_server_result(
+            assignment_task_submission_object.task_submission, assignment_task_submission.task_submission
+        )
 
     # Update only the fields that were passed in
     for var, value in vars(assignment_task_submission_object).items():
@@ -3254,6 +3281,81 @@ async def delete_assignment_task_submission(
 
 
 ## > Assignments Submissions CRUD
+
+
+async def _check_java_zips(
+    assignment, course, activity, assignment_tasks, user_submission, db_session: AsyncSession
+) -> set[int]:
+    """Check the handed-in Java ZIP files and store each score with its result.
+
+    Returns the ids of the tasks that got a score. A task without one waits for
+    a teacher. The programs run without an open transaction, so the attempt and
+    the files are compared again before anything is written.
+    """
+    from src.services.ai.grading.material import submission_file_key
+    from src.services.ai.rag.formats import is_safe_file_name
+    from src.services.courses.transfer.storage_utils import read_file_content
+
+    tasks = {task.id: task for task in assignment_tasks if java_zip.is_java_zip(task.contents)}
+    if not tasks:
+        return set()
+    user_id, attempt = user_submission.user_id, user_submission.attempt_number
+    query = select(AssignmentTaskSubmission).where(
+        AssignmentTaskSubmission.user_id == user_id,
+        AssignmentTaskSubmission.assignment_task_id.in_(list(tasks)),  # type: ignore[attr-defined]
+    )
+    org_uuid = (await db_session.execute(
+        select(Organization.org_uuid).where(Organization.id == course.org_id)
+    )).scalar_one()
+    files = {
+        row.assignment_task_id: (row.task_submission or {}).get("fileUUID")
+        for row in (await db_session.execute(query)).scalars().all()
+    }
+    jobs = {
+        task_id: (
+            submission_file_key(
+                org_uuid, course.course_uuid, activity.activity_uuid,
+                assignment.assignment_uuid, tasks[task_id].assignment_task_uuid, name,
+            ),
+            copy.deepcopy(tasks[task_id].contents),
+            int(tasks[task_id].max_grade_value or 0),
+        )
+        for task_id, name in files.items()
+        if isinstance(name, str) and is_safe_file_name(name)
+    }
+    if not jobs:
+        return set()
+    await db_session.commit()
+
+    async def run(key, contents, max_grade):
+        try:
+            raw = await asyncio.to_thread(read_file_content, key)
+        except Exception as exc:
+            logger.warning("Java ZIP could not be read (%s)", type(exc).__name__)
+            raw = None
+        return await java_zip.check(raw, contents, max_grade)
+
+    results = dict(zip(jobs, await asyncio.gather(*(run(*job) for job in jobs.values()))))
+
+    await db_session.refresh(user_submission, with_for_update=True)
+    if (user_submission.submission_status != AssignmentUserSubmissionStatus.SUBMITTED
+            or user_submission.attempt_number != attempt):
+        await db_session.commit()
+        return set()
+    graded = set()
+    rows = (await db_session.execute(query.execution_options(populate_existing=True))).scalars().all()
+    for row in rows:
+        result = results.get(row.assignment_task_id)
+        payload = row.task_submission or {}
+        if result is None or row.manually_graded or payload.get("fileUUID") != files[row.assignment_task_id]:
+            continue
+        row.task_submission = {**payload, java_zip.RESULT: result}
+        if result["status"] == "graded":
+            row.grade = result["grade"]
+            graded.add(row.assignment_task_id)
+        db_session.add(row)
+    await db_session.commit()
+    return graded
 
 
 async def create_assignment_submission(
@@ -3542,7 +3644,8 @@ async def create_assignment_submission(
 
     # Auto-grading path: if the teacher enabled auto_grading on this assignment
     # AND every task is in AUTO_GRADABLE_TASK_TYPES (explicit allow-list;
-    # FILE_SUBMISSION and OTHER are deliberately excluded), compute the grade
+    # OTHER is deliberately excluded, and FILE_SUBMISSION counts only after a
+    # Java ZIP check gave it a score), compute the grade
     # now and flip the submission to GRADED. The student's per-task submissions
     # already exist at this point because they were persisted as the student
     # worked through the tasks; we just sum them and run them through the
@@ -3553,11 +3656,17 @@ async def create_assignment_submission(
     # block entirely and the row stays SUBMITTED. create/update_assignment
     # already force auto_grading off alongside `ungraded`; this second check
     # covers rows written by anything that bypassed them.
+    checked_zips: set[int] = set()
+    if won_insert and not assignment.ungraded:
+        checked_zips = await _check_java_zips(
+            assignment, course, activity, assignment_tasks, assignment_user_submission, db_session
+        )
     if assignment.auto_grading and not assignment.ungraded:
         assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
 
         all_auto_gradable = bool(assignment_tasks) and all(
-            t.assignment_type in AUTO_GRADABLE_TASK_TYPES for t in assignment_tasks
+            t.assignment_type in AUTO_GRADABLE_TASK_TYPES or t.id in checked_zips
+            for t in assignment_tasks
         )
 
         if all_auto_gradable:
@@ -3583,6 +3692,7 @@ async def create_assignment_submission(
         not assignment.ungraded
         and assignment.ai_grading_mode == AIGradingModeEnum.AUTO
         and not handed_in_blanks
+        and not any(java_zip.is_java_zip(task.contents) for task in assignment_tasks)
         and assignment_user_submission.submission_status != AssignmentUserSubmissionStatus.GRADED
     ):
         from src.services.courses.activities.assignment_ai_grading import schedule_auto_ai_grading
@@ -4383,6 +4493,14 @@ async def _apply_grade_and_finalize(
             if auto_graded:
                 return {"finalized": False, "reason": "code_unverifiable"}
             raise HTTPException(409, "Manually score the pending code blank tasks before finalizing.")
+    # A ZIP that could not be checked must not become a silent zero.
+    if any(
+        java_zip.awaits_teacher(ts.task_submission) and not ts.manually_graded
+        for ts in task_submissions_by_task_id.values()
+    ):
+        if auto_graded:
+            return {"finalized": False, "reason": "java_zip_unverifiable"}
+        raise HTTPException(409, "Manually score the Java ZIP tasks that could not be checked before finalizing.")
 
     regrading = auto_graded and assignment_user_submission.submission_status == AssignmentUserSubmissionStatus.GRADED
     if regrading:

@@ -9,7 +9,7 @@ from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 from fastapi import HTTPException
 from src.db.courses.assignments import AssignmentCreate, AssignmentTaskCreate
-from src.services.courses.activities import code_blanks
+from src.services.courses.activities import code_blanks, java_zip
 
 from . import package_export as schema
 from .package_assets import ACTIVITY_DIR, _MEDIA_NODES, check_embedded, component, markdown_images, parse_reference
@@ -138,6 +138,11 @@ class _References:
                     code_blanks.validate_definition(task["contents"], task["max_grade_value"])
                 except HTTPException:
                     raise PackageError("invalid_definition", loc) from None
+            if java_zip.is_java_zip(task["contents"]):
+                try:
+                    java_zip.validate_definition(task["contents"])
+                except HTTPException:
+                    raise PackageError("invalid_definition", loc) from None
             self.file(task["reference_file"])
         instructions = assignment["ai_grading_task_instructions"] or {}
         _ensure(set(instructions) <= tasks.keys(), path)
@@ -244,7 +249,7 @@ def _review(course):
             if assignment["ai_grading_mode"] not in ("OFF", None):
                 note("ai_grading", **pos)
             code = any(t["assignment_type"] == "CODE" for t in assignment["tasks"])
-            if code:
+            if code or any(java_zip.is_java_zip(t["contents"]) for t in assignment["tasks"]):
                 note("external_grading", **pos)
             if assignment["auto_grading"] and (code or assignment["ungraded"]):
                 note("auto_grading", **pos)

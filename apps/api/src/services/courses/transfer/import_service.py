@@ -52,7 +52,7 @@ from src.security.features_utils.plan_check import get_org_plan
 from src.security.features_utils.plans import is_feature_enabled_for_plan
 from src.security.features_utils.usage import check_limits_with_usage, increase_feature_usage
 from src.services.ai.rag.queue import enqueue_course
-from src.services.courses.activities import code_blanks
+from src.services.courses.activities import code_blanks, java_zip
 from src.security.auth import resolve_acting_user_id
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
@@ -1544,6 +1544,13 @@ async def _import_assignment(
             # Imported tasks start a new version history, even for identical courses.
             try:
                 contents = code_blanks.validate_definition(contents, max_grade)
+            except HTTPException as exc:
+                raise _InvalidCodeBlanks(422, exc.detail) from exc
+        if java_zip.is_java_zip(contents):
+            if task_type != AssignmentTaskTypeEnum.FILE_SUBMISSION:
+                raise _InvalidCodeBlanks(422, "Java ZIP checks require a file submission task.")
+            try:
+                contents = java_zip.validate_definition(contents)
             except HTTPException as exc:
                 raise _InvalidCodeBlanks(422, exc.detail) from exc
         reference_file = task.get("reference_file")

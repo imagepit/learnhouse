@@ -51,7 +51,7 @@
       "path": "apps/api/src/services/courses/activities/assignment_ai_grading.py",
       "feature": "TypeScriptのコード穴埋め",
       "category": "挙動の変更",
-      "reason": "設問か提出に穴埋めが含まれる場合、AI採点の実行と下書きの適用を拒否する。講師が採点案を確定した経路を同じ判定に接続"
+      "reason": "設問か提出に穴埋めが含まれる場合、AI採点の実行と下書きの適用を拒否する。講師が採点案を確定した経路を同じ判定に接続。JavaのZIPの採点定義がある課題も拒否する"
     },
     {
       "path": "apps/api/src/services/courses/certifications.py",
@@ -207,7 +207,7 @@
       "path": "apps/api/src/services/courses/transfer/import_service.py",
       "feature": "Outline画像配信",
       "category": "挙動の変更",
-      "reason": "コースインポート時にOutline画像参照を保持し、ZIPの画像登録情報を除外する。コード穴埋めの定義を再検証し、版を再生成する"
+      "reason": "コースインポート時にOutline画像参照を保持し、ZIPの画像登録情報を除外する。コード穴埋めとJavaのZIPの採点定義を再検証し、版を再生成する"
     },
     {
       "path": "apps/api/src/tests/courses/test_activity_metadata.py",
@@ -292,6 +292,12 @@
       "feature": "記述式の複数行回答",
       "category": "差し込み口",
       "reason": "手動採点の短答設問で複数行入力を切り替える。同じ設問のタイトル更新時は未保存の設定を保持し、設定解除後も下書きと提出済み回答の改行を保つ"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskFileObject.tsx",
+      "feature": "JavaのZIP提出の自動採点",
+      "category": "挙動の変更",
+      "reason": "ZIPで提出されたJavaの採点結果を、受講者と講師の画面に表示する"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskFormObject.tsx",
@@ -936,6 +942,14 @@
     {
       "path": "apps/api/src/services/courses/activities/code_blanks.py",
       "feature": "課題のひな型・空欄・版の検証と復元"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/java_zip.py",
+      "feature": "JavaのZIP提出の採点定義・ZIPの読み取り・結果の判定"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_java_zip.py",
+      "feature": "JavaのZIP提出の採点・秘匿・採点待ちの検証"
     },
     {
       "path": "apps/api/src/services/courses/activities/code_blanks_judge0.py",

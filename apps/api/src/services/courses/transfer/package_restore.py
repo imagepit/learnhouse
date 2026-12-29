@@ -27,7 +27,7 @@ from src.db.courses.peer_reviews import AssignmentPeerReviewSettings, PeerReview
 from src.db.courses.translations import ActivityTranslation, ChapterTranslation, CourseTranslation
 from src.db.organizations import Organization
 from src.db.resource_authors import ResourceAuthor, ResourceAuthorshipEnum, ResourceAuthorshipStatusEnum
-from src.services.courses.activities import code_blanks
+from src.services.courses.activities import code_blanks, java_zip
 from src.services.courses.activities.assignments import _validate_assignment_markdown, _validate_question_markdown
 from src.services.courses.activities.peer_review import _check_samples
 from src.services.courses.imagepit_completion import stage_policy
@@ -260,6 +260,10 @@ def _task_contents(task: dict, ids: dict) -> None:
         for test in content["test_cases"]:
             test["id"] = _new_id(ids, (scope, "test", test["id"]))
         content.update(code_blanks.validate_definition(content, task["max_grade_value"]))
+    if java_zip.is_java_zip(content):
+        if kind != AssignmentTaskTypeEnum.FILE_SUBMISSION:
+            raise PackageError("invalid_definition", "assignment.tasks")
+        content.update(java_zip.validate_definition(content))
 
 
 def _peer_settings(peer: dict, ids: dict[str, str]) -> dict:

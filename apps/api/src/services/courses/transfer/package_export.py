@@ -24,6 +24,7 @@ from src.db.courses.imagepit_completion import CourseCompletionRule
 from src.db.courses.peer_reviews import AssignmentPeerReviewSettings
 from src.db.courses.translations import ActivityTranslation, ChapterTranslation, CourseTranslation
 from src.db.organizations import Organization
+from src.services.courses.activities import java_zip
 from src.services.courses.activities.comment_marks import strip_comment_marks
 from src.services.courses.translations.assignments import content_strings
 from src.services.courses.translations.content import apply_segments, current_translations, iter_segments
@@ -72,7 +73,7 @@ _ACTIVITY_TYPES = {
 }
 _BLOCK_TYPES = {"BLOCK_IMAGE", "BLOCK_AUDIO", "BLOCK_VIDEO", "BLOCK_DOCUMENT_PDF"}
 _TASK_FIELDS = {
-    "FILE_SUBMISSION": ("instructions", "allowed_file_types", "max_file_size"),
+    "FILE_SUBMISSION": (*java_zip.FILE_FIELDS, *java_zip.DEFINITION_FIELDS),
     "SHORT_ANSWER": ("imagepit_multiline", "prompt", "correct_answers", "match_mode", "explanation"),
     "NUMBER_ANSWER": ("prompt", "correct_value", "tolerance", "unit", "explanation"),
     "QUIZ": ("questions", "grading_mode", "explanation"),
@@ -197,6 +198,13 @@ def _task_definition(task, location):
                 ("id", "label", "stdin", "expectedStdout", "expected_stdout", "hidden", "weight"),
                 location,
             )
+    if kind == "FILE_SUBMISSION" and "format" in contents:
+        if contents["format"] != java_zip.FORMAT:
+            raise PackageError("unsupported_task", location)
+        contents["support_files"] = _definition_items(contents["support_files"], ("path", "content"), location)
+        contents["test_cases"] = _definition_items(
+            contents["test_cases"], ("id", "label", "stdin", "expectedStdout", "weight"), location
+        )
     result["contents"] = _document(contents)
     return result
 

@@ -6,7 +6,7 @@ import { useOrg } from '@components/Contexts/OrgContext';
 import AssignmentBoxUI from '@components/Objects/Activities/Assignment/AssignmentBoxUI'
 import { getAssignmentTask, getAssignmentTaskSubmissionsUser, handleAssignmentTaskSubmission, updateSubFile } from '@services/courses/assignments';
 import { getTaskFileSubmissionDir } from '@services/media/media';
-import { Cloud, DownloadSimple, File as FileIcon, Info, CircleNotch, Lock, CloudArrowUp } from '@phosphor-icons/react'
+import { CheckCircle, Cloud, DownloadSimple, XCircle, File as FileIcon, Info, CircleNotch, Lock, CloudArrowUp } from '@phosphor-icons/react'
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast';
@@ -26,6 +26,60 @@ type TaskFileObjectProps = {
     user_id?: string;
     onGraded?: () => void;
 };
+
+type JavaZipCheck = {
+    status: 'graded' | 'pending';
+    reason?: string;
+    files?: string[];
+    diagnostics?: string;
+    cases?: { id: string; label: string; outcome: string }[];
+};
+
+/** What the server found when it compiled and ran the handed-in ZIP. */
+function JavaZipResult({ check }: { check?: JavaZipCheck }) {
+    const { t } = useTranslation()
+    if (!check) return null
+    const cases = check.cases ?? []
+    const passed = cases.filter((item) => item.outcome === 'passed').length
+    return (
+        <section aria-label={t('java_zip.title')} className='space-y-2 rounded-xl border border-neutral-200 bg-white p-4 text-start text-sm text-neutral-800'>
+            <p className='font-semibold'>
+                {check.status === 'pending'
+                    ? t('java_zip.pending')
+                    : check.reason
+                        ? t(`java_zip.reason.${check.reason}`)
+                        : t('java_zip.summary', { passed, total: cases.length })}
+            </p>
+            {!!check.files?.length && (
+                <ul className='list-disc ps-5 font-mono text-xs'>
+                    {check.files.map((file) => <li key={file}>{file}</li>)}
+                </ul>
+            )}
+            {check.diagnostics && (
+                <pre className='max-h-72 overflow-auto rounded-lg bg-neutral-50 p-3 font-mono text-xs leading-relaxed'>{check.diagnostics}</pre>
+            )}
+            {cases.length > 0 && (
+                <ul className='space-y-1.5'>
+                    {cases.map((item) => {
+                        const ok = item.outcome === 'passed'
+                        const Icon = ok ? CheckCircle : XCircle
+                        return (
+                            <li key={item.id} className='flex items-start gap-2'>
+                                <Icon size={18} weight='fill' aria-hidden='true' className={`mt-0.5 flex-none ${ok ? 'text-emerald-600' : 'text-rose-600'}`} />
+                                <span className='min-w-0'>
+                                    {item.label}
+                                    <span className={`ms-2 text-xs font-semibold ${ok ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                        {t(`java_zip.outcome.${item.outcome}`)}
+                                    </span>
+                                </span>
+                            </li>
+                        )
+                    })}
+                </ul>
+            )}
+        </section>
+    )
+}
 
 export default function TaskFileObject({ view, user_id, assignmentTaskUUID, onGraded }: TaskFileObjectProps) {
     const { t } = useTranslation()
@@ -312,6 +366,7 @@ export default function TaskFileObject({ view, user_id, assignmentTaskUUID, onGr
                                 : t('dashboard.assignments.submissions.download_to_grade', { defaultValue: 'Please download the file and grade it manually, then input the grade above' })}
                         </p>
                     </div>
+                    <JavaZipResult check={userSubmissionObject?.task_submission?.auto_check} />
                     {userSubmissions.fileUUID && !isLoading && assignmentTaskUUID && (
                         <Link
                             href={getTaskFileSubmissionDir(org?.org_uuid, assignment.course_object.course_uuid, assignment.activity_object.activity_uuid, assignment.assignment_object.assignment_uuid, assignmentTaskUUID, userSubmissions.fileUUID)}
@@ -396,6 +451,9 @@ export default function TaskFileObject({ view, user_id, assignmentTaskUUID, onGr
                                 <span className='text-xs text-neutral-500'>{t('dashboard.assignments.editor.task_editor.general.allowed_formats')}</span>
                             </button>
                         )}
+
+                        {/* Read the shared cache: hydration runs once, before the hand-in is checked. */}
+                        <JavaZipResult check={assignmentTaskUUID ? taskSubmissionsMap?.[assignmentTaskUUID]?.task_submission?.auto_check : undefined} />
 
                         {!access_token && (
                             <p className='flex items-center gap-1.5 text-xs font-medium text-amber-700'>
