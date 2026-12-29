@@ -128,6 +128,7 @@ check_submission 'TypeScript execution' '{"language_id":74,"source_code":"const 
 check_submission 'TypeScript type checking' '{"language_id":74,"source_code":"const answer: number = \"wrong\"; console.log(answer);"}' 6 'TS2322:'
 check_submission 'Java execution' '{"language_id":62,"source_code":"class Main { public static void main(String[] args) { System.out.println(42); } }"}' 3
 check_submission 'Java type checking' '{"language_id":62,"source_code":"class Main { public static void main(String[] args) { int x = \"wrong\"; } }"}' 6 'incompatible types'
+check_submission 'Java database (H2)' '{"language_id":62,"source_code":"import java.sql.*; class Main { public static void main(String[] args) throws SQLException { try (var c = DriverManager.getConnection(\"jdbc:h2:mem:check\"); var s = c.createStatement(); var r = s.executeQuery(\"SELECT 42\")) { r.next(); System.out.println(r.getInt(1)); } } }"}' 3
 check_submission 'Go execution' '{"language_id":60,"source_code":"package main\nimport \"fmt\"\nfunc main() { fmt.Println(42) }"}' 3
 check_submission 'Go type checking' '{"language_id":60,"source_code":"package main\nfunc main() { var x int = \"wrong\"; _ = x }"}' 6 'cannot use'
 check_submission 'Rust execution' '{"language_id":73,"source_code":"fn main() { println!(\"42\"); }"}' 3

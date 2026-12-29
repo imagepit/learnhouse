@@ -356,6 +356,9 @@ test('実機のAPIから上限を指定しても言語ごとの実行制限が�
   const goLimit = await result(60, 'package main\nimport ("os"; "syscall")\nfunc main() { var r syscall.Rlimit; if syscall.Getrlimit(syscall.RLIMIT_AS, &r) != nil || r.Cur != 2048000*1024 { os.Exit(1) } }', { memory_limit: 1024000 })
   expect(goLimit.status.id).toBe(3)
 
+  const h2 = await result(62, 'class Main { public static void main(String[] args) throws Exception { try (var c = java.sql.DriverManager.getConnection("jdbc:h2:mem:check"); var r = c.createStatement().executeQuery("SELECT 42")) { r.next(); if (r.getInt(1) != 42) System.exit(1); } } }')
+  expect(h2.status.id, h2.stderr ?? '').toBe(3)
+
   const unsupported = await result(50, 'int main(void) { return 0; }')
   expect(unsupported).toMatchObject({
     status: { id: 13 }, time: null, wall_time: null,

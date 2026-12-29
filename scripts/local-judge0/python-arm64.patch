@@ -60,7 +60,7 @@
 +  def compiled_program
 +    case submission.language_id
 +    when 74 then "UV_THREADPOOL_SIZE=1 exec #{native_node} script.js"
-+    when 62 then "exec #{NATIVE}/java/bin/java #{JAVA_OPTIONS.join(' ')} Main"
++    when 62 then "exec #{NATIVE}/java/bin/java #{JAVA_OPTIONS.join(' ')} -cp .:#{NATIVE}/java/h2.jar Main"
 +    when 60, 73 then "exec ./main"
 +    when 51 then "#{DOTNET} exec --runtimeconfig #{NATIVE}/dotnet/main.runtimeconfig.json main.dll"
 @@ -126,0 +162 @@
