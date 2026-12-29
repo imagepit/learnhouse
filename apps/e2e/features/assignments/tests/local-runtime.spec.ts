@@ -19,11 +19,46 @@ const publicTest = { stdin: '21', expectedStdout: '42' }
 const python = 'print(int(input()) * 2)'
 const typescript = 'const n: number = Number(require("node:fs").readFileSync(0, "utf8")); console.log(n * 2);'
 
+const compiled = [
+  {
+    language: 'Java', id: 62,
+    source: 'class Main { public static void main(String[] args) { int n = new java.util.Scanner(System.in).nextInt(); System.out.println(n * 2); } }',
+    typeError: 'class Main { public static void main(String[] args) { int 答え = "違います"; } }',
+    runtimeError: 'class Main { public static void main(String[] args) { throw new RuntimeException(); } }',
+    loop: 'class Main { public static void main(String[] args) { while (true) {} } }',
+    network: 'class Main { public static void main(String[] args) throws Exception { new java.net.Socket("1.1.1.1", 443); } }',
+  },
+  {
+    language: 'Go', id: 60,
+    source: 'package main\nimport "fmt"\nfunc main() { var n int; fmt.Scan(&n); fmt.Println(n * 2) }',
+    typeError: 'package main\nfunc main() { var x int = "wrong"; _ = x }',
+    runtimeError: 'package main\nfunc main() { panic("example") }',
+    loop: 'package main\nfunc main() { for {} }',
+    network: 'package main\nimport "net"\nfunc main() { if _, err := net.Dial("tcp", "1.1.1.1:443"); err != nil { panic(err) } }',
+  },
+  {
+    language: 'Rust', id: 73,
+    source: 'fn main() { let mut s = String::new(); std::io::stdin().read_line(&mut s).unwrap(); let n: i32 = s.trim().parse().unwrap(); println!("{}", n * 2); }',
+    typeError: 'fn main() { let x: i32 = "wrong"; }',
+    runtimeError: 'fn main() { panic!("example"); }',
+    loop: 'fn main() { loop { std::hint::spin_loop() } }',
+    network: 'fn main() { std::net::TcpStream::connect("1.1.1.1:443").unwrap(); }',
+  },
+  {
+    language: 'C#', id: 51,
+    source: 'using System; class Program { static void Main() { int n = int.Parse(Console.ReadLine()); Console.WriteLine(n * 2); } }',
+    typeError: 'int x = "wrong";',
+    runtimeError: 'throw new System.Exception("example");',
+    loop: 'while (true) {}',
+    network: 'new System.Net.Sockets.TcpClient("1.1.1.1", 443);',
+  },
+]
+
 function codeTask(title: string, languageId: number, opts: Parameters<typeof TaskContents.code>[2] = {}): TaskSpec {
   return {
     title,
     assignment_type: 'CODE',
-    contents: TaskContents.code(languageId, languageId === 71 ? python : typescript, opts),
+    contents: TaskContents.code(languageId, languageId === 71 ? python : compiled.find(item => item.id === languageId)?.source ?? typescript, opts),
   }
 }
 
@@ -120,7 +155,7 @@ test('接続拒否、Pythonのみの環境、コンパイル不能を区別し�
 
   loopback.setMode('unsupported')
   await assignment.connectLocal(fakeKey)
-  await expect(page.getByText('This local Judge0 does not support the selected language.', { exact: true })).toBeVisible()
+  await expect(page.getByText('This local Judge0 does not support the selected language. Run the latest setup script again.', { exact: true })).toBeVisible()
   expect(loopback.sent).toEqual([])
 
   loopback.setMode('compile')
@@ -189,7 +224,7 @@ test('片方を切断すると同じタブの両方の接続と進行中の実�
 
 test('実機のPythonとTypeScriptで公開テストとエラーを確認する', { tag: '@imagepit' }, async ({ page }) => {
   test.skip(process.env.E2E_LOCAL_JUDGE0 !== '1' || !process.env.E2E_LOCAL_JUDGE0_KEY,
-    'Apple Silicon と OrbStack の専用 Judge0 を構成し、E2E_LOCAL_JUDGE0 と実行キーを設定した場合に実行する')
+    'Apple Silicon と Docker Desktop または OrbStack の専用 Judge0 を構成し、E2E_LOCAL_JUDGE0 と実行キーを設定した場合に実行する')
   const key = process.env.E2E_LOCAL_JUDGE0_KEY!
 
   for (const [language, id] of [['Python', 71], ['TypeScript', 74]] as const) {
@@ -218,9 +253,46 @@ test('実機のPythonとTypeScriptで公開テストとエラーを確認する'
   }
 })
 
+for (const { language, id, source, typeError, runtimeError, loop } of compiled) {
+  test(`実機の${language}で正常出力・不一致・コンパイル失敗・実行時エラー・時間切れを区別する`, { tag: '@imagepit' }, async ({ page }, info) => {
+    const key = process.env.E2E_LOCAL_JUDGE0_KEY
+    test.skip(process.env.E2E_LOCAL_JUDGE0 !== '1' || !key, 'Requires the local Judge0 worker')
+    const { assignment } = await openAssignment(page, [codeTask(language, id, { publicTest })])
+    await assignment.connectLocal(key!)
+    await expect(page.getByText('Local language runtime is ready.', { exact: true })).toBeVisible()
+    await assignment.runCodeTests()
+    await assignment.expectLocalOutput('42')
+    const capture = (name: string) => page.screenshot({ path: info.outputPath(`local-${id}-${name}.png`), fullPage: true })
+    await capture('success')
+    await assignment.editCode(source.replace('n * 2', 'n * 2 - 1'))
+    await assignment.runCodeTests()
+    await assignment.expectLocalOutput('41')
+    await expect(page.getByText('The output did not match the expected result.', { exact: true })).toBeVisible()
+    await capture('mismatch')
+    if (id === 62) {
+      await assignment.editCode('class Main { public static void main(String[] args) { System.out.println("日本語の出力"); } }')
+      await assignment.runCodeTests()
+      await assignment.expectLocalOutput('日本語の出力')
+      await capture('utf8')
+    }
+    for (const [name, code, message] of [
+      ['compile', typeError, 'Compilation failed.'],
+      ['runtime', runtimeError, 'The program failed at runtime.'],
+      ['timeout', loop, 'Local execution reached its time limit.'],
+    ]) {
+      await assignment.editCode(code)
+      await assignment.runCodeTests()
+      await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 21_000 })
+      if (id === 62 && name === 'compile') await expect(page.locator('code').filter({ hasText: 'int 答え = "違います"' })).toBeVisible()
+      await capture(name)
+    }
+  })
+}
+
 test('実機のAPIから上限を指定しても言語ごとの実行制限が適用される', { tag: '@imagepit' }, async () => {
   test.skip(process.env.E2E_LOCAL_JUDGE0 !== '1' || !process.env.E2E_LOCAL_JUDGE0_KEY,
     '実機のJudge0を起動し、E2E_LOCAL_JUDGE0 と実行キーを設定した場合に実行する')
+  test.setTimeout(180_000)
   const headers = { 'X-Auth-Token': process.env.E2E_LOCAL_JUDGE0_KEY!, 'Content-Type': 'application/json' }
 
   function submit(language_id: number, source_code: string, limits: Record<string, number>) {
@@ -229,14 +301,14 @@ test('実機のAPIから上限を指定しても言語ごとの実行制限が�
     })
   }
 
-  type Result = { status: { id: number }; time: string | null; wall_time: string | null; message: string | null }
+  type Result = { status: { id: number }; time: string | null; wall_time: string | null; message: string | null; stderr: string | null }
   async function result(languageId: number, source: string, limits: Record<string, number> = {}) {
     const response = await submit(languageId, source, limits)
     expect(response.status).toBe(201)
     const { token } = await response.json() as { token: string }
     let finished: Result | undefined
     await expect.poll(async () => {
-      const poll = await fetch(`${endpoint}/submissions/${token}?fields=status,time,wall_time,message`, { headers })
+      const poll = await fetch(`${endpoint}/submissions/${token}?fields=status,time,wall_time,message,stderr`, { headers })
       expect(poll.status).toBe(200)
       const data = await poll.json() as Result
       if (data.status.id > 2) finished = data
@@ -269,9 +341,20 @@ test('実機のAPIから上限を指定しても言語ごとの実行制限が�
   expect(Number(python.time)).toBeGreaterThanOrEqual(1)
   expect(Number(python.time)).toBeLessThan(1.4)
 
+  for (const { language, id, loop, network } of compiled) {
+    const timed = await result(id, loop, { cpu_time_limit: 2, cpu_extra_time: 5 })
+    expect(timed.status.id, language).toBe(5)
+    expect(Number(timed.time), language).toBeGreaterThanOrEqual(2)
+    expect(Number(timed.time), language).toBeLessThan(2.4)
+    const blocked = await result(id, network)
+    expect([7, 8, 9, 10, 11, 12], language).toContain(blocked.status.id)
+    expect(blocked.stderr, language).toMatch(/network (?:is )?unreachable|networkunreachable/i)
+    console.log(`${language}: CPU ${timed.time}s, wall ${timed.wall_time}s, network status ${blocked.status.id}`)
+  }
+
   const unsupported = await result(50, 'int main(void) { return 0; }')
   expect(unsupported).toMatchObject({
     status: { id: 13 }, time: null, wall_time: null,
-    message: 'This local worker supports only Python (71) and TypeScript (74).',
+    message: 'This local worker supports only Python (71), TypeScript (74), Java (62), Go (60), Rust (73) and C# (51).',
   })
 })

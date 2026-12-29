@@ -9,7 +9,8 @@ Source revision: imagepit/design-system@8d0629a66b413a733993b9fe538a14e41b291508
   The Markdown tree uses the standard file row, status and directory views.
   The code view renders the highlighter's HAST with React and copies clean code.
   `language-icon.tsx` uses the design system's Lucide file glyphs and shares
-  that mapping with code headers.
+  that mapping with code headers. LearnHouse adds the JAVA and C# labels
+  and enables the C# grammar in `highlight.ts`.
 - `command-prompts.ts` comes from `packages/ui/src/internal`, with the command
   languages of `packages/md-react/src/exec-kind.ts`. `blocks.tsx` applies the
   command look of `packages/ui/src/exec-pair.tsx` to those languages.

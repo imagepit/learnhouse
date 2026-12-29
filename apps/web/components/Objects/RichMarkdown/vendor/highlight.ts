@@ -34,6 +34,7 @@ const LANGUAGES = [
   "go",
   "rust",
   "java",
+  "csharp",
   "dockerfile",
   "xml",
 ] as const;

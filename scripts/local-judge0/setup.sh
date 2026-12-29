@@ -12,8 +12,13 @@ if [[ ! $origin =~ ^(https://[[:alnum:].-]+(:[0-9]+)?|http://(127\.0\.0\.1|local
   echo "Provide the LearnHouse origin without a path." >&2
   exit 2
 fi
-if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || "$(docker info --format '{{.OperatingSystem}} {{.Architecture}}' 2>/dev/null)" != "OrbStack aarch64" ]]; then
-  echo "This bundle requires Apple Silicon macOS with OrbStack selected as the Docker engine." >&2
+if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
+  echo "This bundle requires an Apple Silicon Mac running Docker Desktop or OrbStack." >&2
+  exit 1
+fi
+engine=$(docker info --format '{{.OperatingSystem}} {{.Architecture}}' 2>/dev/null || true)
+if [[ $engine != "Docker Desktop aarch64" && $engine != "OrbStack aarch64" ]]; then
+  echo "Start Docker Desktop or OrbStack on your Apple Silicon Mac and select it as the Docker engine." >&2
   exit 1
 fi
 docker compose version >/dev/null
@@ -90,7 +95,7 @@ if ((attempt == 45)); then
 fi
 
 check_submission() {
-  local label=$1 payload=$2 expected_status=$3 submission job_id result status attempt
+  local label=$1 payload=$2 expected_status=$3 expected_error=${4:-} submission job_id result status attempt
   submission=$(curl -fsS --max-time 8 -H "X-Auth-Token: $key" -H 'Content-Type: application/json' \
     --data "$payload" "$endpoint/submissions?wait=false")
   job_id=$(printf '%s' "$submission" | plutil -extract token raw -o - -)
@@ -102,9 +107,11 @@ check_submission() {
     result=$(curl -fsS --max-time 4 -H "X-Auth-Token: $key" "$endpoint/submissions/$job_id?fields=status,stdout,compile_output")
     status=$(printf '%s' "$result" | plutil -extract status.id raw -o - -)
     if [[ $expected_status == 3 && $status == 3 && $(printf '%s' "$result" | plutil -extract stdout raw -o - -) == 42 ]]; then
+      echo "$label passed (status $status)."
       return 0
     fi
-    if [[ $expected_status == 6 && $status == 6 && $(printf '%s' "$result" | plutil -extract compile_output raw -o - -) == *'TS2322:'* ]]; then
+    if [[ $expected_status == 6 && $status == 6 && $(printf '%s' "$result" | plutil -extract compile_output raw -o - -) == *"$expected_error"* ]]; then
+      echo "$label passed (status $status)."
       return 0
     fi
     if [[ $status != 1 && $status != 2 ]]; then
@@ -118,5 +125,13 @@ check_submission() {
 
 check_submission Python '{"language_id":71,"source_code":"print(42)"}' 3
 check_submission 'TypeScript execution' '{"language_id":74,"source_code":"const answer: number = 42; console.log(answer);"}' 3
-check_submission 'TypeScript type checking' '{"language_id":74,"source_code":"const answer: number = \"wrong\"; console.log(answer);"}' 6
+check_submission 'TypeScript type checking' '{"language_id":74,"source_code":"const answer: number = \"wrong\"; console.log(answer);"}' 6 'TS2322:'
+check_submission 'Java execution' '{"language_id":62,"source_code":"class Main { public static void main(String[] args) { System.out.println(42); } }"}' 3
+check_submission 'Java type checking' '{"language_id":62,"source_code":"class Main { public static void main(String[] args) { int x = \"wrong\"; } }"}' 6 'incompatible types'
+check_submission 'Go execution' '{"language_id":60,"source_code":"package main\nimport \"fmt\"\nfunc main() { fmt.Println(42) }"}' 3
+check_submission 'Go type checking' '{"language_id":60,"source_code":"package main\nfunc main() { var x int = \"wrong\"; _ = x }"}' 6 'cannot use'
+check_submission 'Rust execution' '{"language_id":73,"source_code":"fn main() { println!(\"42\"); }"}' 3
+check_submission 'Rust type checking' '{"language_id":73,"source_code":"fn main() { let x: i32 = \"wrong\"; }"}' 6 'E0308'
+check_submission 'C# execution' '{"language_id":51,"source_code":"using System; class Program { static void Main() { int n = int.Parse(Console.ReadLine()); Console.WriteLine(n * 2); } }","stdin":"21"}' 3
+check_submission 'C# type checking' '{"language_id":51,"source_code":"int x = \"wrong\";"}' 6 'CS0029'
 printf 'Judge0 is ready at http://127.0.0.1:2358\nLocal run key: %s\n' "$key"

@@ -1,6 +1,17 @@
 export const LOCAL_PYTHON_LANGUAGE_ID = 71
 export const LOCAL_TYPESCRIPT_LANGUAGE_ID = 74
 
+export const localLanguageIds = {
+  python: LOCAL_PYTHON_LANGUAGE_ID,
+  typescript: LOCAL_TYPESCRIPT_LANGUAGE_ID,
+  java: 62,
+  go: 60,
+  rust: 73,
+  csharp: 51,
+} as const
+
+// Judge0 1.13.1 advertises its original versions even with the ARM64 worker.
+const compiledTimeouts = { checkTimeout: 15_000, runTimeout: 20_000 }
 const runtimes = {
   [LOCAL_PYTHON_LANGUAGE_ID]: {
     name: /^Python \(3\./,
@@ -11,8 +22,27 @@ const runtimes = {
   [LOCAL_TYPESCRIPT_LANGUAGE_ID]: {
     name: /^TypeScript \(/,
     sample: 'const answer: number = 42; console.log(answer);',
-    checkTimeout: 15_000,
-    runTimeout: 20_000,
+    ...compiledTimeouts,
+  },
+  [localLanguageIds.java]: {
+    name: /^Java \(OpenJDK 13\.0\.1\)$/,
+    sample: 'class Main { public static void main(String[] args) { System.out.println(42); } }',
+    ...compiledTimeouts,
+  },
+  [localLanguageIds.go]: {
+    name: /^Go \(1\.13\.5\)$/,
+    sample: 'package main\nimport "fmt"\nfunc main() { fmt.Println(42) }',
+    ...compiledTimeouts,
+  },
+  [localLanguageIds.rust]: {
+    name: /^Rust \(1\.40\.0\)$/,
+    sample: 'fn main() { println!("42"); }',
+    ...compiledTimeouts,
+  },
+  [localLanguageIds.csharp]: {
+    name: /^C# \(Mono 6\.6\.0\.161\)$/,
+    sample: 'System.Console.WriteLine(42);',
+    ...compiledTimeouts,
   },
 }
 
@@ -144,6 +174,7 @@ async function executeCase(
       await new Promise(resolve => setTimeout(resolve, 250))
       continue
     }
+    const message = decode(data.message)
     const stdout = decode(data.stdout)
     const expected = test?.expectedStdout ?? ''
     return {
@@ -152,7 +183,8 @@ async function executeCase(
       passed: status.id === 3 && (!test || normalizeOutput(stdout ?? '') === normalizeOutput(expected)),
       actual_stdout: stdout,
       expected_stdout: expected,
-      stderr: decode(data.stderr) ?? decode(data.message),
+      stderr: decode(data.stderr) ?? message,
+      message,
       compile_output: decode(data.compile_output),
       status: { id: status.id, description: status.description },
       time: typeof data.time === 'string' ? data.time : null,
@@ -226,6 +258,9 @@ export async function checkLocalRuntime(languageId: number, key: string, cancel?
     await verifyLanguage(languageId, key, signal)
     const result = await executeCase(languageId, { code: runtime.sample, tests: [], key, outputLabel: '' }, signal,
       { id: 'probe', label: '', stdin: '', expectedStdout: '42' })
+    if (result.status.id === 13 && result.message?.startsWith('This local worker supports only')) {
+      return 'unsupported'
+    }
     return localResultStatus(result)
   } catch (error) {
     return localRuntimeFailure(error)

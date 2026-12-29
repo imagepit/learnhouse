@@ -1,10 +1,12 @@
-# LearnHouseでPythonとTypeScriptをローカル実行する
+# LearnHouseのコードを自分のMacで実行する
 
-この構成はApple Silicon MacとOrbStackを対象に、LearnHouseの単一ファイルPython・TypeScript演習をChromeから試すためのものです。受講者のPCでJudge0 API、実行ワーカー、Redis、PostgreSQLが起動します。APIの待ち受け先は `127.0.0.1:2358` です。
+Apple SiliconのMacで、Python・TypeScript・Java・Go・Rust・C#をChromeから試せます。Docker DesktopかOrbStackを起動し、使うエンジンを選んでください。Intel版Macやほかのエンジンでは導入できません。2026年12月29日にDocker Desktopで新規導入と旧版からの更新を確認しました。OrbStackでの追加4言語の検証は未実施です。
 
-## 起動
+受講者のPCでJudge0 API、実行ワーカー、Redis、PostgreSQLが起動します。APIの待ち受け先は `127.0.0.1:2358` です。
 
-`scripts/local-judge0/` の `setup.sh`、`compose.yaml`、`Dockerfile`、`python-arm64.patch` を同じHTTPS配布先へ置きます。リリースごとに固定のURLを案内してください。
+## 初めて導入するときと更新するとき
+
+講師は `scripts/local-judge0/` の `setup.sh`、`compose.yaml`、`Dockerfile`、`python-arm64.patch` を同じHTTPS配布先に置き、リリースごとに固定のURLを案内します。受講者は案内されたURLを使って次のコマンドを実行します。
 
 ```sh
 asset_url='https://配布先の固定URL'
@@ -12,26 +14,66 @@ curl -fsS "${asset_url}/setup.sh" -o setup.sh
 bash setup.sh "$asset_url"
 ```
 
-初回はJudge0 1.13.1のイメージを取得し、ARM64のIsolate 2.4、Python 3.12.16、Node.js 24.17.0、TypeScript 5.9.3を含むワーカーをビルドします。インストーラーはPythonとTypeScriptで `42` が出力されることと、型の不一致でTypeScriptがコンパイルに失敗することを確認し、`Judge0 is ready` とローカル実行キーを表示します。配布経路を手元で確認する場合は、`scripts/local-judge0/` をループバック上のHTTPサーバーから配布できます。
+初回はJudge0 1.13.1を取得し、ARM64のisolate 2.4と下表の実行環境を含むワーカーをビルドします。6言語の出力が `42` になり、Python以外の5言語で型の不一致を検出できると、`Judge0 is ready` とローカル実行キーが表示されます。キーは接続時に使います。ログやスクリーンショットには残さないでください。
 
-セットアップは既定で `https://learnhouse.image-pit.com` からの接続を許可します。ローカルのLearnHouseで確認する場合は、第2引数にそのオリジンを指定します。設定ファイルとキーは `~/.local/share/learnhouse-local-judge0/` に保存されます。Pythonのみの版から更新する場合は、同じオリジンで新しいスクリプトを再実行します。以前のインストーラーの既定値に一致する制限を更新し、既存のキーとデータベースを使います。
+**以前の版を使っている場合**も、新しい配布先のスクリプトを同じ導入先とオリジンで再実行します。以前のキーとデータベースは引き継がれます。Pythonのみの版で設定された古い上限は更新されます。Python・TypeScript版から4言語を追加するために `judge0.conf` を変更する必要はありません。画面で言語に対応していないと表示された場合も、更新後に接続し直してください。
+
+既定のオリジンは `https://learnhouse.image-pit.com`、設定ファイルの保存先は `~/.local/share/learnhouse-local-judge0/` です。ローカルで検証する場合は、ループバック上のHTTPサーバーから資材を配布し、`bash setup.sh "$asset_url" http://localhost:18043` のように第2引数でLearnHouseのオリジンを指定できます。別のオリジンを使うときは、先に既存環境を停止し、`LEARNHOUSE_JUDGE0_DIR` と `COMPOSE_PROJECT_NAME` をそれぞれ別の値にしてください。
+
+## 言語とコードの書き方
+
+対象は標準ライブラリだけを使う1ファイルのコードです。外部パッケージの追加や複数ファイルのビルドには対応していません。Judge0のAPIは標準の登録名を返すので、画面が接続時に照合する名前と実際の版は異なります。
+
+| 言語ID | Judge0 1.13.1の登録名 | ワーカーの実行環境 | ファイルと条件 |
+| ---: | --- | --- | --- |
+| 71 | Python (3.8.1) | Python 3.12.16 | `script.py` |
+| 74 | TypeScript (3.7.4) | TypeScript 5.9.3、Node.js 24.17.0 | `script.ts` を型検査して実行 |
+| 62 | Java (OpenJDK 13.0.1) | Temurin 21.0.13.1+2 | `Main.java` の `Main` クラスに `main` を置く |
+| 60 | Go (1.13.5) | Go 1.27.5 | `main.go` の `package main` に `main` 関数を置く |
+| 73 | Rust (1.40.0) | Rust 1.101.0、Edition 2024 | `main.rs` の `main` 関数から開始 |
+| 51 | C# (Mono 6.6.0.161) | .NET 10.0.16、Roslyn | `Main.cs` のクラス名は自由。トップレベルの文も使用可 |
+
+Javaは `jlink` で組み込んだモジュール（`java.base`、`java.compiler`、`jdk.compiler`、`java.logging`、`java.net.http`、`java.sql` とその依存先）を使えます。Goはcgoを無効にしてビルドした標準ライブラリを使います。C#はインバリアントモードで動作するため、言語や地域に依存する書式に制限があります。
 
 ## LearnHouseから実行する
 
-1. Chromeでログインし、単一ファイルのPython・TypeScriptレッスンか、公開テストのある同言語のCODE課題を開きます。課題を出すときは、受講者のテスト実行を許可し、編集画面で **公開テストを受講者のPCで実行** をオンにします。合格を保存条件にする課題はサーバーでテストします。
-2. **このPCのJudge0に接続** を押し、ローカル実行キーを入力します。レッスンの実行例では、本文の先頭にあるボタンを使います。1回の接続で、レッスン内のPythonとTypeScriptの例をすべて実行できます。Chromeがローカル接続の許可を求めたら許可します。
-3. 接続確認が成功したら、レッスンの実行例で **実行**、プレイグラウンドで **このPCで実行**、課題で **テストを実行** を押します。実行例のコードは、接続中だけ変更できます。TypeScriptは型検査の後、生成したJavaScriptを実行します。標準入力は、たとえば `require('node:fs').readFileSync(0, 'utf8')` で読み取れます。標準出力、出力不一致、コンパイルエラー、実行エラー、時間切れは画面で区別できます。
-4. **切断** を押すと同じタブのすべてのブロックが未接続に戻ります。保存したキーを消去し、進行中の接続確認と結果取得を中断します。課題とプレイグラウンドは再開するブロックで、レッスンの実行例は本文の先頭で接続し直してください。切断中の実行例は、教材に収録した結果を表示します。Judge0に届いている実行はワーカーの時間制限までに終了します。課題で練習を終えたら、正式な提出を従来どおり行います。
+1. Chromeでログインし、レッスンの実行例、プレイグラウンド、公開テストのあるCODE課題のいずれかを開きます。課題では講師が受講者のテスト実行を許可し、**公開テストを受講者のPCで実行** をオンにします。公開テストの合格を保存条件にする課題はサーバーでテストします。穴埋めの練習には課題に保存した言語IDを使います。
+2. **このPCのJudge0に接続** を押し、ローカル実行キーを入力します。Chromeがローカル接続の許可を求めたら許可します。レッスンでは本文の先頭から接続します。表示中の節に登場する対応言語だけを順に確認し、接続をレッスン内で共有します。
+3. レッスンの実行例では **実行**、プレイグラウンドでは **このPCで実行**、課題では **テストを実行** を押します。接続できた言語の実行例はコードを変更できます。標準出力、出力不一致、コンパイルエラー、実行時エラー、時間切れを画面で区別できます。TypeScriptの標準入力は `require('node:fs').readFileSync(0, 'utf8')` で読み取れます。
+4. **切断** を押すと同じタブの全ブロックが未接続に戻ります。保存したキーを消去し、接続確認と結果取得を中断します。Judge0に届いた実行はワーカーの制限時間までに終了します。未接続の実行例では収録済みの結果を表示します。
+
+練習の結果は成績や提出状態に反映されません。課題は別途提出してください。コードの穴埋めの正式な採点で、複数の書き方を認める空欄を自動採点できるのはTypeScriptだけです。
+
+## 制限と計測結果
 
 | 処理 | CPU時間 | 実時間 | アドレス空間 | プロセス・スレッド |
 | --- | ---: | ---: | ---: | ---: |
 | Python実行 | 1秒 | 4秒 | 64,000 KiB | 1 |
 | TypeScript型検査・コンパイル | 5秒 | 8秒 | 1,024,000 KiB | 16 |
 | TypeScriptから生成したJavaScriptの実行 | 2秒 | 4秒 | 1,024,000 KiB | 16 |
+| Java・Go・Rust・C#のコンパイル | 5秒 | 8秒 | 1,024,000 KiB | 64 |
+| Java・Go・Rust・C#の実行 | 2秒 | 4秒 | 1,024,000 KiB | 64 |
 
-ワーカーは公開APIからの送信でも言語ID `71` と `74` だけを処理し、ほかの言語はコンパイル前に拒否します。TypeScriptのコンパイル枠はワーカーが設定します。TypeScript実行時はAPIで時間を指定しても表の上限までに制限し、CPU時間の猶予を無効にします。提出コードのネットワーク接続は無効です。
+6言語以外はコンパイル前に拒否します。ネットワーク接続は無効です。コンパイルが必要な5言語では、APIで指定したCPU時間の猶予を無効にします。C#はDLLの読み込みに必要なため、コンパイル・実行ともに同時に開けるファイルを256、ファイルサイズの上限をコンパイル時に32 MiB、実行時に16 MiBにします。
 
-ARM64のDocker Desktopでは、APIへの送信から結果取得までがPythonで約2.3秒、短いTypeScriptの型検査と実行で約4.2秒でした。短いTypeScriptの実行プロセスの最大RSSは約48,500 KiBでした。コンパイラを単体で動かした計測では、512,000 KiBのアドレス空間制限でNode.jsの起動に失敗し、768,000 KiBと1,024,000 KiBでコンパイルできました。OrbStackでの計測は未実施です。
+Apple SiliconのDocker Desktopで、接続確認と同じ短いコードを言語ごとに3回実行しました。起動済みのワーカーに1件ずつ送信し、250ミリ秒間隔で結果を照会しました。次の値はAPI送信から結果取得までの秒数です。
+
+| 言語 | 1回目 | 2回目 | 3回目 | 接続確認の期限 | 実行1件の期限 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python | 2.081 | 2.087 | 2.096 | 8 | 30 |
+| TypeScript | 5.201 | 5.190 | 5.194 | 15 | 20 |
+| Java | 3.122 | 3.118 | 3.666 | 15 | 20 |
+| Go | 3.107 | 3.107 | 3.117 | 15 | 20 |
+| Rust | 3.135 | 3.134 | 3.132 | 15 | 20 |
+| C# | 3.122 | 3.121 | 3.141 | 15 | 20 |
+
+追加4言語は最長3.666秒でした。コンパイルと実行の実時間上限の合計12秒に通信や待ち行列の時間を見込み、ブラウザーの期限はTypeScriptと同じにしました。
+
+ワーカー内の追加分はJava 81 MiB、Go 204 MiB、Rust 569 MiB、C# 145 MiBの合計999 MiBです。共通ローダーを含めると約1,000 MiBです。導入先で次のコマンドを実行して測れます。Judge0本体、ビルド用イメージ、キャッシュ、データベースには別途空き容量が必要です。
+
+```sh
+docker compose exec workers sh -c 'cd /usr/local/core241-native && du -sm java go rust dotnet /lib/ld-musl-aarch64.so.1'
+```
 
 ## 停止
 
@@ -40,7 +82,7 @@ cd ~/.local/share/learnhouse-local-judge0
 docker compose stop
 ```
 
-レッスンではサーバー実行を選べます。CODE課題のテストをサーバー実行に戻すときは、講師が **公開テストを受講者のPCで実行** をオフにします。Pythonのみのワーカーへ戻す場合は、過去の配布版を別の `LEARNHOUSE_JUDGE0_DIR` にセットアップします。先に現在の環境を停止し、待ち受けポートを空けてください。データを分離する場合は、インストーラー実行時の `COMPOSE_PROJECT_NAME` も別名にします。
+PCのJudge0を停止したら、レッスンの実行例で **切断** を押すと収録済みの結果を確認できます。CODE課題のテストをサーバー実行に戻すときは、講師が **公開テストを受講者のPCで実行** をオフにします。Pythonのみのワーカーへ戻す場合は、過去の配布版を別の `LEARNHOUSE_JUDGE0_DIR` にセットアップします。先に現在の環境を停止し、待ち受けポートを空けてください。データを分離する場合は、インストーラー実行時の `COMPOSE_PROJECT_NAME` も別名にします。
 
 ## 検証用のLearnHouseで確認する
 
@@ -48,7 +90,13 @@ docker compose stop
 
 ```sh
 docker build --build-arg LEARNHOUSE_PUBLIC=true -t learnhouse-local-runtime:verify .
-bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify
+bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify local-runtime.spec.ts lesson-exec-pair.spec.ts code-blanks.spec.ts
 ```
 
-実機テストも実行するときは、Judge0が検証用オリジン `http://localhost:18043` を許可するようにセットアップし、`E2E_LOCAL_JUDGE0=1` と起動時に表示されたキーを `E2E_LOCAL_JUDGE0_KEY` に設定してから同じコマンドを実行します。ChromeからのPython・TypeScript実行に加え、Judge0 APIへの直接送信で実行上限と非対応言語の拒否を確認します。実機テストのトレースには実行キーを記録しません。
+実機テストも実行するときは、Judge0が検証用オリジン `http://localhost:18043` を許可するようにセットアップし、`E2E_LOCAL_JUDGE0=1` と起動時に表示されたキーを `E2E_LOCAL_JUDGE0_KEY` に設定してから同じコマンドを実行します。Chromeから6言語の実行とJava・TypeScriptの穴埋めの練習を確認します。Judge0 APIへの直接送信で、実行上限とネットワーク遮断、非対応言語の拒否を確認します。実機テストのトレースには実行キーを記録しません。
+
+旧ワーカーでの再導入案内を実機で確かめる場合は、更新前に `E2E_LOCAL_JUDGE0=1`、`E2E_LOCAL_JUDGE0_OLD=1`、旧版のキーを `E2E_LOCAL_JUDGE0_KEY` に設定し、次のテストだけを実行してください。更新後は `E2E_LOCAL_JUDGE0_OLD` を解除します。
+
+```sh
+bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify lesson-exec-pair.spec.ts -g 'old worker'
+```

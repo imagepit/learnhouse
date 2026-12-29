@@ -38,8 +38,6 @@ import { queryKeys } from '@/lib/query/keys'
 import { applyManualGrade } from './applyManualGrade'
 import { blankIds, CodeBlanks, CodeBlanksEditor, fillTemplate, type BlankRule, type BlankSubmission } from './CodeBlanks'
 
-const typescriptPracticeLanguageId = 74
-
 const CodeMirror = dynamic(() => import('@uiw/react-codemirror'), {
   ssr: false,
   loading: () => <div className="h-[200px] bg-neutral-900 animate-pulse rounded-md" />,
@@ -609,8 +607,8 @@ function TaskCodeObject({ view, assignmentTaskUUID, user_id, onGraded }: TaskCod
     }
   }
 
-  const practiceLanguage = isBlanks ? typescriptPracticeLanguageId : contents.language_id
-  const localEligible = isLocalLanguage(practiceLanguage) && contents.allow_student_run !== false &&
+  const practiceLanguage = isBlanks ? contents.gradingLanguageId : contents.language_id
+  const localEligible = practiceLanguage !== undefined && isLocalLanguage(practiceLanguage) && contents.allow_student_run !== false &&
     !submissionGatedByPassing && visibleTestCases.length > 0 &&
     visibleTestCases.every((test) => typeof test.stdin === 'string' && typeof test.expectedStdout === 'string')
   const canRunLocal = view === 'student' && localEligible && contents.run_on_student_pc === true

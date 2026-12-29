@@ -29,7 +29,7 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | [配備手順](deploy/README.md) | Access、Actions、Argo CD、Outline教材の取り込み、切り戻し |
 | [バックアップ運用](deploy/backup/README.md) | 日次取得、Drive転送、監視、隔離復元 |
 | [Outline画像Worker](apps/outline-image-worker/README.md) | 画像変換の有効化、短命チケット、キャッシュ、切り戻し |
-| [ローカルJudge0](docs/local-judge0.md) | 受講者のApple Silicon MacでPython・TypeScript演習を実行する手順 |
+| [ローカルJudge0](docs/local-judge0.md) | Apple Silicon MacでPython・TypeScript・Java・Go・Rust・C#を実行する手順（Docker Desktopで確認済み。OrbStackでは追加4言語は未確認） |
 | [教材UIの取り込み元](apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md) | デザインシステムの基点とライセンス情報 |
 | [CLI](apps/cli/README.md) | 上流の開発・セルフホスト用CLI |
 | [E2Eテスト](apps/e2e/README.md) | Playwrightによる検収（上流） |
@@ -51,7 +51,7 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 学習計画 | グループごとに学習パスの章を日付へ割り当て、受講者のダッシュボードにカレンダーと当日の学習内容を表示 | [#67](https://github.com/imagepit/learnhouse/issues/67) |
 | 計画と振り返り | 日ごとの履修結果を自動で表示し、受講者が書いた計画と振り返りを教育担当者・管理者と共有 | [#68](https://github.com/imagepit/learnhouse/issues/68) |
 | 学習成果レポート | 学習パスの修了率、テキストの読了数、クイズと演習の合格数、日ごとの伸びを、受講者・教育担当者・管理者に同じ数値で表示 | [#69](https://github.com/imagepit/learnhouse/issues/69) |
-| 受講者PCでの実行 | 単一ファイルのPython・TypeScriptと公開テストをローカルJudge0で練習。正式な提出・採点は既存経路を使用 | `5be122a8`、#43 |
+| 受講者PCでの実行 | Python・TypeScript・Java・Go・Rust・C#の単一ファイルをレッスン、プレイグラウンド、課題の公開テストで実行。練習結果は成績に反映しない | `5be122a8`、#43、#116 |
 | 配備・運用 | Communityイメージの検証とGitOps配備、Driveバックアップ、画像表示とクイズ提出の同時負荷計測 | `f9ebdb51`、`8b72a5eb` |
 
 ## ディレクトリ構成

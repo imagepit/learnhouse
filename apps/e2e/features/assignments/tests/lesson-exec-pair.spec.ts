@@ -25,7 +25,7 @@ const connected = 'Connected to Judge0 on this computer. You can change the code
 function fence(id: string, output: string | null, options: { edited?: boolean; language?: string; source?: string } = {}) {
   const language = options.language ?? 'typescript'
   const source = options.source ?? original
-  const runtimeVersion = 'TypeScript 5.9.3'
+  const runtimeVersion = language === 'java' ? 'Java 21' : 'TypeScript 5.9.3'
   const stdin = '21'
   const sha256 = createHash('sha256').update(JSON.stringify([id, language, source, stdin, runtimeVersion, output])).digest('hex')
   return '```lh-exec\n' + JSON.stringify({
@@ -35,14 +35,14 @@ function fence(id: string, output: string | null, options: { edited?: boolean; l
 
 async function openLesson(page: Page, markdown: string, imported = true) {
   const s = await setupScenario('lesson-exec-pair', {
-    courseName: 'TypeScript exercise verification',
+    courseName: 'Lesson exercise verification',
     assignmentTitle: 'Example course fixture',
     tasks: [],
   })
   const lesson = await req<{ activity_uuid: string }>(
     'POST', `/activities/?coursechapter_id=${s.seeded.chapterId}&org_id=${s.org.id}`, s.adminToken,
     {
-      name: 'TypeScript examples',
+      name: 'Executable examples',
       chapter_id: s.seeded.chapterId,
       activity_type: 'TYPE_DYNAMIC',
       activity_sub_type: 'SUBTYPE_DYNAMIC_PAGE',
@@ -96,7 +96,7 @@ async function screenshot(card: Locator, path: string) {
 }
 
 async function mockJudge0(page: Page) {
-  type Mode = 'blocked' | 'auth' | 'unsupported' | 'offline' | 'ready' | 'compile' | 'timeout'
+  type Mode = 'old' | 'blocked' | 'auth' | 'unsupported' | 'offline' | 'ready' | 'compile' | 'timeout'
   let mode: Mode = 'ready'
   const sent: { language_id: number; source_code: string; stdin: string }[] = []
   await page.route(`${endpoint}/**`, async route => {
@@ -109,25 +109,72 @@ async function mockJudge0(page: Page) {
       if (mode === 'unsupported') return route.fulfill({ status: 404 })
       return route.fulfill({ json: { id: 74, name: 'TypeScript (3.7.4)' } })
     }
+    if (path === '/languages/62') return route.fulfill({ json: { id: 62, name: 'Java (OpenJDK 13.0.1)' } })
     if (path === '/languages/71') return route.fulfill({ json: { id: 71, name: 'Python (3.12.16)' } })
     if (path === '/submissions') {
       sent.push(request.postDataJSON())
       return route.fulfill({ status: 201, json: { token } })
     }
     if (path === `/submissions/${token}`) {
+      if (mode === 'old') return route.fulfill({ json: {
+        status: { id: 13, description: 'Internal Error' },
+        message: btoa('This local worker supports only Python (71) and TypeScript (74).'),
+      } })
       if (mode === 'compile') return route.fulfill({ json: {
         status: { id: 6, description: 'Compilation Error' }, compile_output: btoa('TS2322: Type mismatch'),
       } })
       if (mode === 'timeout') return route.fulfill({ json: { status: { id: 5, description: 'Time Limit Exceeded' } } })
       const { source_code, stdin } = sent.at(-1)!
       const code = atob(source_code)
-      const value = code === probe || code === pythonProbe ? 42 : Number(atob(stdin)) * (code.includes('* 3') ? 3 : 2)
+      const value = code === probe || code === pythonProbe || code.includes('System.out.println(42)') ? 42 : Number(atob(stdin)) * (code.includes('* 3') ? 3 : 2)
       return route.fulfill({ json: { status: { id: 3, description: 'Accepted' }, stdout: btoa(`${value}\n`) } })
     }
     return route.abort()
   })
   return { sent, setMode: (next: Mode) => { mode = next } }
 }
+
+const java = 'class Main { public static void main(String[] args) {\n  int n = new java.util.Scanner(System.in).nextInt();\n  System.out.println(n * 2);\n} }'
+
+test('shows setup instructions for a Java example on an old worker', { tag: '@imagepit' }, async ({ page }, info) => {
+  const oldKey = process.env.E2E_LOCAL_JUDGE0_OLD === '1' ? process.env.E2E_LOCAL_JUDGE0_KEY : undefined
+  if (!oldKey) {
+    const judge = await mockJudge0(page)
+    judge.setMode('old')
+  }
+  await openLesson(page, fence('java', '42\n', { language: 'java', source: java }))
+  await connect(page, oldKey ?? fakeKey)
+  await expect(bar(page)).toHaveCount(1)
+  await expect(bar(page).getByRole('status')).toHaveText('This local Judge0 does not support the selected language. Run the latest setup script again.')
+  const card = parts(example(page, 'java'))
+  await expect(card.code).toHaveCount(0)
+  await card.run.click()
+  await expect(card.recorded.locator('pre')).toHaveText('42')
+  await page.screenshot({ path: info.outputPath('java-old-worker.png'), fullPage: true })
+})
+
+test('edits and runs Java while JavaScript keeps its recorded output', { tag: '@imagepit' }, async ({ page }, info) => {
+  const judge = await mockJudge0(page)
+  await openLesson(page, [
+    fence('java', '42\n', { language: 'java', source: java }),
+    fence('js', '42\n', { language: 'javascript', source: 'console.log(42)' }),
+  ].join('\n\n'))
+  await expect(bar(page)).toHaveCount(1)
+  await connect(page)
+  await expect(bar(page)).toContainText(connected)
+  const card = parts(example(page, 'java'))
+  const edited = java.replace('* 2', '* 3')
+  await card.code.fill(edited)
+  await card.run.click()
+  await expect(card.local.locator('pre')).toHaveText('63')
+  const js = parts(example(page, 'js'))
+  await expect(js.code).toHaveCount(0)
+  await js.run.click()
+  await expect(js.recorded.locator('pre')).toHaveText('42')
+  expect(judge.sent.map(item => item.language_id)).toEqual([62, 62])
+  expect(judge.sent[1]).toEqual({ language_id: 62, source_code: btoa(edited), stdin: btoa('21') })
+  await page.screenshot({ path: info.outputPath('java-edited.png'), fullPage: true })
+})
 
 test('shows every line and only the recorded result while disconnected', { tag: '@imagepit' }, async ({ page }, info) => {
   const requests: string[] = []
