@@ -9,7 +9,7 @@ import ssl
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from cryptography import x509
@@ -549,3 +549,35 @@ async def test_deadline_cancels_a_stalled_relay(secret_root, certificates, monke
         "submission": [("POST", SUBMIT_PATH)],
         "result": [("POST", SUBMIT_PATH), ("GET", RESULT_PATH)],
     }[phase]
+
+
+@pytest.mark.parametrize("language", [
+    None,
+    {"id": 62, "name": "JavaScript", "is_archived": False},
+    {"id": 74, "name": "Java (21)", "is_archived": False},
+    {"id": 62, "name": "Java (21)", "is_archived": True},
+])
+async def test_java_runs_outside_the_course_list_on_the_checked_language(monkeypatch, language):
+    calls = []
+
+    async def request(_cfg, method, target, body=b""):
+        calls.append((method, target))
+        if target == "/languages/62":
+            return language or {"id": 62, "name": "Java (21)", "is_archived": False}
+        if method == "POST":
+            sent = json.loads(body)
+            assert (sent["language_id"], base64.b64decode(sent["source_code"])) == (62, b"UEs=")
+            return {"token": TOKEN}
+        return {"status": {"id": 3}, "stdout": base64.b64encode(b"compile 0 -\n").decode()}
+
+    load = Mock(return_value=None)
+    monkeypatch.setattr(judge, "_load", load)
+    monkeypatch.setattr(judge, "_request", request)
+    if language:
+        with pytest.raises(ValueError):
+            await judge.run_java("UEs=")
+        assert calls == [("GET", "/languages/62")]
+    else:
+        assert (await judge.run_java("UEs="))["stdout"] == "compile 0 -\n"
+        assert calls == [("GET", "/languages/62"), ("POST", SUBMIT_PATH), ("GET", RESULT_PATH)]
+    load.assert_called_once_with(None)

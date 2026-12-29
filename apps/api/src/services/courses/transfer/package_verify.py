@@ -7,7 +7,7 @@ from typing import Protocol
 from sqlalchemy import select
 
 from src.db.organizations import Organization
-from src.services.courses.activities import code_blanks
+from src.services.courses.activities import code_blanks, java_zip
 
 from .package_assets import ASSET_PREFIX, parse_reference
 from .package_check import CheckedPackage, check_package
@@ -75,6 +75,9 @@ def _without_schedule(course):
                             normalized = code_blanks.validate_definition(contents, task["max_grade_value"])
                             contents.update({k: v for k, v in normalized.items()
                                              if k not in {"version", "version_salt"}})
+                    if java_zip.is_java_zip(task["contents"]):
+                        normalized = java_zip.validate_definition(task["contents"])
+                        task["contents"].update({k: v for k, v in normalized.items() if k != "version"})
                 if peer := assignment["peer_review"]:
                     peer["review_due_date"] = None
 

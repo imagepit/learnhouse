@@ -1,4 +1,4 @@
-"""Private Judge0 relay connection for official TypeScript grading."""
+"""Private Judge0 relay connection for official TypeScript and Java grading."""
 
 import asyncio
 import base64
@@ -17,8 +17,10 @@ _CONFIG_ROOT = Path("/run/secrets/learnhouse-code-blanks")
 _ORIGIN = re.compile(r"https://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(?::[0-9]+)?/?")
 _SUBMISSION_TOKEN = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _LANGUAGE_ID = 74
+_JAVA_ID = 62
 _LANGUAGE_TIMEOUT = 5
 _SUBMISSION_TIMEOUT = 30
+_JAVA_TIMEOUT = 60  # One run compiles and starts every check; the queue adds to it.
 _POLL_INTERVAL = 0.8
 _MAX_POLL_INTERVAL = 1.8
 # Each poll opens a fresh mTLS connection. Share a small request budget
@@ -56,8 +58,12 @@ def _course_key(org_id: int, course_id: int) -> tuple[int, int]:
 
 
 def load_config(org_id: int, course_id: int) -> _RelayConfig:
-    """Load one generation of the dedicated, course-scoped grading secret."""
-    requested_course = _course_key(org_id, course_id)
+    """Load the dedicated grading secret for one of its allowed courses."""
+    return _load(_course_key(org_id, course_id))
+
+
+def _load(requested_course: tuple[int, int] | None) -> _RelayConfig:
+    """Load one generation of the secret. None skips the list of courses."""
     try:
         root = _CONFIG_ROOT.resolve(strict=True)
         # Resolve the K8s generation once even if the Secret rotates mid-grade.
@@ -78,7 +84,7 @@ def load_config(org_id: int, course_id: int) -> _RelayConfig:
             if not isinstance(course, dict) or course.keys() != {"org_id", "course_id"}:
                 raise ValueError("Invalid allowed course")
             allowed.add(_course_key(course["org_id"], course["course_id"]))
-        if requested_course not in allowed:
+        if requested_course is not None and requested_course not in allowed:
             raise ValueError("Grading course is not allowed")
 
         url = settings["server_url"]
@@ -197,10 +203,33 @@ def _decode_stdout(stdout: object) -> str | None:
     raise ValueError("Invalid grading output")
 
 
+async def run_java(bundle: str) -> dict:
+    """Run one bundle from java_zip. A teacher's definition on the task is what
+    opts a course in, so the list of code blank courses does not apply."""
+    cfg = _load(None)
+    async with asyncio.timeout(_LANGUAGE_TIMEOUT):
+        language = await _request(cfg, "GET", f"/languages/{_JAVA_ID}")
+    name = language.get("name")
+    if (
+        language.get("id") != _JAVA_ID
+        or language.get("is_archived") is not False
+        or not isinstance(name, str)
+        or not re.match(r"^Java\b", name)
+    ):
+        raise ValueError("Grading relay language is not an active Java")
+    return await _run(cfg, _JAVA_ID, bundle, "", _JAVA_TIMEOUT)
+
+
 async def _submit_queued(
     cfg: _RelayConfig, language_id: int, source_code: str, stdin: str
 ) -> dict:
     _check_language_id(language_id)
+    return await _run(cfg, language_id, source_code, stdin, _SUBMISSION_TIMEOUT)
+
+
+async def _run(
+    cfg: _RelayConfig, language_id: int, source_code: str, stdin: str, timeout: float
+) -> dict:
     if not isinstance(source_code, str) or not source_code or not isinstance(stdin, str):
         raise ValueError("Invalid grading submission")
     try:
@@ -217,7 +246,7 @@ async def _submit_queued(
     if not payload or len(payload) > _MAX_SUBMISSION_SIZE:
         raise ValueError("Invalid grading submission")
 
-    async with asyncio.timeout(_SUBMISSION_TIMEOUT):
+    async with asyncio.timeout(timeout):
         submission = await _request(cfg, "POST", "/submissions?base64_encoded=true&wait=false", payload)
         token = submission.get("token")
         if not isinstance(token, str) or not _SUBMISSION_TOKEN.fullmatch(token):

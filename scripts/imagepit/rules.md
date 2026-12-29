@@ -153,6 +153,10 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-137 | 所属期限を過ぎた人にはグループのスペースを開かせず、メンバー一覧と人数にも含めない。 | docs/imagepit/spec.md § 受講者に見える相手 | `apps/api/src/tests/security/test_imagepit_member_visibility.py::test_group_space_follows_current_membership` |
 | LH-138 | APIトークンの検索とグループ一覧は、トークンの権限だけで判定する。 | docs/imagepit/spec.md § 受講者に見える相手 | `apps/api/src/tests/security/test_imagepit_member_visibility.py::test_search_with_a_token_is_unchanged`<br>`apps/api/src/tests/security/test_imagepit_member_visibility.py::test_group_names_with_a_token_are_unchanged` |
 | LH-145 | 全空欄が完全一致の穴埋めは、言語を問わず、Judge0へ送らずに正答との照合だけで採点する。 | docs/imagepit/spec.md § TypeScriptのコード穴埋め課題 | `apps/api/src/tests/services/test_code_blanks.py::test_exact_only_blanks_are_graded_in_any_language_without_running` |
+| LH-146 | 採点定義のあるJavaのZIPは、サーバーがZIPから採点する。受講者が送った採点結果は使わない。 | docs/imagepit/spec.md § JavaのZIP提出の自動採点 | `apps/api/src/tests/services/test_java_zip.py::test_hand_in_is_checked_and_finalized` |
+| LH-147 | JavaのZIPの確認用ファイルと期待する表示は、正解の表示を許可した課題でも受講者に見せない。 | docs/imagepit/spec.md § JavaのZIP提出の自動採点 | `apps/api/src/tests/services/test_java_zip.py::test_learners_never_see_check_files_or_expected_output`<br>`apps/api/src/tests/services/test_java_zip.py::test_compiler_messages_never_quote_a_check_file` |
+| LH-148 | JavaのZIPを採点サーバーで実行できないときは0点にせず、講師が点数を付けるまで確定させない。 | docs/imagepit/spec.md § JavaのZIP提出の自動採点 | `apps/api/src/tests/services/test_java_zip.py::test_a_failure_on_our_side_is_never_a_zero`<br>`apps/api/src/tests/services/test_java_zip.py::test_an_unavailable_judge_waits_for_a_teacher_score` |
+| LH-149 | 採点中に講師が付けた点数を、JavaのZIPの採点結果で上書きしない。 | docs/imagepit/spec.md § JavaのZIP提出の自動採点 | `apps/api/src/tests/services/test_java_zip.py::test_result_is_dropped_when_the_teacher_was_faster` |
 
 ## 試験とCIの対応
 
