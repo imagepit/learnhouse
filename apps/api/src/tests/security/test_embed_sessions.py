@@ -128,6 +128,7 @@ def _decode(token: str) -> dict:
         ("POST", "/api/v1/assignments/assignment_abc/tasks/task_abc/sub_file"),
         ("POST", "/api/v1/assignments/assignment_abc/submissions"),
         ("POST", "/api/v1/assignments/assignment_abc/submissions/me/retry"),
+        ("POST", "/api/v1/assignments/assignment_abc/submissions/me/reopen"),
         ("POST", "/api/v1/code/execute"),
         ("POST", "/api/v1/code/execute-batch"),
         ("POST", "/api/v1/code/submissions/save"),

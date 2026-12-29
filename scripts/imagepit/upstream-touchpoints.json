@@ -928,6 +928,30 @@
       "feature": "受講者向けのコース一覧",
       "category": "挙動の変更",
       "reason": "受講者向けのコース一覧を公開中のコースだけにする"
+    },
+    {
+      "path": "apps/api/src/routers/courses/assignments.py",
+      "feature": "提出のやり直し",
+      "category": "挙動の変更",
+      "reason": "採点前の提出を取り消すAPIを追加する"
+    },
+    {
+      "path": "apps/api/src/security/embed_session.py",
+      "feature": "提出のやり直し",
+      "category": "挙動の変更",
+      "reason": "埋め込み画面から、採点前の提出を取り消せるようにする"
+    },
+    {
+      "path": "apps/web/services/courses/assignments.ts",
+      "feature": "提出のやり直し",
+      "category": "挙動の変更",
+      "reason": "採点前の提出を取り消すAPIを呼び出す"
+    },
+    {
+      "path": "apps/api/src/tests/security/test_embed_sessions.py",
+      "feature": "提出のやり直し",
+      "category": "挙動の変更",
+      "reason": "埋め込み画面から取り消せることを確かめる"
     }
   ],
   "added": [
@@ -1538,6 +1562,18 @@
     {
       "path": "apps/api/src/tests/security/test_imagepit_member_visibility.py",
       "feature": "受講者に見える相手"
+    },
+    {
+      "path": "apps/api/src/services/courses/activities/imagepit_resubmission.py",
+      "feature": "提出のやり直し"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_resubmission.py",
+      "feature": "提出のやり直し"
+    },
+    {
+      "path": "apps/web/tests/imagepit-resubmission.test.mjs",
+      "feature": "提出のやり直し"
     }
   ]
 }

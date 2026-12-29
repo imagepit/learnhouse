@@ -173,6 +173,17 @@
     }
   },
   "assignments": {
+    "reopen": {
+      "button": "Modifier mon envoi",
+      "hint": "Mauvais fichier ou mauvaise réponse ? Vous pouvez modifier votre envoi tant que la correction n'a pas commencé.",
+      "file_hint": "Travail envoyé. Pour remplacer le fichier, utilisez « Modifier mon envoi » en bas de cette page.",
+      "title": "Reprendre votre envoi pour le modifier ?",
+      "body": "Vos réponses et vos fichiers sont conservés. Une fois les modifications terminées, envoyez à nouveau votre travail. Votre formateur ne le reçoit pas avant.",
+      "confirm": "Reprendre et modifier",
+      "success": "Votre envoi est de nouveau modifiable. Envoyez-le à nouveau une fois terminé.",
+      "grading_started": "La correction a déjà commencé : vous ne pouvez plus modifier cet envoi.",
+      "failed": "Impossible de reprendre votre envoi. Veuillez réessayer."
+    },
     "quiz_solution_title": "Réponses et explications"
   }
 }

@@ -87,6 +87,7 @@ _WRITE_ROUTES = {
             rf"^/assignments/{_SEG}/tasks/{_SEG}/sub_file$",
             rf"^/assignments/{_SEG}/submissions$",
             rf"^/assignments/{_SEG}/submissions/me/retry$",
+            rf"^/assignments/{_SEG}/submissions/me/reopen$",
             r"^/code/(execute|execute-batch)$",
             r"^/code/submissions/save$",
             # Their own copilot conversations (Agent API).

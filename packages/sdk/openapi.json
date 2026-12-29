@@ -23170,6 +23170,59 @@
         }
       }
     },
+    "/api/v1/assignments/{assignment_uuid}/submissions/me/reopen": {
+      "post": {
+        "tags": [
+          "assignments"
+        ],
+        "summary": "Reopen the current user's ungraded hand-in",
+        "description": "Take back a hand-in that includes a file task and still waits for a grade. The answers and files stay, so the learner can replace a file and hand in again. Refused once a teacher has scored a task.",
+        "operationId": "api_reopen_assignment_submission_api_v1_assignments__assignment_uuid__submissions_me_reopen_post",
+        "parameters": [
+          {
+            "name": "assignment_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Assignment Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hand-in reopened; returns the new attempt info.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Deadline passed, or the assignment has no graded file task"
+          },
+          "404": {
+            "description": "Assignment or submission not found"
+          },
+          "409": {
+            "description": "Not waiting for a grade, or grading has started"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assignments/{assignment_uuid}/submissions/{user_id}/done": {
       "post": {
         "tags": [

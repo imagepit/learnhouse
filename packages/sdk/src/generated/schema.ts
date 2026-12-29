@@ -6851,6 +6851,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assignments/{assignment_uuid}/submissions/me/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen the current user's ungraded hand-in
+         * @description Take back a hand-in that includes a file task and still waits for a grade. The answers and files stay, so the learner can replace a file and hand in again. Refused once a teacher has scored a task.
+         */
+        post: operations["api_reopen_assignment_submission_api_v1_assignments__assignment_uuid__submissions_me_reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assignments/{assignment_uuid}/submissions/{user_id}/done": {
         parameters: {
             query?: never;
@@ -48831,6 +48851,65 @@ export interface operations {
             };
             /** @description Assignment or submission not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_reopen_assignment_submission_api_v1_assignments__assignment_uuid__submissions_me_reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hand-in reopened; returns the new attempt info. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Deadline passed, or the assignment has no graded file task */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Assignment or submission not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not waiting for a grade, or grading has started */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

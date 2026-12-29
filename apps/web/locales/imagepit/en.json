@@ -538,6 +538,17 @@
       "next_question": "Next question",
       "complete_before_submit": "Wait for the quiz to load and answer all questions before submitting."
     },
+    "reopen": {
+      "button": "Change my hand-in",
+      "hint": "Sent the wrong file or answer? You can change it until your teacher starts grading.",
+      "file_hint": "Handed in. To replace the file, use “Change my hand-in” at the bottom of this page.",
+      "title": "Take back your hand-in and change it?",
+      "body": "Your answers and files stay. When you are done, choose “Submit for grading” again. Your teacher does not receive your work until then.",
+      "confirm": "Take back and change",
+      "success": "Your hand-in is open again. Choose “Submit for grading” when you are done.",
+      "grading_started": "Your teacher has already started grading, so you cannot change this hand-in.",
+      "failed": "Couldn't take back your hand-in. Please try again."
+    },
     "quiz_solution_title": "Answers and explanations"
   },
   "dashboard": {
