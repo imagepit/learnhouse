@@ -15,6 +15,9 @@ RUN npm install --prefix /typescript --no-audit --no-fund --ignore-scripts --sav
 FROM --platform=linux/arm64 eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS java
 RUN jlink --add-modules java.base,java.compiler,jdk.compiler,java.logging,java.net.http,java.sql \
     --strip-debug --no-man-pages --no-header-files --output /java
+RUN wget -q https://repo1.maven.org/maven2/com/h2database/h2/2.3.232/h2-2.3.232.jar -O /java/h2.jar \
+    && echo '8dae62d22db8982c3dcb3826edb9c727c5d302063a67eef7d63d82de401f07d3  /java/h2.jar' | sha256sum -c - \
+    && chmod 644 /java/h2.jar
 
 FROM --platform=linux/arm64 golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go
 # Precompile the standard library so submissions need neither go build nor a writable cache.

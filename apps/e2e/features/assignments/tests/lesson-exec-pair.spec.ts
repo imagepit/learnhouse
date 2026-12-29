@@ -153,11 +153,12 @@ test('shows setup instructions for a Java example on an old worker', { tag: '@im
   await page.screenshot({ path: info.outputPath('java-old-worker.png'), fullPage: true })
 })
 
-test('edits and runs Java while JavaScript keeps its recorded output', { tag: '@imagepit' }, async ({ page }, info) => {
+test('edits and runs Java while JavaScript and external libraries keep their recorded output', { tag: '@imagepit' }, async ({ page }, info) => {
   const judge = await mockJudge0(page)
   await openLesson(page, [
     fence('java', '42\n', { language: 'java', source: java }),
     fence('js', '42\n', { language: 'javascript', source: 'console.log(42)' }),
+    fence('lombok', '42\n', { language: 'java', source: `import lombok.Value;\n${java}` }),
   ].join('\n\n'))
   await expect(bar(page)).toHaveCount(1)
   await connect(page)
@@ -167,10 +168,12 @@ test('edits and runs Java while JavaScript keeps its recorded output', { tag: '@
   await card.code.fill(edited)
   await card.run.click()
   await expect(card.local.locator('pre')).toHaveText('63')
-  const js = parts(example(page, 'js'))
-  await expect(js.code).toHaveCount(0)
-  await js.run.click()
-  await expect(js.recorded.locator('pre')).toHaveText('42')
+  for (const id of ['js', 'lombok']) {
+    const fixed = parts(example(page, id))
+    await expect(fixed.code).toHaveCount(0)
+    await fixed.run.click()
+    await expect(fixed.recorded.locator('pre')).toHaveText('42')
+  }
   expect(judge.sent.map(item => item.language_id)).toEqual([62, 62])
   expect(judge.sent[1]).toEqual({ language_id: 62, source_code: btoa(edited), stdin: btoa('21') })
   await page.screenshot({ path: info.outputPath('java-edited.png'), fullPage: true })

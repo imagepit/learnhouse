@@ -8,7 +8,7 @@ import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdo
 import { leaveToBrowser } from '../components/Objects/Editor/Extensions/RichMarkdown/readerEvents'
 import { highlightAnnotated, highlightCode } from '../components/Objects/RichMarkdown/vendor/highlight'
 import { markCommandPrompts } from '../components/Objects/RichMarkdown/vendor/blocks'
-import { ExampleOutput, inlineCodeTree, parseExecutableExample, runnableSource, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
+import { ExampleOutput, inlineCodeTree, needsExternalLibrary, parseExecutableExample, runnableSource, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
 
 test('renders callouts, steps with divider and both file tree forms', () => {
   const markdown = [
@@ -174,6 +174,16 @@ test('verifies canonical executable examples and invalidates changed recordings'
   expect(parse({ ...example, output: '' }).output).toBe('')
   expect(parse({ ...example, output: null }).output).toBeNull()
   expect(parse({ ...example, output: undefined })).toBeNull()
+})
+
+test('finds Java examples that import more than the standard library', () => {
+  const needs = (source, language = 'java') => needsExternalLibrary({ language, source })
+  for (const line of ['import lombok.Value;', 'import org.thymeleaf.context.Context;', 'import static org.junit.Assert.*;', '  import javafx.scene.Node;']) {
+    expect(needs(`import java.util.List;\n${line}\nclass Main {}`)).toBe(true)
+  }
+  expect(needs('import java.sql.*;\nimport  javax.sql.DataSource;\nimport static java.lang.Math.max;\nclass Main {}')).toBe(false)
+  expect(needs('class Main { String text = "import lombok.Value;"; }')).toBe(false)
+  expect(needs('import lombok', 'python')).toBe(false)
 })
 
 test('renders executable example output as literal text', () => {

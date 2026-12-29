@@ -104,10 +104,15 @@ export function runnableSource(source: string): string {
   return parseAnnotations(source, { callouts: true, turnCallouts: true }).code
 }
 
+/** The local worker compiles Java against the standard library only. */
+export function needsExternalLibrary({ language, source }: Pick<Example, 'language' | 'source'>): boolean {
+  return language === 'java' && /^[ \t]*import\b(?!\s+(?:static\s+)?javax?\.)/m.test(source)
+}
+
 export default function ExecutableExample({ example, title }: { example: Example; title?: string }) {
   const { t } = useTranslation()
   const lesson = useContext(LessonRuntime)
-  const language = isLocalExample(example.language) ? example.language : null
+  const language = isLocalExample(example.language) && !needsExternalLibrary(example) ? example.language : null
   const runtime = lesson && language ? lesson.runtimes[language] : null
   const status = runtime?.status ?? 'idle'
   const ready = status === 'ready'
