@@ -126,9 +126,9 @@ APIの公開仕様を変えた場合は `packages` で `bun install --frozen-loc
 
 ## 台帳・ルールとAI作業中の検査
 
-上の台帳・ルール検査は、共有ツールを配置したMac Studioでのみ動きます。ハーネスにはPython 3も必要です。CLIはv0.4.0に固定し、検査中にダウンロード・更新しません。`fork-touchpoints`は上流基点との差分、`rule-trace`はルールが指定するテスト名の存在を検査します。テストの実行は既存のAPI・Web・E2Eの手順で別に行います。
+上の台帳・ルール検査は、共有ツールを配置したMac Studioでのみ動きます。ハーネスにはPython 3も必要です。CLIはv0.4.0に固定し、検査中にダウンロード・更新しません。`fork-touchpoints`は上流基点との差分、`rule-trace`はルールが指定するテスト名の存在を検査します。続けて`harness.sh`が、台帳の機能名が仕様の一覧にあるかを調べます（`feature-names`）。テストの実行は既存のAPI・Web・E2Eの手順で別に行います。
 
-上流ファイルの変更は[scripts/imagepit/upstream-touchpoints.json](scripts/imagepit/upstream-touchpoints.json)の`modified`に機能・分類・理由を記録し、新規ファイルは`added`に記録します。独自機能の挙動を変えたら[rules.md](scripts/imagepit/rules.md)のID・ルール・根拠・テストも更新してください。pytestは`パス::関数名`または`パス::クラス名::メソッド名`（parametrizeの添字なし）、JavaScript・TypeScriptは`パス::it/testの第1引数`（describe名なし）で指定します。`skipIf`・`runIf`付きは指定しません。テストがない場合は空欄にして、[allow-untested.txt](scripts/imagepit/allow-untested.txt)にIDと`# 追加日 理由`を1行で記録します。テスト追加時は除外行を消し、`matched`・`untested`・`excluded`・`violations`と除外件数の一致を確認します。
+上流ファイルの変更は[scripts/imagepit/upstream-touchpoints.json](scripts/imagepit/upstream-touchpoints.json)の`modified`に機能・分類・理由を記録し、新規ファイルは`added`に記録します。機能名（`feature`）は、仕様の[独自機能の一覧](docs/imagepit/spec.md#独自機能の一覧)から選びます。新しい機能なら、先に一覧へ行を足します。1つのファイルを複数の機能のために変えたときは、名前を` / `（前後に半角の空白がある斜線）でつなぎます。独自機能の挙動を変えたら[rules.md](scripts/imagepit/rules.md)のID・ルール・根拠・テストも更新してください。pytestは`パス::関数名`または`パス::クラス名::メソッド名`（parametrizeの添字なし）、JavaScript・TypeScriptは`パス::it/testの第1引数`（describe名なし）で指定します。`skipIf`・`runIf`付きは指定しません。テストがない場合は空欄にして、[allow-untested.txt](scripts/imagepit/allow-untested.txt)にIDと`# 追加日 理由`を1行で記録します。テスト追加時は除外行を消し、`matched`・`untested`・`excluded`・`violations`と除外件数の一致を確認します。
 
 テストの場所を変えたときと、CIのワークフローやジョブのIDを変えたときは、`rules.md`の「試験とCIの対応」も更新してください。固定しているCLI（v0.4.0）はこの表を調べないため、更新を忘れてもCIでは止まりません。
 
