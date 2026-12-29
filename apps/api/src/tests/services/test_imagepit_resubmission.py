@@ -106,6 +106,36 @@ async def test_grading_that_has_started_wins(waiting, db, assignment, regular_us
     assert (await waiting.row()).manually_graded is True
 
 
+async def test_an_old_grading_page_cannot_score_or_restore_the_old_file(
+    waiting, db, assignment, assignment_task, regular_user, admin_user, mock_request
+):
+    before = await waiting.row()
+    uuid, old_payload = before.assignment_task_submission_uuid, dict(before.task_submission)
+
+    async def score(payload):
+        await assignments.handle_assignment_task_submission(
+            mock_request, assignment_task.assignment_task_uuid,
+            AssignmentTaskSubmissionUpdate(
+                assignment_task_submission_uuid=uuid, task_submission=payload, grade=70, manually_graded=True,
+            ), admin_user, db,
+        )
+
+    await _reopen(db, assignment, regular_user, mock_request)
+    with pytest.raises(HTTPException) as taken_back:
+        await score(old_payload)
+    await waiting.save({"fileUUID": "new_" + waiting.name})
+    await waiting.submit()
+    with pytest.raises(HTTPException) as replaced:
+        await score(old_payload)
+    assert (taken_back.value.status_code, replaced.value.status_code) == (409, 409)
+    row = await waiting.row()
+    assert (row.task_submission["fileUUID"], row.manually_graded) == ("new_" + waiting.name, False)
+
+    await score(dict(row.task_submission))
+    row = await waiting.row()
+    assert (row.grade, row.manually_graded) == (70, True)
+
+
 async def test_a_note_from_the_automatic_check_is_not_a_teacher(
     waiting, db, assignment, regular_user, mock_request
 ):

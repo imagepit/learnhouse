@@ -2720,6 +2720,16 @@ async def handle_assignment_task_submission(
     previous_payload = (
         assignment_task_submission.task_submission if assignment_task_submission else None
     )
+    if (
+        is_instructor and assignment_task_submission_object.manually_graded
+        and assignment_task_submission and assignment_task_submission.user_id != submitter.id
+    ):
+        from src.services.courses.activities.imagepit_resubmission import guard_manual_grade
+
+        await guard_manual_grade(
+            db_session, assignment.id, assignment_task_submission, assignment_task_submission_object.task_submission
+        )
+        previous_payload = assignment_task_submission.task_submission
     if assignment_task.assignment_type == AssignmentTaskTypeEnum.FILE_SUBMISSION:
         assignment_task_submission_object.task_submission = java_zip.keep_server_result(
             assignment_task_submission_object.task_submission, previous_payload

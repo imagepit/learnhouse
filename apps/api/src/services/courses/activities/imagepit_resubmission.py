@@ -33,6 +33,31 @@ from src.services.courses.certifications import revoke_user_certificate, sync_tr
 _REOPENABLE = (AssignmentUserSubmissionStatus.SUBMITTED, AssignmentUserSubmissionStatus.LATE)
 
 
+async def guard_manual_grade(
+    db_session: AsyncSession, assignment_id: int, row: AssignmentTaskSubmission, graded_payload
+) -> None:
+    """Refuse a teacher's score for work the learner has since taken back or replaced.
+
+    The grading page sends the answer back with the score, so a page opened
+    before the new hand-in would also put the old file back. Locks the attempt
+    like the reopening does; the caller commits.
+    """
+    attempt = (await db_session.execute(
+        select(AssignmentUserSubmission).where(
+            AssignmentUserSubmission.user_id == row.user_id,
+            AssignmentUserSubmission.assignment_id == assignment_id,
+        ).order_by(*imagepit_completion.submission_order())
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalars().first()
+    await db_session.refresh(row)
+    current, graded = row.task_submission or {}, graded_payload or {}
+    replaced = any(
+        key in current and key in graded and current[key] != graded[key] for key in ("fileUUID", "answer")
+    )
+    if replaced or (attempt and attempt.submission_status == AssignmentUserSubmissionStatus.PENDING):
+        raise HTTPException(409, "The learner changed this hand-in. Reload before grading.")
+
+
 async def reopen_assignment_submission(
     request: Request,
     assignment_uuid: str,
