@@ -59,17 +59,17 @@ Kustomizeは共通のDrive転送コードを `imagepit/platform` の `backup/` �
 
 ## 日次監視
 
-共通バックアップ台帳の `LH-CAP`（06:00）と `LH-DRIVE`（06:30）を朝の点検に含める。次のコマンドを両方の完了予定後に実行する。
+毎朝9時の確認が、`learnhouse-backup-capture`（06:00）と `learnhouse-backup-drive`（06:30）を調べる。どちらかが失敗または停止しているとき、最新の完了から26時間を超えたとき、実行が長引いているときに、AIエージェントが原因を調べて報告する。確認の処理は `imagepit/platform` の [backup_precheck.py](https://github.com/imagepit/platform/blob/main/backup/backup_precheck.py) にある。
+
+手動で確かめるときは、platformのチェックアウトで次のコマンドを実行する。読み取り専用で、バックアップは起動しない。
 
 ```sh
-python3 deploy/backup/monitor.py
+python3 backup/backup_precheck.py
 ```
 
-共通の判定器でCronのUID、定時Job名、完了状態とログを確認する。手動で起動したJobや前日の世代は当日の成功に数えない。Drive転送の検証記録は、同じ日の取得Jobが返した世代、バイト数、SHA-256と一致する必要がある。
+`ALL BACKUPS HEALTHY` と表示され、終了コードが1なら正常。異常があれば `ANOMALIES DETECTED:` に続けて対象と理由を表示し、終了コードは0になる。LearnHouse以外のバックアップの異常も同じ一覧に出る。
 
-転送が正常なら、別の読み取り専用Jobで当日の世代をDriveから再確認する。完了印を読み戻し、アーカイブのメタデータを転送時の記録と照合する。フォルダまたはファイル欠落は `drive.result=missing`、認証や照合の失敗は `unconfirmed` とする。どちらも正常にはならない。監視Jobは定時の取得・転送を再実行しない。初回の定時検収では、これに加えて再取得と隔離復元も行う。
-
-`--receipt-only` を付けると、監視Jobを作らずに共通判定の結果を取得する。定時Jobが正常な場合も、Driveを再照合するまで、このオプションで `healthy=true` は返さない。
+この確認はJobの成否と時刻だけを見る。CronJobから手動で作ったJobの成功も数えるため、定時の失敗を調べるときはJobの一覧も見る。Driveに保存したデータは、転送Jobが保存時に全体を読み戻し、SHA-256を照合している。
 
 ## 障害時の復旧
 
