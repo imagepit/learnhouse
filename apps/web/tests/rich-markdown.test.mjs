@@ -199,3 +199,12 @@ test('leaves selecting and copying lesson text to the browser', () => {
     globalThis.Element = previous
   }
 })
+
+test('colors code for short language names and for languages loaded on demand', async () => {
+  const colors = async (code, language) => JSON.stringify((await highlightAnnotated(code, language)).tree).includes('--shiki-token-')
+  for (const [language, code] of [
+    ['ts', 'const x: number = 1'], ['js', 'const x = "a"'], ['c', 'int main(void) { return 0; }'],
+    ['kotlin', 'fun main() { println("a") }'], ['swift', 'let x = "a"'], ['vue', '<template><p>a</p></template>'],
+  ]) expect(await colors(code, language)).toBe(true)
+  for (const language of ['text', 'unknown', 'constructor']) expect(await colors('const x = 1', language)).toBe(false)
+})

@@ -39,6 +39,39 @@ const LANGUAGES = [
   "xml",
 ] as const;
 
+// IMAGEPIT: 教材で使う、そのほかの言語。使うページでだけ読み込む。
+const LAZY_LANGUAGES = ["c", "cpp", "diff", "groovy", "kotlin", "make", "php", "powershell", "swift", "toml", "vue"] as const;
+
+// IMAGEPIT: コードの枠に書かれる短い名前。
+const LANGUAGE_ALIASES: Record<string, string> = {
+  ts: "typescript",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  py: "python",
+  sh: "bash",
+  shell: "bash",
+  zsh: "bash",
+  yml: "yaml",
+  md: "markdown",
+  rs: "rust",
+  kt: "kotlin",
+  cs: "csharp",
+  "c++": "cpp",
+  docker: "dockerfile",
+  makefile: "make",
+  ps1: "powershell",
+};
+
+async function resolveLanguage(highlighter: HighlighterCore, language: string): Promise<string> {
+  const name = Object.hasOwn(LANGUAGE_ALIASES, language) ? LANGUAGE_ALIASES[language] : language;
+  if ((LANGUAGES as readonly string[]).includes(name)) return name;
+  const lazy = LAZY_LANGUAGES.find((item) => item === name);
+  if (!lazy) return "text";
+  await highlighter.loadLanguage(bundledLanguages[lazy]);
+  return lazy;
+}
+
 // Token colors are wired to --ip-color-syntax-* in @imagepit/web-style,
 // not Shiki's own theme hexes — see the `:root { --shiki-* }` block there.
 const theme = createCssVariablesTheme({ name: "imagepit", variablePrefix: "--shiki-", fontStyle: true });
@@ -191,7 +224,7 @@ export async function highlightCode(
   options?: { annotations?: LineAnnotation[]; callouts?: LineCallout[]; turnCallouts?: TurnCallout[] },
 ): Promise<Root> {
   const highlighter = await getHighlighter();
-  const lang = (LANGUAGES as readonly string[]).includes(language) ? language : "text";
+  const lang = await resolveLanguage(highlighter, language);
   const annotations = options?.annotations;
   const callouts = options?.callouts;
   const turnCallouts = options?.turnCallouts;
