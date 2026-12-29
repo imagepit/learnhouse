@@ -42,7 +42,7 @@ def validate_definition(contents, max_grade, previous=None):
 
     language_id = contents.get("language_id")
     if type(language_id) is not int or not 1 <= language_id <= 2**31 - 1:
-        raise HTTPException(422, "Enter the TypeScript language ID from the grading server.")
+        raise HTTPException(422, "Enter a valid Judge0 language ID.")
     grading_mode = contents.get("grading_mode") or "binary"
     if grading_mode not in ("binary", "equal_weight", "custom_weights"):
         raise HTTPException(422, "Invalid code grading mode.")
@@ -93,6 +93,7 @@ def public_definition(contents):
     return {
         "format": FORMAT,
         "version": contents["version"],
+        "language_id": contents["language_id"],
         "template": contents["template"],
         "blanks": [{"id": blank["id"]} for blank in contents["blanks"]],
         "test_cases": [test for test in contents["test_cases"] if not test["hidden"]],

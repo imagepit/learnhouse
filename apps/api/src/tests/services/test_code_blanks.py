@@ -403,6 +403,8 @@ async def test_shared_judge_config_error_leaves_ordinary_code_pending(attempt, j
 
 
 def assert_redacted(contents):
+    assert contents["language_id"] == 174
+    assert "grading_mode" not in contents
     serialized = json.dumps(contents)
     for secret in ("unknown", "private-reference", "private-label", "version_salt", '"42"'):
         assert secret not in serialized

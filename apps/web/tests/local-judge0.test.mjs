@@ -83,6 +83,52 @@ test('asks for a key only with a message and otherwise uses the one kept in this
   }
 })
 
+const compiledLanguages = [
+  [62, 'Java (OpenJDK 13.0.1)', 'class Main { public static void main(String[] args) { System.out.println(42); } }'],
+  [60, 'Go (1.13.5)', 'package main\nimport "fmt"\nfunc main() { fmt.Println(42) }'],
+  [73, 'Rust (1.40.0)', 'fn main() { println!("42"); }'],
+  [51, 'C# (Mono 6.6.0.161)', 'System.Console.WriteLine(42);'],
+]
+
+test.each(compiledLanguages)('checks and submits the selected compiled language %i', async (id, name, sample) => {
+  const request = spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url.endsWith(`/languages/${id}`)) return Response.json({ id, name })
+    if (init.method === 'POST') return Response.json({ token: submission })
+    return Response.json({ status: { id: 3, description: 'Accepted' }, stdout: btoa('42\n') })
+  })
+  expect(await checkLocalRuntime(id, key)).toBe('ready')
+  const code = sample + '\n// 編集'
+  const [result] = await runLocalCode(id, {
+    code, key, outputLabel: 'Output', tests: [{ id: 'test', label: '', stdin: '21', expectedStdout: '42' }],
+  })
+  expect(result.passed).toBe(true)
+  expect(request.mock.calls.filter(([, init]) => init.method === 'POST').map(([, init]) => JSON.parse(init.body))).toEqual([
+    { language_id: id, source_code: btoa(sample), stdin: '' },
+    { language_id: id, source_code: Buffer.from(code).toString('base64'), stdin: btoa('21') },
+  ])
+})
+
+test('does not accept JavaScript as Java', async () => {
+  const request = spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ id: 62, name: 'JavaScript (Node.js)' }))
+  expect(await checkLocalRuntime(62, key)).toBe('unsupported')
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+test.each([
+  ['This local worker supports only Python (71) and TypeScript (74).', 'unsupported'],
+  ['Internal error: This local worker supports only Python (71).', 'disconnected'],
+  ['Worker unavailable', 'disconnected'],
+])('recognizes an old worker only by its rejection message (%#)', async (message, expected) => {
+  spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id: 62, name: 'Java (OpenJDK 13.0.1)' }))
+    .mockResolvedValueOnce(Response.json({ token: submission }))
+    .mockResolvedValueOnce(Response.json({
+      status: { id: 13, description: 'Internal Error' }, message: btoa(message),
+      stderr: btoa('This local worker supports only Python (71).'),
+    }))
+  expect(await checkLocalRuntime(62, key)).toBe(expected)
+})
+
 const typeScript = { id: 74, name: 'TypeScript (3.7.4)', is_archived: false }
 
 test('verifies language metadata and runs one typed sample before declaring TypeScript ready', async () => {
@@ -239,6 +285,9 @@ function assignmentTask(overrides = {}, children = null) {
 }
 
 function localResponse(url, init) {
+  for (const [id, name] of compiledLanguages) {
+    if (url.pathname === `/languages/${id}`) return Response.json({ id, name })
+  }
   if (url.pathname === '/languages/71') return Response.json({ id: 71, name: 'Python (3.8.1)' })
   if (url.pathname === '/languages/74') return Response.json(typeScript)
   return init.method === 'POST'
@@ -317,6 +366,17 @@ test('runs only permitted Python assignment tests locally and leaves practice re
   }
 })
 
+test('offers blank practice only for a saved local language ID', async () => {
+  for (const language_id of [undefined, 63, 62, 74]) {
+    await mount(assignmentTask({
+      format: 'code_blanks', version: 'v1', language_id,
+      template: '{{answer}}', blanks: [{ id: 'answer' }],
+    }), host => {
+      expect(Boolean(findButton(host, 'Connect'))).toBe(language_id === 62 || language_id === 74)
+    })
+  }
+})
+
 function playground(attrs) {
   return el(CourseContext.Provider, { value: {} },
     el(EditorProviderContext.Provider, { value: { isEditable: false } },
@@ -341,9 +401,10 @@ async function enterStdin(host, value) {
   })
 }
 
-test('sends typed stdin for standalone Python and TypeScript playground runs', async () => {
+test('sends typed stdin for all six local playground languages', async () => {
   const request = mockPlaygroundRunner()
   for (const [languageId, code] of [
+    ...compiledLanguages.map(([id, , sample]) => [id, sample]),
     [71, starterCode],
     [74, "console.log(require('node:fs').readFileSync(0, 'utf8'))"],
   ]) {
