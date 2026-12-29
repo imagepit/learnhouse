@@ -11,6 +11,9 @@ Source revision: imagepit/design-system@8d0629a66b413a733993b9fe538a14e41b291508
   `language-icon.tsx` uses the design system's Lucide file glyphs and shares
   that mapping with code headers. LearnHouse adds the JAVA and C# labels
   and enables the C# grammar in `highlight.ts`.
+- `command-prompts.ts` comes from `packages/ui/src/internal`, with the command
+  languages of `packages/md-react/src/exec-kind.ts`. `blocks.tsx` applies the
+  command look of `packages/ui/src/exec-pair.tsx` to those languages.
 - `RichMarkdown.tsx` emits the steps structure from `packages/ui/src/steps.tsx`
   and the learning callout structure from
   `packages/render-web/src/skins/learning/learning-callout.tsx`. Callout titles

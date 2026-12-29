@@ -53,6 +53,12 @@
   line-height: 1.65;
 }
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown li + li { margin-block-start: 0.25rem; }
+/* ファイルツリーは箇条書きではない。上流の .ProseMirror ul が付ける「•」と左の余白を打ち消す。 */
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-file-tree ul {
+  padding: 0;
+  list-style: none;
+}
+.lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-file-tree > ul { padding-block: var(--ip-space-2); }
 /* 手順は本文の左端にそろえ、題を番号の高さの中央に置く。上流の番号リストと見出しの余白を打ち消す。 */
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown .ui-steps {
   gap: 2rem;
@@ -84,6 +90,31 @@
   background: transparent;
   color: var(--ip-color-code-foreground);
 }
+/* ターミナルで実行するコマンドの枠。デザインシステムの ExecPair（kind="command"）と同じ配色にする。 */
+.lh-rich-markdown .ui-code-block.ui-code-block--command {
+  --ip-color-terminal-background: #0f172a;
+  --ip-color-terminal-foreground: #e2e8f0;
+  --ip-color-terminal-border: #334155;
+  --ip-color-code-foreground: var(--ip-color-terminal-foreground);
+  --ip-color-code-line-add-symbol: #86efac;
+  --ip-color-code-line-del-symbol: #fb7185;
+  --code-line-add-background: color-mix(in srgb, #86efac 18%, var(--ip-color-terminal-background));
+  --code-line-del-background: color-mix(in srgb, #fb7185 18%, var(--ip-color-terminal-background));
+  --code-line-highlight-background: color-mix(in srgb, #a3a3a3 18%, var(--ip-color-terminal-background));
+  --code-line-error-background: color-mix(in srgb, #dc2626 18%, var(--ip-color-terminal-background));
+  --code-line-warning-background: color-mix(in srgb, #f59e0b 18%, var(--ip-color-terminal-background));
+  --shiki-foreground: var(--ip-color-terminal-foreground);
+  border-color: var(--ip-color-terminal-border);
+  background: var(--ip-color-terminal-background);
+}
+.lh-rich-markdown .ui-code-block--command .line { font-weight: var(--ip-font-weight-semibold); }
+.lh-rich-markdown .ui-code-block--command .line[data-prompt]:not(.line--add, .line--del)::before {
+  content: "❯";
+  display: inline-block;
+  inline-size: 1.25rem;
+  color: #16a34a;
+}
+.lh-rich-markdown .ui-code-block--command .line[data-prompt="continued"]:not(.line--add, .line--del)::before { content: ""; }
 /* 先頭のコールアウトは、枠の上へ出る題の分だけ空ける。 */
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > .rw-learning-callout:first-child { margin-block-start: 1rem; }
 

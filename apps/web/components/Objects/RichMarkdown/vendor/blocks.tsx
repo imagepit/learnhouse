@@ -1,13 +1,14 @@
 'use client'
 
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { Copy } from 'lucide-react'
+import { Copy, SquareTerminal } from 'lucide-react'
 import { getFileTreeIconMeta, getLanguageMeta } from './language-icon'
 import { mapCodeLineText } from './code-line-contract'
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
-import type { Root } from 'hast'
+import type { Element, Root } from 'hast'
 import { parseAnnotations } from './annotations'
+import { commandPromptLines, isCommandLanguage } from './command-prompts'
 
 export type FileTreeEntryKind = 'directory' | 'file' | 'placeholder'
 export type FileTreeEntryStatus = 'added' | 'modified' | 'removed'
@@ -106,24 +107,43 @@ export function FileTree({ title, entries }: { title?: string; entries: readonly
   </section>
 }
 
+/** Marks the first line of each command. CSS draws the prompt, so copied text stays clean. */
+export function markCommandPrompts(tree: Root, code: string, language: string): Root {
+  const lines = code.split('\n')
+  const prompts = commandPromptLines(lines, language)
+  let index = 0
+  const visit = (nodes: Root['children'] | Element['children']) => {
+    for (const node of nodes) {
+      if (node.type !== 'element') continue
+      if (String(node.properties.class ?? '').split(' ').includes('line')) {
+        if (lines[index]?.trim()) node.properties.dataPrompt = prompts[index] ? 'command' : 'continued'
+        index++
+      } else visit(node.children)
+    }
+  }
+  visit(tree.children)
+  return tree
+}
+
 export function AnnotatedCode({ source, language, copy, title }: { source: string; language: string; copy: boolean; title?: string }) {
   const [result, setResult] = useState<{ source: string; language: string; tree: Root }>()
   const parsed = parseAnnotations(source, { callouts: true, turnCallouts: true })
+  const command = isCommandLanguage(language)
 
   useEffect(() => {
     let current = true
     import('./highlight').then(({ highlightAnnotated }) =>
-      highlightAnnotated(source, language, { callouts: true, turnCallouts: true }),
-    ).then(({ tree }) => {
-      if (current) setResult({ source, language, tree })
+      highlightAnnotated(source, command ? 'text' : language, { callouts: true, turnCallouts: true }),
+    ).then(({ code, tree }) => {
+      if (current) setResult({ source, language, tree: command ? markCommandPrompts(tree, code, language) : tree })
     }).catch(() => {
       // The source remains readable if a language grammar cannot load.
     })
     return () => { current = false }
-  }, [source, language])
+  }, [source, language, command])
 
-  const { Icon, label } = getLanguageMeta(language || 'text')
-  return <figure className="ui-code-block" data-slot="code-block">
+  const { Icon, label } = command ? { Icon: SquareTerminal, label: 'COMMAND' } : getLanguageMeta(language || 'text')
+  return <figure className={command ? 'ui-code-block ui-code-block--command' : 'ui-code-block'} data-slot="code-block">
     <figcaption className="ui-code-block__header">
       <span className="ui-code-block__filename"><Icon className="ui-code-block__lang-icon" aria-hidden="true" />{title || label}</span>
       {copy && <button className="copy-button" aria-label="コードをコピー" type="button" onClick={() => { void navigator.clipboard.writeText(parsed.code).catch(() => {}) }}>
