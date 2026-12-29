@@ -37,6 +37,8 @@ const LANGUAGE_META: Record<string, LanguageMeta> = {
   css: { Icon: Braces, label: "CSS" },
   scss: { Icon: Braces, label: "SCSS" },
   sql: { Icon: Code, label: "SQL" },
+  java: { Icon: Code, label: "JAVA" },
+  csharp: { Icon: Code, label: "C#" },
   go: { Icon: Code, label: "GO" },
   rust: { Icon: Code, label: "RS" },
   rs: { Icon: Code, label: "RS" },

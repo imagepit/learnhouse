@@ -130,10 +130,10 @@ test('names a code block by its title', () => {
   expect(html).toContain('誤った条件式</span>')
 })
 
-test('colors executable code without changing its text', async () => {
+test.each(['java', 'csharp'])('colors %s executable code without changing its text', async language => {
   const text = node => node.type === 'text' ? node.value : (node.children ?? []).map(text).join('')
   const source = 'class A {\n\n  // <--[x]\n  int n = 1;\n}\n'
-  const tree = inlineCodeTree(await highlightCode(source, 'java'))
+  const tree = inlineCodeTree(await highlightCode(source, language))
   expect(text(tree)).toBe(source)
   expect(JSON.stringify(tree)).toContain('--shiki-token-keyword')
   expect(text(inlineCodeTree(await highlightCode(source, 'unknown')))).toBe(source)
