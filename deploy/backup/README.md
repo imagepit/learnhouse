@@ -67,9 +67,9 @@ Kustomizeは共通のDrive転送コードを `imagepit/platform` の `backup/` �
 python3 backup/backup_precheck.py
 ```
 
-`ALL BACKUPS HEALTHY` と表示され、終了コードが1なら正常。異常があれば `ANOMALIES DETECTED:` に続けて対象と理由を表示し、終了コードは0になる。LearnHouse以外のバックアップの異常も同じ一覧に出る。
+`ALL BACKUPS HEALTHY` と表示され、終了コードが1なら正常。異常があれば `ANOMALIES DETECTED:` に続けて対象と理由を表示し、終了コードは0になる。一覧にはほかのバックアップの異常も出るので、`learnhouse/learnhouse-backup-capture` と `plane/learnhouse-backup-drive` の行を見る。
 
-この確認はJobの成否と時刻だけを見る。CronJobから手動で作ったJobの成功も数えるため、定時の失敗を調べるときはJobの一覧も見る。Driveに保存したデータは、転送Jobが保存時に全体を読み戻し、SHA-256を照合している。
+この確認はJobの成否と時刻だけを見る。CronJobから手動で作ったJobの成功も数えるため、定時の失敗を調べるときはJobの一覧も見る。Driveに保存したデータは、転送Jobが保存時に全体を読み戻し、SHA-256を照合している。保存した後にDriveで消えたり変わったりしても、この確認では分からない。
 
 ## 障害時の復旧
 
