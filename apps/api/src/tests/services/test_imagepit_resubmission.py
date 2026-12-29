@@ -3,10 +3,12 @@
 from datetime import datetime, timedelta
 
 import pytest
-from fastapi import HTTPException
-from sqlmodel import select
+from fastapi import FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
+from sqlmodel import delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.core.events.database import get_db_session
 from src.db.courses.assignments import (
     AssignmentTaskCreate,
     AssignmentTaskSubmission,
@@ -15,7 +17,12 @@ from src.db.courses.assignments import (
     AssignmentUserSubmission,
     AssignmentUserSubmissionStatus,
 )
+from src.db.courses.courses import Course
+from src.db.courses.imagepit_completion import CourseCompletionRule
 from src.db.trail_steps import TrailStep
+from src.db.users import AnonymousUser
+from src.routers.courses.assignments import router
+from src.security.auth import get_current_user
 from src.services.courses.activities import assignments
 from src.services.courses.activities.imagepit_resubmission import reopen_assignment_submission
 from src.tests.services.test_java_zip import handed_in as _handed_in
@@ -211,3 +218,33 @@ async def test_only_the_learners_own_hand_in(waiting, db, assignment, regular_us
     await _refused(404, db, assignment, admin_user, mock_request)
     attempt = (await db.execute(select(AssignmentUserSubmission))).scalars().one()
     assert (attempt.user_id, attempt.submission_status) == (regular_user.id, Status.SUBMITTED)
+
+
+async def test_route_reopens_and_updates_required_work(
+    waiting, db, assignment, course, regular_user
+):
+    # Handing in locked the course rule, so set the required work directly.
+    rule = (await db.execute(
+        select(CourseCompletionRule).where(CourseCompletionRule.course_id == course.id)
+    )).scalars().one()
+    rule.required_assignment_uuids = [assignment.assignment_uuid]
+    db.add(rule)
+    await db.commit()
+    app = FastAPI()
+    app.include_router(router, prefix="/assignments")
+    app.dependency_overrides[get_db_session] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: regular_user
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(f"/assignments/{assignment.assignment_uuid}/submissions/me/reopen")
+    assert (response.status_code, response.json()["attempt_number"]) == (200, 2)
+
+
+async def test_missing_records_and_signed_out_users_are_refused(
+    waiting, db, assignment, course, regular_user, mock_request
+):
+    await _refused(401, db, assignment, AnonymousUser(), mock_request)
+    with pytest.raises(HTTPException) as missing:
+        await reopen_assignment_submission(mock_request, "assignment_missing", regular_user, db)
+    assert missing.value.status_code == 404
+    await db.execute(delete(Course).where(Course.id == course.id))
+    await _refused(404, db, assignment, regular_user, mock_request)
