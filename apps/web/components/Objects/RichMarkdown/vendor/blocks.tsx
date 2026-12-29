@@ -109,13 +109,14 @@ export function FileTree({ title, entries }: { title?: string; entries: readonly
 
 /** Marks the first line of each command. CSS draws the prompt, so copied text stays clean. */
 export function markCommandPrompts(tree: Root, code: string, language: string): Root {
-  const prompts = commandPromptLines(code.split('\n'), language)
+  const lines = code.split('\n')
+  const prompts = commandPromptLines(lines, language)
   let index = 0
   const visit = (nodes: Root['children'] | Element['children']) => {
     for (const node of nodes) {
       if (node.type !== 'element') continue
       if (String(node.properties.class ?? '').split(' ').includes('line')) {
-        if (!node.properties.dataCodeEmptyLine) node.properties.dataPrompt = prompts[index] ? 'command' : 'continued'
+        if (lines[index]?.trim()) node.properties.dataPrompt = prompts[index] ? 'command' : 'continued'
         index++
       } else visit(node.children)
     }
