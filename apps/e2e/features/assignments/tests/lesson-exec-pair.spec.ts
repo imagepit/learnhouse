@@ -22,11 +22,11 @@ const pythonProbe = 'print(42)'
 const offline = 'To change the code and try it, connect to Judge0 on this computer.'
 const connected = 'Connected to Judge0 on this computer. You can change the code and run it.'
 
-function fence(id: string, output: string | null, options: { edited?: boolean; language?: string; source?: string } = {}) {
+function fence(id: string, output: string | null, options: { edited?: boolean; language?: string; source?: string; stdin?: string } = {}) {
   const language = options.language ?? 'typescript'
   const source = options.source ?? original
   const runtimeVersion = language === 'java' ? 'Java 21' : 'TypeScript 5.9.3'
-  const stdin = '21'
+  const stdin = options.stdin ?? '21'
   const sha256 = createHash('sha256').update(JSON.stringify([id, language, source, stdin, runtimeVersion, output])).digest('hex')
   return '```lh-exec\n' + JSON.stringify({
     id, language, source: options.edited ? source.replace('* 2', '* 3') : source, stdin, runtimeVersion, output, sha256,
@@ -177,6 +177,32 @@ test('edits and runs Java while JavaScript and external libraries keep their rec
   expect(judge.sent.map(item => item.language_id)).toEqual([62, 62])
   expect(judge.sent[1]).toEqual({ language_id: 62, source_code: btoa(edited), stdin: btoa('21') })
   await page.screenshot({ path: info.outputPath('java-edited.png'), fullPage: true })
+})
+
+test('shows standard input only for an example that uses it', { tag: '@imagepit' }, async ({ page }, info) => {
+  const judge = await mockJudge0(page)
+  const plain = 'class Main { public static void main(String[] args) { System.out.println(42); } }'
+  await openLesson(page, [
+    fence('plain', '42\n', { language: 'java', source: plain, stdin: '' }),
+    fence('recorded-input', '42\n', { language: 'java', source: java }),
+  ].join('\n\n'))
+  await connect(page)
+  await expect(bar(page)).toContainText(connected)
+  const card = parts(example(page, 'plain'))
+  await expect(parts(example(page, 'recorded-input')).stdin).toHaveValue('21')
+  await expect(card.code).toHaveValue(plain)
+  await expect(card.stdin).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('lesson-stdin.png'), fullPage: true })
+  await card.run.click()
+  await expect(card.local.locator('pre')).toHaveText('42')
+  expect(judge.sent.at(-1)).toEqual({ language_id: 62, source_code: btoa(plain), stdin: '' })
+
+  await card.code.fill(java)
+  await card.stdin.fill('7')
+  await card.run.click()
+  await expect(card.local.locator('pre')).toHaveText('14')
+  await card.reset.click()
+  await expect(card.stdin).toHaveCount(0)
 })
 
 test('shows every line and only the recorded result while disconnected', { tag: '@imagepit' }, async ({ page }, info) => {

@@ -8,7 +8,7 @@ import RichMarkdown, { richMarkdownTree } from '../components/Objects/RichMarkdo
 import { leaveToBrowser } from '../components/Objects/Editor/Extensions/RichMarkdown/readerEvents'
 import { highlightAnnotated, highlightCode } from '../components/Objects/RichMarkdown/vendor/highlight'
 import { markCommandPrompts } from '../components/Objects/RichMarkdown/vendor/blocks'
-import { ExampleOutput, inlineCodeTree, needsExternalLibrary, parseExecutableExample, runnableSource, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
+import { ExampleOutput, inlineCodeTree, needsExternalLibrary, parseExecutableExample, readsStdin, runnableSource, verifyExecutableExample } from '../components/Objects/RichMarkdown/ExecutableExample'
 
 test('renders callouts, steps with divider and both file tree forms', () => {
   const markdown = [
@@ -184,6 +184,21 @@ test('finds Java examples that import more than the standard library', () => {
   expect(needs('import java.sql.*;\nimport  javax.sql.DataSource;\nimport static java.lang.Math.max;\nclass Main {}')).toBe(false)
   expect(needs('class Main { String text = "import lombok.Value;"; }')).toBe(false)
   expect(needs('import lombok', 'python')).toBe(false)
+})
+
+test('recognizes code that reads standard input in every local language', () => {
+  for (const [language, reads, ignores] of [
+    ['python', ['n = int(input())', 'import sys\nsys.stdin.read()', 'open(0).read()'], ['print(42)', 'user_input = 1']],
+    ['typescript', ['require("node:fs").readFileSync(0, "utf8")', 'process.stdin.on("data", f)'], ['console.log(42)', 'readFileSync("a.txt")']],
+    ['java', ['new Scanner(System.in)'], ['System.out.println(42);', 'System.info()']],
+    ['go', ['bufio.NewReader(os.Stdin)', 'fmt.Scanln(&n)'], ['fmt.Println(42)', 'fmt.Sscan("1", &n)']],
+    ['rust', ['std::io::stdin().read_line(&mut s)'], ['println!("42");']],
+    ['csharp', ['Console.ReadLine()', 'Console.In.ReadToEnd()', 'using static System.Console; ReadLine();'], ['Console.WriteLine(42);']],
+  ]) {
+    for (const code of reads) expect([language, code, readsStdin(language, code)]).toEqual([language, code, true])
+    for (const code of ignores) expect([language, code, readsStdin(language, code)]).toEqual([language, code, false])
+  }
+  expect(readsStdin('ruby', 'gets')).toBe(false)
 })
 
 test('renders executable example output as literal text', () => {
