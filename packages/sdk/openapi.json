@@ -23176,7 +23176,7 @@
           "assignments"
         ],
         "summary": "Reopen the current user's ungraded hand-in",
-        "description": "Take back a hand-in that includes a file task and still waits for a grade. The answers and files stay, so the learner can replace a file and hand in again. Refused once a teacher has scored or commented on a task.",
+        "description": "Take back a hand-in that includes a file task and still waits for a grade. The answers and files stay, so the learner can replace a file and hand in again. Refused once a teacher has scored a task.",
         "operationId": "api_reopen_assignment_submission_api_v1_assignments__assignment_uuid__submissions_me_reopen_post",
         "parameters": [
           {

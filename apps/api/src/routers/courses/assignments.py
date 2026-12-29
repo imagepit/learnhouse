@@ -1116,8 +1116,7 @@ async def api_retry_assignment_submission(
     description=(
         "Take back a hand-in that includes a file task and still waits for a "
         "grade. The answers and files stay, so the learner can replace a file "
-        "and hand in again. Refused once a teacher has scored or commented on "
-        "a task."
+        "and hand in again. Refused once a teacher has scored a task."
     ),
     responses={
         200: {"description": "Hand-in reopened; returns the new attempt info."},

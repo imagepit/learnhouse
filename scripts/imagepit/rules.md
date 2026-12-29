@@ -157,6 +157,9 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-147 | JavaのZIPの確認用ファイルと期待する表示は、正解の表示を許可した課題でも受講者に見せない。 | docs/imagepit/spec.md § JavaのZIP提出の自動採点 | `apps/api/src/tests/services/test_java_zip.py::test_learners_never_see_check_files_or_expected_output`<br>`apps/api/src/tests/services/test_java_zip.py::test_compiler_messages_never_quote_a_check_file` |
 | LH-148 | JavaのZIPを採点サーバーで実行できないときは0点にせず、講師が点数を付けるまで確定させない。 | docs/imagepit/spec.md § JavaのZIP提出の自動採点 | `apps/api/src/tests/services/test_java_zip.py::test_a_failure_on_our_side_is_never_a_zero`<br>`apps/api/src/tests/services/test_java_zip.py::test_an_unavailable_judge_waits_for_a_teacher_score` |
 | LH-149 | 採点中に講師が付けた点数を、JavaのZIPの採点結果で上書きしない。 | docs/imagepit/spec.md § JavaのZIP提出の自動採点 | `apps/api/src/tests/services/test_java_zip.py::test_result_is_dropped_when_the_teacher_was_faster` |
+| LH-150 | 採点を待つファイル提出の課題は、受講者が提出を取り消して出し直せる。取り消しても回答とファイルを残し、替えたファイルを採点する。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_wrong_zip_is_replaced_and_the_written_answer_stays` |
+| LH-151 | 講師が採点を始めたあと、点数の確定後、締め切り後は、提出を取り消せない。採点しない課題とファイルのない課題も対象にしない。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_grading_that_has_started_wins`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_a_final_grade_stays`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_deadline_and_ungraded_work_are_refused`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_an_assignment_without_a_file_is_refused` |
+| LH-152 | 講師の確定より先に受講者が提出を取り消したときは、確定を止め、作り直し中の提出に点数を付けない。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_a_final_grade_stops_when_the_learner_was_faster` |
 
 ## 試験とCIの対応
 

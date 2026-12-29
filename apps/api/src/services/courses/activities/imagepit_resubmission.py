@@ -95,8 +95,9 @@ async def reopen_assignment_submission(
             col(AssignmentTaskSubmission.assignment_task_id).in_([task.id for task in tasks]),
         ).with_for_update().execution_options(populate_existing=True)
     )).scalars().all()
-    # Taking the attempt back now would throw away the teacher's work.
-    if any(row.manually_graded or row.task_submission_grade_feedback for row in answers):
+    # Taking the attempt back now would throw away the teacher's work. The
+    # feedback text is no sign of it: the server writes "Server-verified" there.
+    if any(row.manually_graded for row in answers):
         raise HTTPException(409, "The teacher has already started grading this hand-in")
 
     now = str(datetime.now())
@@ -104,6 +105,7 @@ async def reopen_assignment_submission(
         # The next hand-in is scored again. The ZIP result stays readable until
         # its file is replaced (java_zip.keep_server_result).
         row.grade = 0
+        row.task_submission_grade_feedback = ""
         db_session.add(row)
     await assignments._drop_ai_grade(db_session, assignment.id, user_id)
 

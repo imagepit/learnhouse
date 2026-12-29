@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi import HTTPException
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.courses.assignments import (
     AssignmentTaskCreate,
@@ -96,16 +97,57 @@ async def test_a_second_click_is_refused(waiting, db, assignment, regular_user, 
     await _refused(409, db, assignment, regular_user, mock_request)
 
 
-@pytest.mark.parametrize("change", [{"manually_graded": True}, {"task_submission_grade_feedback": "よい"}])
-async def test_grading_that_has_started_wins(waiting, change, db, assignment, regular_user, mock_request):
+async def test_grading_that_has_started_wins(waiting, db, assignment, regular_user, mock_request):
     row = await waiting.row()
-    for field, value in change.items():
-        setattr(row, field, value)
+    row.manually_graded, row.grade = True, 0  # A teacher's zero counts too.
     db.add(row)
     await db.commit()
     await _refused(409, db, assignment, regular_user, mock_request)
+    assert (await waiting.row()).manually_graded is True
+
+
+async def test_a_note_from_the_automatic_check_is_not_a_teacher(
+    waiting, db, assignment, regular_user, mock_request
+):
     row = await waiting.row()
-    assert all(getattr(row, field) == value for field, value in change.items())
+    row.task_submission_grade_feedback = "Server-verified: correct"
+    db.add(row)
+    await db.commit()
+    await _reopen(db, assignment, regular_user, mock_request)
+    assert (await waiting.row()).task_submission_grade_feedback == ""
+
+
+async def test_an_unchecked_new_zip_never_shows_the_old_score(
+    waiting, judge, db, assignment, regular_user, mock_request
+):
+    await _reopen(db, assignment, regular_user, mock_request)
+    await waiting.save({"fileUUID": "new_" + waiting.name})
+    judge.run.return_value = None
+    await waiting.submit()
+    row = await waiting.row()
+    assert (row.grade, row.task_submission["auto_check"]["status"]) == (0, "pending")
+
+
+async def test_a_final_grade_stops_when_the_learner_was_faster(
+    waiting, db, engine, assignment, regular_user, admin_user, mock_request, monkeypatch
+):
+    original = assignments._apply_grade_and_finalize
+
+    async def reopen_first(**kwargs):
+        async with AsyncSession(engine, expire_on_commit=False) as other:
+            await _reopen(other, assignment, regular_user, mock_request)
+        return await original(**kwargs)
+
+    monkeypatch.setattr(assignments, "_apply_grade_and_finalize", reopen_first)
+    with pytest.raises(HTTPException) as conflict:
+        await assignments.grade_assignment_submission(
+            mock_request, regular_user.id, assignment.assignment_uuid, admin_user, db
+        )
+    assert conflict.value.status_code == 409
+    attempt = (await db.execute(
+        select(AssignmentUserSubmission).execution_options(populate_existing=True)
+    )).scalars().one()
+    assert (attempt.submission_status, attempt.attempt_number) == (Status.PENDING, 2)
 
 
 async def test_a_final_grade_stays(waiting, db, assignment, regular_user, admin_user, mock_request):

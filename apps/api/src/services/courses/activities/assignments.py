@@ -4450,7 +4450,10 @@ async def _apply_grade_and_finalize(
         assignment_tasks = (await db_session.execute(tasks_statement)).scalars().all()
     completion_configured = await imagepit_completion.configured(db_session, course.id)
     if completion_configured or assignment_user_submission.grade_snapshot or any(
-        code_blanks.is_code_blanks(task.contents) for task in assignment_tasks
+        code_blanks.is_code_blanks(task.contents)
+        # The learner can take a hand-in with a file back (imagepit_resubmission).
+        or task.assignment_type == AssignmentTaskTypeEnum.FILE_SUBMISSION
+        for task in assignment_tasks
     ):
         attempt_number = assignment_user_submission.attempt_number
         await db_session.refresh(assignment_user_submission, with_for_update=True)
