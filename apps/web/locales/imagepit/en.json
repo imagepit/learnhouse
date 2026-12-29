@@ -539,6 +539,7 @@
       "complete_before_submit": "Wait for the quiz to load and answer all questions before submitting."
     },
     "reopen": {
+      "submit_confirm": "Submit your assignment for grading? You can still change it until your teacher starts grading.",
       "button": "Change my hand-in",
       "hint": "Sent the wrong file or answer? You can change it until your teacher starts grading.",
       "file_hint": "Handed in. To replace the file, use “Change my hand-in” at the bottom of this page.",
