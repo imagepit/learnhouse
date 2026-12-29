@@ -6,6 +6,8 @@
 
 ## 独自機能の一覧
 
+[上流差分の台帳](../../scripts/imagepit/upstream-touchpoints.json)の`feature`には、この表の「機能」の名前を使います。1列目には名前だけを書きます。表にない名前を台帳に書くと、[台帳の検査](../../IMAGEPIT.md#台帳ルールとai作業中の検査)が違反にします。
+
 | 機能 | 主な仕様 | 追加・改変履歴 |
 | --- | --- | --- |
 | 教材向けリッチMarkdown | 課題説明、解説、設問とレッスン用ブロックにMarkdown表示を追加。学習用コールアウト、手順、コード、ファイルツリー、Mermaidに対応 | `ab7921eb`、`3c352804` |
@@ -23,7 +25,20 @@
 | ローカルJudge0 | Python・TypeScript・Java・Go・Rust・C#の実行例と公開テストを受講者PCで練習 | `5be122a8`、[#116](https://github.com/imagepit/learnhouse/issues/116) |
 | TypeScriptのコード穴埋め課題 | 許可したコースの正式採点を専用Judge0に送り、実行できなかった提出を講師が手動で確定 | [#59](https://github.com/imagepit/learnhouse/issues/59) |
 | JavaのZIP提出の自動採点 | ZIPで提出されたJavaのソースコードを専用Judge0でコンパイルして実行し、表示を照合して点数を付ける。実行できなかった提出は講師が採点する | [#117](https://github.com/imagepit/learnhouse/issues/117) |
-| 計測・配備・復旧 | DB接続取得の計測、同時負荷試験、Community版のGitOps配備、Driveバックアップ | `895adcdf`、`8b72a5eb`、`f9ebdb51` |
+| レッスンの実行例 | 教材のコードと収録済みの出力を組で示し、PCのJudge0に接続している間だけ編集と実行ができる。[レッスンの実行例](#レッスンの実行例) | [#44](https://github.com/imagepit/learnhouse/issues/44) |
+| 受講完了と採点待ち | 採点待ちの課題があるとき、教材の完了と評価の完了を分けて示す。[受講完了と採点待ち](#受講完了と採点待ち) | [#53](https://github.com/imagepit/learnhouse/issues/53) |
+| 必須課題とコースの修了 | 必須課題が採点待ちか不合格の間は、教材をすべて終えてもコースを修了にしない。[必須課題とコースの修了](#必須課題とコースの修了) | [#61](https://github.com/imagepit/learnhouse/issues/61) |
+| 採点前の提出のやり直し | 講師が採点を始める前なら、受講者が提出を取り消して出し直せる。[採点前の提出のやり直し](#採点前の提出のやり直し) | [#133](https://github.com/imagepit/learnhouse/issues/133) |
+| 教材パッケージ | コースをZIPの版としてGoogleドライブへ保存し、管理者が画面かMCPから、非公開の下書きに復元する。[教材パッケージの保存と再利用](#教材パッケージの保存と再利用) | [#75](https://github.com/imagepit/learnhouse/issues/75)、[#76](https://github.com/imagepit/learnhouse/issues/76)、[#77](https://github.com/imagepit/learnhouse/issues/77)、[#78](https://github.com/imagepit/learnhouse/issues/78)、[#79](https://github.com/imagepit/learnhouse/issues/79)、[#80](https://github.com/imagepit/learnhouse/issues/80) |
+| グループの進捗CSV | 日本語の名前のグループでも、進捗のCSVを保存できる | [#90](https://github.com/imagepit/learnhouse/issues/90) |
+| 利用規約とプライバシーポリシー | 認証画面と組織を選ぶ画面に、運営者が指定した規約のURLを示す。[主要環境変数](#主要環境変数) | [#89](https://github.com/imagepit/learnhouse/issues/89) |
+| 内部API認証 | サーバー側の認証では、公開URLより内部のAPI接続先を優先する。[主要環境変数](#主要環境変数) | `d3ed890f` |
+| 負荷計測 | DB接続取得の計測と、同時負荷試験。[計測・配備・バックアップ](#計測配備バックアップ) | `895adcdf`、`8b72a5eb` |
+| 配備・バックアップ | Community版のGitOps配備と、Driveバックアップ。[計測・配備・バックアップ](#計測配備バックアップ) | `f9ebdb51` |
+| SDKの同期 | SDK・React・Vueのパッケージの版をWebにそろえ、APIの定義と型を生成し直す。[SDKの生成](../../IMAGEPIT.md#sdkの生成) | `fb778c87` |
+| CIと回帰テスト | 本家のCIとE2Eテストを、フォークの画面と権限に合わせる | `23dcbd83` |
+| 上流差分の台帳 | 本家から変えたファイルと独自のファイルを記録し、CIとAIの作業の終わりに照合する。[台帳・ルールとAI作業中の検査](../../IMAGEPIT.md#台帳ルールとai作業中の検査) | `600000c9`、[#39](https://github.com/imagepit/learnhouse/issues/39) |
+| 説明 | IMAGEPIT版の入口、仕様、構成、改変方針の文書 | `e2d7d5b4` |
 
 ## 教材向けリッチMarkdown
 
