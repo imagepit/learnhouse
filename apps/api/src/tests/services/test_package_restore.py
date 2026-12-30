@@ -660,6 +660,69 @@ async def test_translated_links_outline_images_and_sqlite_survive_roundtrip(
     assert f"/courses/{new}/" in restored.content["content"][-1]["attrs"]["source"]
 
 
+
+async def test_task_diagrams_survive_roundtrip(db, org, admin_user, teaching_course, draft_storage, monkeypatch):
+    from src.routers.local_content import _local_media_type
+    from src.services.courses.transfer import package_verify
+    source, _, lesson, _, task, _, files = teaching_course
+    # The diagram belongs to the lesson and is shown in the following assignment.
+    name = "diagram_" + "a" * 32 + ".svg"
+    base = f"content/orgs/{org.org_uuid}/courses/{source.course_uuid}/activities"
+    path = f"{base}/{lesson.activity_uuid}/dynamic/blocks/imageBlock/{_uuid('block', 71)}/{name}"
+    files[path] = b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+    figure = f"Goal\n\n![goal](/{path})"
+    assignment = await db.get(Assignment, task.assignment_id)
+    assignment.description = assignment.solution = task.description = figure
+    translated = (await db.execute(select(ActivityTranslation).where(
+        ActivityTranslation.activity_id == task.activity_id))).scalar_one()
+    translated.extra = {"assignment": {"description": figure},
+                        "tasks": {task.assignment_task_uuid: {"description": figure}}}
+    await db.commit()
+
+    package = await _package(db, org, source)
+    packed = f"Goal\n\n![goal](package://assets/{digest(files[path])}/{name})"
+    entry = next(a["assignment"] for ch in package.course["chapters"] for a in ch["activities"]
+                 if a["assignment"] and a["assignment"]["assignment_uuid"] == assignment.assignment_uuid)
+    assert (entry["description"], entry["solution"], entry["tasks"][0]["description"]) == (packed,) * 3
+
+    monkeypatch.setattr(package_assets, "_read_file", lambda key: Path(key).read_bytes())
+    new = await package_verify.restore_package(
+        db, package, org_id=org.id, user_id=admin_user.id, name="Copy", operation_id="test",
+        arguments_sha256="verified", ledger=_ReceiptBook())
+    draft = (await db.execute(select(Course).where(Course.course_uuid == new))).scalar_one()
+    restored = (await db.execute(select(Assignment, Activity).join(
+        Activity, Activity.id == Assignment.activity_id).where(
+        Assignment.course_id == draft.id, Assignment.title == assignment.title))).one()
+    url = package_assets.markdown_images(restored.Assignment.description)
+    url = next(url).removeprefix("/")
+    assert f"/courses/{new}/activities/{restored.Activity.activity_uuid}/" in url
+    assert Path(url).read_bytes() == files[path]
+    assert _local_media_type(url.removeprefix("content/")) == "image/svg+xml"
+    saved_task = (await db.execute(select(AssignmentTask).where(
+        AssignmentTask.assignment_id == restored.Assignment.id, AssignmentTask.order == 0))).scalar_one()
+    saved_extra = (await db.execute(select(ActivityTranslation.extra).where(
+        ActivityTranslation.activity_id == restored.Activity.id))).scalar_one()
+    assert {restored.Assignment.description, restored.Assignment.solution, saved_task.description,
+            saved_extra["assignment"]["description"], saved_extra["tasks"][saved_task.assignment_task_uuid]["description"],
+            } == {f"Goal\n\n![goal](/{url})"}
+
+
+@pytest.mark.parametrize("place", ["other-course", "other-activity", "other-name", "external"])
+async def test_task_diagrams_outside_the_course_are_refused(db, org, teaching_course, place):
+    source, _, lesson, _, task, _, files = teaching_course
+    course = _uuid("course", 99) if place == "other-course" else source.course_uuid
+    activity = _uuid("activity", 99) if place == "other-activity" else lesson.activity_uuid
+    name = "private.svg" if place == "other-name" else "diagram_" + "a" * 32 + ".svg"
+    path = f"content/orgs/{org.org_uuid}/courses/{course}/activities/{activity}/dynamic/blocks/imageBlock/{_uuid('block', 71)}/{name}"
+    files[path] = b"<svg/>"
+    assignment = await db.get(Assignment, task.assignment_id)
+    assignment.description = f"![goal]({'https://example.org' if place == 'external' else ''}/{path})"
+    await db.commit()
+    with pytest.raises(PackageError) as error:
+        await _package(db, org, source)
+    assert error.value.code == "external_asset"
+
+
 async def test_code_blank_ids_are_scoped_to_task_and_kind(db, org, teaching_course):
     package = await _package(db, org, teaching_course[0])
     task = package.course["chapters"][0]["activities"][2]["assignment"]["tasks"][0]

@@ -165,6 +165,7 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-155 | SVGを受け付けるのはレッスンの画像ブロックに限る。2 MBを超える図やスクリプト、外部参照、HTMLなどを含む図は保存せず、既存のPNGはそのまま配信する。 | docs/imagepit/spec.md § 教材のSVG図 | `apps/api/src/tests/routers/test_lesson_svg.py::test_svg_scoped_to_lesson_images`<br>`apps/api/src/tests/routers/test_lesson_svg.py::test_reject_unsupported_svg_before_storage`<br>`apps/api/src/tests/routers/test_lesson_svg.py::test_lesson_png_still_served_unchanged` |
 | LH-156 | 画像の選択、ドロップ、差し替えでSVGを縮小せずに送り、対応外の図には書き出し方法かサイズの上限を案内する。 | docs/imagepit/spec.md § 教材のSVG図 | `apps/web/tests/editor-blocks.test.mjs::accepts lesson SVGs for picking, dropping and replacing up to 2 MB`<br>`apps/web/tests/imagepit-lesson-svg.test.mjs::uploads lesson diagrams as SVG without a preview of the unvalidated file`<br>`apps/web/tests/imagepit-lesson-svg.test.mjs::explains how to fix an unsupported or oversized SVG without retrying` |
 | LH-157 | コースの紹介動画はスマートフォン、タブレット、PCのいずれでも縦横比を保って16対9の枠内に全体を表示する。 | docs/imagepit/spec.md § 独自機能の一覧 | `apps/e2e/features/learner/tests/01-public-browsing.spec.ts::course introduction video stays fully visible at all widths` |
+| LH-158 | 教材パッケージは、課題の説明・模範解答・タスクの説明と、その翻訳にあるSVG図をZIPに入れ、復元した下書きでもSVGとして表示する。別のコースの図と外部の図があれば書き出さない。 | docs/imagepit/spec.md § 教材のSVG図 | `apps/api/src/tests/services/test_package_restore.py::test_task_diagrams_survive_roundtrip`<br>`apps/api/src/tests/services/test_package_restore.py::test_task_diagrams_outside_the_course_are_refused` |
 
 ## 試験とCIの対応
 

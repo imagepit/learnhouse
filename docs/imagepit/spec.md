@@ -149,6 +149,8 @@ SHA-256の入力は固定順の配列 `[id, language, source, stdin, runtimeVers
 
 ファイルシステム配信では、画像ブロック内の生成済みファイルだけを `image/svg+xml` で返します。GETとHEADはレッスンの閲覧権限を確認し、共有キャッシュを禁止します。S3配信と同じSVG用のContent Security Policyと `nosniff` を付けます。
 
+課題の説明、模範解答、タスクの説明には、同じコースのレッスンに追加したSVGを `![代替テキスト](/content/orgs/…/imageBlock/block_…/diagram_….svg)` の形で表示できます。教材パッケージは、この図もZIPに入れ、復元した下書きでは課題のアクティビティの下に置き直します。別のコースの図と外部の図は書き出しません。
+
 ## 章リーダーと確認クイズ
 
 章リーダーはTiptap本文のH2をセクションの境界にします。見出しから移動用IDを作り、同じ見出しが複数ある場合は連番で区別します。固定目次、H3〜H6への移動、前後のセクション移動を提供します。根拠は[分割処理](../../apps/web/components/Objects/Activities/DynamicCanva/lessonSections.ts)と[リーダー](../../apps/web/components/Objects/Activities/DynamicCanva/LessonSectionReader.tsx)です。

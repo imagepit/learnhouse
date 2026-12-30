@@ -12,7 +12,10 @@ from src.db.courses.assignments import AssignmentCreate, AssignmentTaskCreate
 from src.services.courses.activities import code_blanks, java_zip
 
 from . import package_export as schema
-from .package_assets import ACTIVITY_DIR, _MEDIA_NODES, check_embedded, component, markdown_images, parse_reference
+from .package_assets import (
+    ACTIVITY_DIR, DIAGRAM_NAME, _MEDIA_NODES, assignment_texts, check_embedded, component, markdown_images,
+    parse_reference,
+)
 from .package_format import (
     FORMAT, MAX_FILE_BYTES, MAX_FILES, MAX_JSON_BYTES, MAX_TOTAL_BYTES, SCHEMA_VERSION,
     PackageError, canonical, digest, record,
@@ -93,6 +96,12 @@ class _References:
             _ensure(key in self.assets, "assets", "missing_asset")
             self.used.add(key)
 
+    def markdown(self, text, path):
+        for reference in markdown_images(text):
+            self.file(reference)
+            name = parse_reference(reference)[1]
+            _ensure(re.fullmatch(r"image\.(png|jpg|gif|webp|svg)", name) or DIAGRAM_NAME.fullmatch(name), path)
+
     def embedded(self, doc, blocks, path):
         if isinstance(doc, list):
             for child in doc:
@@ -102,9 +111,7 @@ class _References:
                 self.file(sql)
                 _ensure(parse_reference(sql)[1].lower().endswith((".db", ".sqlite", ".sqlite3")), path)
             if doc.get("type") == "blockRichMarkdown":
-                for reference in markdown_images((doc.get("attrs") or {}).get("source", "")):
-                    self.file(reference)
-                    _ensure(re.fullmatch(r"image\.(png|jpg|gif|webp|svg)", parse_reference(reference)[1]), path)
+                self.markdown((doc.get("attrs") or {}).get("source", ""), path)
             if doc.get("type") in _MEDIA_NODES:
                 attrs = doc["attrs"]
                 if attrs.get("packageImage"):
@@ -175,6 +182,8 @@ class _References:
             self.file(meta["file_id"])
         self.embedded(act, blocks, path)
         self.embedded(translations.get(uid), blocks, path)
+        for row, field in assignment_texts(act["assignment"], translations.get(uid)):
+            self.markdown(row[field], path)
         _ensure((kind == "TYPE_ASSIGNMENT") == (act["assignment"] is not None), path)
         return uid
 
