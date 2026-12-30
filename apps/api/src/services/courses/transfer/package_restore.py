@@ -36,7 +36,9 @@ from src.services.courses.translations.service import activity_hash, chapter_has
 
 from . import package_export as schema
 from . import storage_utils
-from .package_assets import ACTIVITY_DIR, BLOCK_DIR, _MEDIA_NODES, component, markdown_images, parse_reference
+from .package_assets import (
+    ACTIVITY_DIR, BLOCK_DIR, DIAGRAM_NAME, _MEDIA_NODES, assignment_texts, component, markdown_images, parse_reference,
+)
 from .package_check import CheckedPackage
 from .package_format import PackageError
 
@@ -195,6 +197,15 @@ async def _write_files(assets: _DraftAssets, files: list[str]) -> None:
         raise
 
 
+def _restore_markdown(text: str, assets: _DraftAssets, root: str) -> str:
+    for reference in set(markdown_images(text)):
+        digest, name = parse_reference(reference)
+        folder = "block" if DIAGRAM_NAME.fullmatch(name) else "inline"
+        directory = f"{root}/dynamic/blocks/imageBlock/{folder}_{digest}"
+        text = text.replace(reference, f"/{directory}/{assets.file(reference, directory)}")
+    return text
+
+
 def _restore_media(value, assets: _DraftAssets, blocks: dict, images: dict, root: str, activity_uuid: str):
     if isinstance(value, list):
         for child in value:
@@ -207,11 +218,8 @@ def _restore_media(value, assets: _DraftAssets, blocks: dict, images: dict, root
             value["sqliteDbPath"] = f"{directory}/{filename}".removeprefix("content/")
         if value.get("type") == "blockRichMarkdown":
             attrs = value.get("attrs") or {}
-            for reference in set(markdown_images(attrs.get("source", ""))):
-                digest, _ = parse_reference(reference)
-                directory = f"{root}/dynamic/blocks/imageBlock/inline_{digest}"
-                filename = assets.file(reference, directory)
-                attrs["source"] = attrs["source"].replace(reference, f"/{directory}/{filename}")
+            if isinstance(attrs.get("source"), str):
+                attrs["source"] = _restore_markdown(attrs["source"], assets, root)
         if value.get("type") in _MEDIA_NODES:
             attrs = value["attrs"]
             if reference := attrs.pop("packageImage", None):
@@ -337,6 +345,8 @@ async def _restore_activity(db, data: dict, parent: dict, stamp: dict, root: str
     images: dict = {}
     for document in (data["content"], data["details"], data["assignment"], translations):
         _restore_media(document, assets, blocks, images, root, uuid)
+    for row, field in assignment_texts(data["assignment"], translations):
+        row[field] = _restore_markdown(row[field], assets, root)
     activity = Activity(**schema._pick(data, schema._ACTIVITY), extra_metadata=data.get("display"),
                         last_modified_by_id=user_id,
                         org_id=parent["org_id"], course_id=parent["course_id"], **stamp)

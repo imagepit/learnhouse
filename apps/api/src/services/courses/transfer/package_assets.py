@@ -20,6 +20,8 @@ _MEDIA_NODES = {"blockImage", "blockPDF", "blockVideo", "blockAudio"}
 _IMAGE_EXTENSION = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
                     "image/webp": "webp", "image/svg+xml": "svg"}
 _SIGNED = re.compile(r"[?&](?:x-amz-[^= &]+|signature|token|access_token|x-goog-signature)=", re.I)
+# Lesson diagrams keep their name: content delivery uses it to serve them as SVG.
+DIAGRAM_NAME = re.compile(r"diagram_[0-9a-f]{32}\.svg")
 _MARKDOWN = MarkdownIt("commonmark", {"html": False})
 _MARKDOWN_FIELDS = {
     "source", "description", "about", "question", "questionText", "feedback", "explanation",
@@ -39,6 +41,20 @@ def markdown_images(text: str):
                 raise PackageError("signed_url")
             elif token.type == "text" and _SIGNED.search(token.content):
                 raise PackageError("signed_url")
+
+
+def assignment_texts(assignment: dict | None, translations: dict | None = None):
+    """Yield (row, field) for the Markdown that learners read around an assignment."""
+    if not assignment:
+        return
+    rows = [(assignment, "description"), (assignment, "solution")]
+    rows += [(task, "description") for task in assignment.get("tasks") or ()]
+    for entry in (translations or {}).values():
+        extra = entry.get("extra") or {}
+        rows += [(row, "description") for row in (extra.get("assignment") or {}, *(extra.get("tasks") or {}).values())]
+    for row, field in rows:
+        if isinstance(row.get(field), str):
+            yield row, field
 
 
 def component(value: str) -> str:
@@ -120,6 +136,7 @@ def check_embedded(value, location: str = "course") -> None:
 
 class _Collector:
     def __init__(self):
+        self.activities = set()
         self.data = {}
         self.sources = {}
         self.total = 0
@@ -175,15 +192,23 @@ class _Collector:
         parts = root.split("/")
         prefix = f"/api/v1/courses/{parts[4]}/activities/{parts[6]}/outline-images/"
         local = f"/{root}/dynamic/blocks/imageBlock/"
+        # A task may show a diagram that was uploaded to any lesson of the same course.
+        diagram = re.compile(rf"/{re.escape('/'.join(parts[:5]))}/activities/([^/]+)"
+                             r"/dynamic/blocks/imageBlock/(block_[0-9a-f-]+)/([^/]+)")
         for url in set(markdown_images(text)):
             if url.startswith(prefix):
                 reference = self.image(metadata, component(url.removeprefix(prefix)))
+            elif (found := diagram.fullmatch(url)) and DIAGRAM_NAME.fullmatch(found[3]):
+                if found[1] not in self.activities:
+                    raise PackageError("external_asset")
+                path = url.removeprefix("/")
+                reference = self.add(("file", path), found[3], lambda path=path: _read_file(path))
             elif url.startswith(local):
                 folder, _, name = url.removeprefix(local).partition("/")
                 if not re.fullmatch(r"inline_[a-f0-9]{64}", folder):
                     raise PackageError("invalid_asset")
                 path = f"{root}/dynamic/blocks/imageBlock/{folder}/{component(name)}"
-                reference = self.add(("file", path), name, lambda: _read_file(path))
+                reference = self.add(("file", path), name, lambda path=path: _read_file(path))
             else:
                 raise PackageError("external_asset")
             text = text.replace(url, reference)
@@ -239,6 +264,7 @@ def collect_assets(course: dict, *, org_uuid: str, metadata: dict[str, dict]) ->
     base = f"content/orgs/{component(org_uuid)}/courses/{component(course['course_uuid'])}"
     for field in ("thumbnail_image", "thumbnail_video"):
         collector.file(course, field, f"{base}/thumbnails")
+    collector.activities = {a["activity_uuid"] for ch in course["chapters"] for a in ch["activities"]}
     translations = (course.get("translations") or {}).get("activities") or {}
     for index, chapter in enumerate(course["chapters"]):
         collector.file(chapter, "thumbnail_image", f"{base}/thumbnails")
@@ -261,6 +287,8 @@ def collect_assets(course: dict, *, org_uuid: str, metadata: dict[str, dict]) ->
                     collector.block(block, root)
                 for doc in (activity, translations.get(uuid)):
                     collector.rewrite(doc, blocks, metadata.get(uuid, {}), root)
+                for row, field in assignment_texts(activity.get("assignment"), translations.get(uuid)):
+                    row[field] = collector.markdown(row[field], metadata.get(uuid, {}), root)
             except PackageError as exc:
                 raise PackageError(exc.code, f"chapters[{index}].activities[{number}]") from None
     check_embedded(course)

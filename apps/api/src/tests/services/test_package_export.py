@@ -806,3 +806,15 @@ def test_sqlite_and_inline_images_are_scoped_and_packaged(monkeypatch):
                          (sql + "file.db", local + "wrong/image.png")):
         with pytest.raises(PackageError):
             make(db_path, url)
+
+
+def test_several_inline_images_in_one_text_are_read_back_separately(monkeypatch):
+    from src.services.courses.transfer import package_assets as media
+    base = "/content/orgs/o/courses/c/activities/a/dynamic/blocks/imageBlock/inline_"
+    urls = [f"{base}{media.digest(name)}/image.png" for name in (b"one", b"two")]
+    stored = dict(zip((url[1:] for url in urls), (b"one", b"two")))
+    monkeypatch.setattr(media, "_read_file", stored.__getitem__)
+    content = {"type": "blockRichMarkdown", "attrs": {"source": "".join(f"![a]({url})" for url in urls)}}
+    activity = {"activity_uuid": "a", "activity_type": "TYPE_DYNAMIC", "content": content}
+    files = media.collect_assets({"course_uuid": "c", "chapters": [{"activities": [activity]}]}, org_uuid="o", metadata={})
+    assert set(files.values()) == {b"one", b"two"}
