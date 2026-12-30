@@ -1,5 +1,12 @@
 {
   "imagepit": {
+    "course_outline": {
+      "title": "Plan du cours",
+      "expand": "Développer le plan du cours",
+      "collapse": "Réduire le plan du cours",
+      "completed": "Terminé",
+      "locked": "Verrouillé"
+    },
     "svg": {
       "unsupported": "Utilisez un SVG composé de formes et de texte simple. Dans draw.io, désactivez la mise en forme du texte et le retour à la ligne avant l’exportation, ou utilisez un PNG.",
       "size": "La taille du SVG ne doit pas dépasser {{max}}."

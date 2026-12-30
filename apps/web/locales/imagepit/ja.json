@@ -8,6 +8,13 @@
     }
   },
   "imagepit": {
+    "course_outline": {
+      "title": "コースの目次",
+      "expand": "目次を開く",
+      "collapse": "目次をたたむ",
+      "completed": "完了",
+      "locked": "ロック中"
+    },
     "svg": {
       "unsupported": "図形と文字だけのSVGを使ってください。draw.ioでは文字の書式設定と自動折り返しをオフにして書き出すか、PNGを使ってください。",
       "size": "SVGは{{max}}以下にしてください。"

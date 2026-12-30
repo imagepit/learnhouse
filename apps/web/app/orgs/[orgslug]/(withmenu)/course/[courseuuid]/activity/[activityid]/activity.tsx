@@ -1,5 +1,6 @@
 'use client'
 import Link from 'next/link'
+import ImagepitCourseOutlineFrame from '@components/Pages/Activity/ImagepitCourseOutlineFrame'
 import { getUriWithOrg } from '@services/config/config'
 import { Circle, Lock } from 'lucide-react'
 import DripGate from '@components/Objects/Courses/DripGate'
@@ -1125,6 +1126,7 @@ function ActivityClient(props: ActivityClientProps) {
                         </div>
                       </div>
                     </>)}
+                    <ImagepitCourseOutlineFrame course={course} activity={activity} activityId={activityid} orgslug={orgslug} trailData={trailData} isFocusMode={isFocusMode}>
 
                       {activityLoading || !activity ? (
                         <ActivityContentSkeleton activityType={displayActivityType} />
@@ -1186,6 +1188,7 @@ function ActivityClient(props: ActivityClientProps) {
                           )}
                         </>
                       ) : null}
+                    </ImagepitCourseOutlineFrame>
 
                       {/* Activity Actions below the content box. Phones get the
                           bottom bar instead; only one is mounted so the actions
