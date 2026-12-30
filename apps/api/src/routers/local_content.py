@@ -13,6 +13,7 @@ SECURITY:
 """
 
 import os
+import re
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -27,7 +28,7 @@ from src.db.organizations import Organization
 from src.db.podcasts.episodes import PodcastEpisode
 from src.db.podcasts.podcasts import Podcast
 from src.db.users import AnonymousUser, PublicUser, APITokenUser
-from src.routers.content_files import content_cache_control
+from src.routers.content_files import _security_headers, content_cache_control
 from src.security.auth import get_current_user
 from src.services.courses.activities.access import verify_activity_reader_access_by_uuid
 from src.security.submission_file_access import (
@@ -276,6 +277,20 @@ _MIME_TYPES = {
 }
 
 
+# Only lesson diagrams produced by the SVG renderer get an inline MIME type.
+# Match the canonical path after the normal activity access check.
+_LESSON_SVG = re.compile(
+    r"orgs/[^/]+/courses/[^/]+/activities/[^/]+/dynamic/blocks/imageBlock/"
+    r"block_[^/]+/diagram_[0-9a-f]{32}\.svg"
+)
+
+
+def _local_media_type(path: str) -> str:
+    if _LESSON_SVG.fullmatch(path):
+        return "image/svg+xml"
+    return _MIME_TYPES.get(Path(path).suffix.lower(), "application/octet-stream")
+
+
 @router.get(
     "/content/{file_path:path}",
     summary="Serve a local content file",
@@ -328,8 +343,7 @@ async def serve_local_content(
     if not os.path.isfile(safe_real):
         raise HTTPException(status_code=404, detail="File not found")
 
-    ext = os.path.splitext(safe_real)[1].lower()
-    media_type = _MIME_TYPES.get(ext, 'application/octet-stream')
+    media_type = _local_media_type(canonical_rel)
 
     return FileResponse(
         path=safe_real,
@@ -337,6 +351,7 @@ async def serve_local_content(
         headers={
             "Cache-Control": content_cache_control(is_public),
             "X-Content-Type-Options": "nosniff",
+            **_security_headers(media_type),
         },
     )
 
@@ -380,8 +395,7 @@ async def head_local_content(
     if not os.path.isfile(safe_real):
         raise HTTPException(status_code=404, detail="File not found")
 
-    ext = os.path.splitext(safe_real)[1].lower()
-    media_type = _MIME_TYPES.get(ext, 'application/octet-stream')
+    media_type = _local_media_type(canonical_rel)
     file_size = os.path.getsize(safe_real)
 
     from fastapi.responses import Response
@@ -393,5 +407,6 @@ async def head_local_content(
             "Content-Type": media_type,
             "Cache-Control": content_cache_control(is_public),
             "X-Content-Type-Options": "nosniff",
+            **_security_headers(media_type),
         },
     )
