@@ -164,6 +164,7 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-154 | レッスンに追加したSVGは本文を保存した後も代替テキストとともに読み出せる。図形と文字を残し、編集データを除いて閲覧権限と配信時の制限を適用する。 | docs/imagepit/spec.md § 教材のSVG図 | `apps/api/src/tests/routers/test_lesson_svg.py::test_lesson_svg_round_trip`<br>`apps/api/src/tests/routers/test_lesson_svg.py::test_lesson_svg_survives_saving_the_lesson`<br>`apps/api/src/tests/routers/test_lesson_svg.py::test_plain_svg_keeps_arrows_and_text` |
 | LH-155 | SVGを受け付けるのはレッスンの画像ブロックに限る。2 MBを超える図やスクリプト、外部参照、HTMLなどを含む図は保存せず、既存のPNGはそのまま配信する。 | docs/imagepit/spec.md § 教材のSVG図 | `apps/api/src/tests/routers/test_lesson_svg.py::test_svg_scoped_to_lesson_images`<br>`apps/api/src/tests/routers/test_lesson_svg.py::test_reject_unsupported_svg_before_storage`<br>`apps/api/src/tests/routers/test_lesson_svg.py::test_lesson_png_still_served_unchanged` |
 | LH-156 | 画像の選択、ドロップ、差し替えでSVGを縮小せずに送り、対応外の図には書き出し方法かサイズの上限を案内する。 | docs/imagepit/spec.md § 教材のSVG図 | `apps/web/tests/editor-blocks.test.mjs::accepts lesson SVGs for picking, dropping and replacing up to 2 MB`<br>`apps/web/tests/imagepit-lesson-svg.test.mjs::uploads lesson diagrams as SVG without a preview of the unvalidated file`<br>`apps/web/tests/imagepit-lesson-svg.test.mjs::explains how to fix an unsupported or oversized SVG without retrying` |
+| LH-157 | コースの紹介動画はスマートフォン、タブレット、PCのいずれでも縦横比を保って16対9の枠内に全体を表示する。 | docs/imagepit/spec.md § 独自機能の一覧 | `apps/e2e/features/learner/tests/01-public-browsing.spec.ts::course introduction video stays fully visible at all widths` |
 
 ## 試験とCIの対応
 
@@ -182,4 +183,5 @@ CIは `ci:ワークフローのパス::ジョブのID` で書く。フォルダ�
 
 - `apps/e2e/features/assignments/tests/` の `course-completion-policy.spec.ts`、`course-grading.spec.ts`、`learner-language.spec.ts`、`multiline-answer.spec.ts` と、`apps/e2e/features/learner/tests/` の `imagepit-study-journal.spec.ts`、`imagepit-study-plan.spec.ts`、`imagepit-study-report.spec.ts`: 実行するCIの設定がない。
 - `apps/e2e/features/assignments/tests/` の `25-rich-content.spec.ts`、`26-lesson-section-reader.spec.ts`、`26-sequential-quiz.spec.ts`: 夜間のE2Eで走るが、公開済みのイメージを使うため、このリポジトリのコードの結果にならない。
+- `apps/e2e/features/learner/tests/01-public-browsing.spec.ts` の紹介動画の試験は、夜間のE2Eが除外する `@imagepit` の対象。
 - `deploy/test_import_outline_course.py`: 実行するCIの設定がない。

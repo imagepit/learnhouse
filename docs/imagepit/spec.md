@@ -22,6 +22,7 @@
 | 計画と振り返り | 日ごとの履修結果を自動で表示し、受講者が書いた計画と振り返りを教育担当者・管理者と共有 | [#68](https://github.com/imagepit/learnhouse/issues/68) |
 | 学習成果レポート | 学習パスの修了率、テキストの読了数、クイズと演習の合格数、日ごとの伸びを、受講者・教育担当者・管理者に同じ数値で表示 | [#69](https://github.com/imagepit/learnhouse/issues/69) |
 | 受講者向けのコース一覧 | コース一覧とトップページのコース欄には公開中のコースだけを出す。下書きは、作成者にも管理画面だけで見せる。並びは`extra_metadata.catalog_order`の小さい順で、値のないコースは作成日の新しい順に後ろへ続ける | `apps/api/src/services/courses/courses.py`の`published_only` |
+| コースの紹介動画 | 受講者向けのコース詳細では、画面幅に合わせた16対9の枠に紹介動画の全体を表示する。画像と動画を切り替えても枠の高さを保つ | `course.tsx` の `renderMedia` |
 | 受講者に見える相手 | 受講者に氏名が見える相手を、同じグループの人と講師・管理者に限る。ほかのグループの名前も見せない | `apps/api/src/services/usergroups/imagepit_visibility.py` |
 | ローカルJudge0 | Python・TypeScript・Java・Go・Rust・C#の実行例と公開テストを受講者PCで練習 | `5be122a8`、[#116](https://github.com/imagepit/learnhouse/issues/116) |
 | TypeScriptのコード穴埋め課題 | 許可したコースの正式採点を専用Judge0に送り、実行できなかった提出を講師が手動で確定 | [#59](https://github.com/imagepit/learnhouse/issues/59) |

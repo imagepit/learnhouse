@@ -582,10 +582,16 @@
       "reason": "受講者のローカル実行を検証するCODE課題と公開・非公開テストを作成する"
     },
     {
+      "path": "apps/e2e/features/learner/tests/01-public-browsing.spec.ts",
+      "feature": "コースの紹介動画",
+      "category": "挙動の変更",
+      "reason": "紹介動画の表示範囲と再生枠の縦横比を画面幅ごとに検査する"
+    },
+    {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/course.tsx",
-      "feature": "受講完了と採点待ち / 必須課題とコースの修了",
-      "category": "差し込み口",
-      "reason": "受講中のコース概要に本人の採点状況を表示する共通部品を配置する。概要に修了判定と更新処理を渡す"
+      "feature": "受講完了と採点待ち / 必須課題とコースの修了 / コースの紹介動画",
+      "category": "挙動の変更",
+      "reason": "受講中のコース概要に本人の採点状況を表示する共通部品を配置する。概要に修了判定と更新処理を渡す。紹介動画を画面幅に合わせて全体表示する"
     },
     {
       "path": "apps/web/components/Pages/Activity/CourseEndView.tsx",
