@@ -1,0 +1,143 @@
+.imagepit-outline-frame,
+.imagepit-outline-frame + div {
+  --outline-rail: 272px;
+  --outline-gap: 24px;
+  --outline-top: 140px;
+}
+
+.lh-focus .imagepit-outline-frame { --outline-top: 80px; }
+.imagepit-outline-frame[data-outline="collapsed"],
+.imagepit-outline-frame[data-outline="collapsed"] + div { --outline-rail: 40px; }
+
+.imagepit-outline { display: none; }
+
+@media screen and (min-width: 1280px) {
+  .imagepit-outline-frame {
+    display: grid;
+    grid-template-columns: var(--outline-rail) minmax(0, 1fr);
+    gap: var(--outline-gap);
+  }
+
+  .imagepit-outline {
+    position: sticky;
+    top: var(--outline-top);
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(
+      min(100dvh - 24px, var(--outline-bottom, 100dvh)) -
+      max(var(--outline-top), var(--outline-visible-top, 0px))
+    );
+    padding-inline-end: 12px;
+    color: var(--color-neutral-500);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  /* The adjacent action bar sits outside the grid. */
+  .imagepit-outline-frame + div:has(> .lh-activity-nav) {
+    padding-inline-start: calc(var(--outline-rail) + var(--outline-gap));
+  }
+  .imagepit-outline-frame + .lh-focus-dock {
+    padding-inline-end: 0;
+  }
+}
+
+@media screen and (1280px <= width < 1536px) {
+  .imagepit-outline-frame[data-panel="true"] { display: block; }
+  .imagepit-outline-frame[data-panel="true"] .imagepit-outline { display: none; }
+  .imagepit-outline-frame[data-panel="true"] + div:has(> .lh-activity-nav) { padding-inline-start: 0; }
+}
+
+.imagepit-outline-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.imagepit-chapter {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 4px;
+  line-height: 21px;
+  font-weight: 700;
+  text-align: start;
+}
+
+.imagepit-lessons {
+  margin-block: 4px 8px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.imagepit-lessons li {
+  position: relative;
+  padding-inline-start: 36px;
+}
+
+.imagepit-lessons li::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 12px;
+  width: 2px;
+  background: var(--color-neutral-200);
+}
+
+.imagepit-lessons li:first-child::before { inset-block-start: 16px; }
+.imagepit-lessons li:last-child::before { inset-block-end: calc(100% - 16px); }
+
+.imagepit-lesson {
+  display: block;
+  padding-block: 6px;
+  font-weight: 600;
+}
+
+.imagepit-lesson[aria-current],
+.imagepit-lesson:hover,
+.imagepit-chapter:hover,
+.imagepit-heading:hover { color: var(--color-neutral-950); }
+
+.imagepit-marker {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-start: 13px;
+  translate: -50% -50%;
+}
+
+.imagepit-marker:dir(rtl) { translate: 50% -50%; }
+
+.imagepit-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.imagepit-dot:not(.lh-t-progress) { background: var(--color-neutral-300); }
+
+.imagepit-lesson[aria-current] .imagepit-dot {
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-neutral-200) 31%, var(--color-neutral-100));
+}
+
+.imagepit-lesson[aria-current] .imagepit-dot:not(.lh-t-progress) { background: var(--color-neutral-900); }
+
+.imagepit-heading {
+  display: block;
+  padding: 5px 10px;
+  border-radius: 8px;
+}
+
+.imagepit-heading[data-level="3"] {
+  padding-inline-start: 24px;
+  font-size: 12.5px;
+}
+
+.imagepit-heading[aria-current] {
+  background: color-mix(in srgb, var(--color-neutral-200) 56%, var(--color-neutral-100));
+  color: var(--color-neutral-950);
+  font-weight: 600;
+}
