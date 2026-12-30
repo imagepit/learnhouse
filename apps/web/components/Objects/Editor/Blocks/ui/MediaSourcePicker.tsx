@@ -12,7 +12,7 @@ import { buttonClass } from '@components/Dashboard/Shared/DashKit/buttons'
 import { cn } from '@/lib/utils'
 import { MediaKind, acceptFor, formatBytes, formatHint } from '../media/mediaKinds'
 import type { UploadTask } from '../media/uploadStore'
-import { uploadErrorText } from '../media/uploadMessages'
+import { canRetryUpload, uploadErrorText } from '../media/uploadMessages'
 import { BLOCK_TONE, FIELD_CLASS, type BlockTone } from './BlockChrome'
 import { LibraryPickerButton } from './LibraryPicker'
 import type { SelectedResource } from '@components/Dashboard/Library/ResourcePicker'
@@ -139,7 +139,7 @@ export function MediaSourcePicker({
           )}
         </div>
         <div className="flex flex-none items-center gap-1">
-          {failed && task.errorCode !== 'type' && task.errorCode !== 'size' && onRetry && (
+          {failed && canRetryUpload(task.errorCode) && onRetry && (
             <button type="button" className={buttonClass('secondary', 'sm')} onClick={onRetry}>
               <ArrowClockwise size={13} />
               {t('editor.blocks_v2.retry', 'Retry')}

@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 教材向けリッチMarkdown | 課題説明、解説、設問とレッスン用ブロックにMarkdown表示を追加。学習用コールアウト、手順、コード、ファイルツリー、Mermaidに対応 | `ab7921eb`、`3c352804` |
 | Outline画像 | アクティビティの閲覧権限と保存済みの画像情報による認可、R2原本、任意のWebPプレビュー、遅延読み込み、拡大表示 | `40337ccc`、`79f78bd4`、`54635706`、`c5cfd2de` |
+| 教材のSVG図 | レッスンの画像ブロックに静的なSVGを追加し、本文と拡大画面に表示する。[書き出しと差し替え](#教材のsvg図) | [lesson_svg.py](../../apps/api/src/services/blocks/block_types/imageBlock/lesson_svg.py) |
 | 章リーダー | H2でレッスンを分割し、固定目次と前後のセクション移動を提供 | `142105c8` |
 | 確認クイズ | 条件を満たすクイズを1問ずつ表示し、最後に提出。解説と正解は採点・公開条件に従って表示 | `6e3bc7f0`、`7fa4cc14` |
 | 記述式の複数行回答 | 手動採点の短答設問で、講師が複数行の回答欄を選べる | [#54](https://github.com/imagepit/learnhouse/issues/54) |
@@ -134,6 +135,18 @@ SHA-256の入力は固定順の配列 `[id, language, source, stdin, runtimeVers
 教材移行では、公開済みのOutlineリビジョンとLearnHouseの版・本文を照合します。保存前にR2のHEADで型とサイズを確認します。教材更新APIに条件付き書き込みはないため、再照合から更新・読み戻しまで対象の編集を止めます。手順は[配備文書](../../deploy/README.md)を参照してください。
 
 実装は[APIルーター](../../apps/api/src/routers/external_activity_images.py)、[画像情報の検証と署名処理](../../apps/api/src/services/media/outline_images.py)、[Webの一括認可](../../apps/web/services/media/outlineImagePreviews.ts)、[画像ブロック](../../apps/web/components/Objects/Editor/Extensions/Image/ImageBlockComponent.tsx)、[Worker](../../apps/outline-image-worker/worker.mjs)にあります。
+
+## 教材のSVG図
+
+講師は、レッスンの画像ブロックに2 MB以下の静的なSVGを追加できます。ファイル選択、ドラッグ＆ドロップ、既存画像の差し替えに対応します。受講者は本文の図を拡大できます。ダークモードでも図の背景は白です。
+
+1. draw.ioで原図を `.drawio` として保存します。文字の書式設定（Formatted Text）と自動折り返し（Word Wrap）をオフにし、図形と通常の文字でSVGを書き出します。
+2. 画像ブロックに `.svg` または `.drawio.svg` を追加し、図の要点を代替テキストに書きます。HTMLや埋め込み画像が必要な図はPNGで追加します。
+3. 修正するときは手元の原図を編集し、書き出したSVGで画像を差し替えます。配信用のSVGにはdraw.ioの編集データが残りません。
+
+`POST /api/v1/blocks/image` はコースの編集権限を確認した上で、`TYPE_DYNAMIC` のレッスンに限ってSVGを受け付けます。APIは図形、文字、矢印、図内の参照など許可した要素と属性からSVGを組み立てて保存します。スクリプト、イベント属性、外部参照、`foreignObject`、`image` などを含むファイルは拒否します。課題提出などの共通アップロード制限は変えません。
+
+ファイルシステム配信では、画像ブロック内の生成済みファイルだけを `image/svg+xml` で返します。GETとHEADはレッスンの閲覧権限を確認し、共有キャッシュを禁止します。S3配信と同じSVG用のContent Security Policyと `nosniff` を付けます。
 
 ## 章リーダーと確認クイズ
 

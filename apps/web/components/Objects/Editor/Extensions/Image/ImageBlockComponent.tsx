@@ -133,6 +133,9 @@ function ImageBlockComponent(props: NodeViewProps) {
   const hasOutlineRef = attrs.outlineAttachmentId != null
   const referenceUrl = activityImageUrl(attrs, courseUuid, activity?.activity_uuid)
   const imageUrl = hasOutlineRef ? referenceUrl : referenceUrl || unsplashUrl || uploadedImageUrl
+  const diagramStyle = imageUrl === uploadedImageUrl && blockObject?.content?.file_format === 'svg'
+    ? { backgroundColor: '#fff', colorScheme: 'only light' }
+    : undefined
   const hasImageError = imageUrl ? failedSrc === imageUrl : hasOutlineRef
   const outlineWidth = attrs.size?.width != null && typeof view.width === 'number'
     ? Math.min(view.width, OUTLINE_IMAGE_MAX_WIDTH)
@@ -256,6 +259,7 @@ function ImageBlockComponent(props: NodeViewProps) {
             <img
               src={imageUrl}
               alt={view.alt}
+              style={diagramStyle}
               referrerPolicy={referenceUrl ? 'no-referrer' : undefined}
               onError={() => setFailedOriginal(imageUrl)}
               className="max-w-full max-h-[80vh] object-contain rounded-lg shadow-lg"
@@ -284,6 +288,7 @@ function ImageBlockComponent(props: NodeViewProps) {
       <img
         src={imageUrl}
         alt={view.alt}
+        style={diagramStyle}
         referrerPolicy={referenceUrl ? 'no-referrer' : undefined}
         loading={referenceUrl ? 'lazy' : undefined}
         onError={referenceUrl ? () => setFailedSrc(imageUrl) : undefined}
@@ -572,7 +577,7 @@ function ImageBlockComponent(props: NodeViewProps) {
                     referrerPolicy={referenceUrl ? 'no-referrer' : undefined}
                     onError={referenceUrl ? () => setFailedSrc(imageUrl) : undefined}
                     className={view.frame === 'none' ? 'rounded-lg max-w-full h-auto' : `${frame.img} max-w-full h-auto`}
-                    style={{ width: '100%' }}
+                    style={{ width: '100%', ...diagramStyle }}
                     draggable={false}
                   />
                 ) : !hasOutlineRef && (

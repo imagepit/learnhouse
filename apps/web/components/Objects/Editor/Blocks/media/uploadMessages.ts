@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { MediaKind, formatBytes, formatHint } from './mediaKinds'
+import { MediaKind, SVG_MAX_BYTES, formatBytes, formatHint } from './mediaKinds'
 
 export function kindLabel(t: TFunction, kind: MediaKind | null | undefined): string {
   switch (kind) {
@@ -11,6 +11,10 @@ export function kindLabel(t: TFunction, kind: MediaKind | null | undefined): str
   }
 }
 
+export function canRetryUpload(code?: string): boolean {
+  return code !== 'type' && code !== 'size' && code !== 'svg' && code !== 'svgSize'
+}
+
 /** One readable sentence for any upload failure. */
 export function uploadErrorText(
   t: TFunction,
@@ -18,6 +22,10 @@ export function uploadErrorText(
 ): string {
   const kind = opts.kind ?? null
   switch (opts.code) {
+    case 'svg':
+      return t('imagepit.svg.unsupported')
+    case 'svgSize':
+      return t('imagepit.svg.size', { max: formatBytes(SVG_MAX_BYTES) })
     case 'type':
       return kind
         ? t('editor.blocks_v2.errors.type', 'That file type isn’t supported here. Use {{formats}}.', { formats: formatHint(kind).formats })

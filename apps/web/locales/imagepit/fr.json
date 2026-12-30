@@ -1,5 +1,9 @@
 {
   "imagepit": {
+    "svg": {
+      "unsupported": "Utilisez un SVG composé de formes et de texte simple. Dans draw.io, désactivez la mise en forme du texte et le retour à la ligne avant l’exportation, ou utilisez un PNG.",
+      "size": "La taille du SVG ne doit pas dépasser {{max}}."
+    },
     "legal": {
       "agreement": "En continuant, vous acceptez les <terms>Conditions d’utilisation</terms> et la <privacy>Politique de confidentialité</privacy>."
     },

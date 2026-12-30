@@ -50,8 +50,22 @@ describe("upload validation", () => {
     expect(kindForFile(file("slides.pdf", "application/octet-stream"))).toBe("pdf");
   });
 
-  test("refuses types no block accepts (SVG, text, archives)", () => {
-    expect(kindForFile(file("logo.svg", "image/svg+xml"))).toBeNull();
+  test("accepts lesson SVGs for picking, dropping and replacing up to 2 MB", () => {
+    for (const mime of ["image/svg+xml", "", "application/octet-stream"]) {
+      const svg = file("lesson.drawio.SVG", mime, 2 * MB);
+      expect(validateFile(svg)).toEqual({ ok: true, kind: "image" });
+      expect(validateFile(svg, "image").ok).toBe(true);
+      expect(validateFile(svg, "pdf").ok).toBe(false);
+    }
+    expect(validateFile(file("a.svg", "image/svg+xml", 2 * MB + 1))).toEqual({
+      ok: false, code: "size", kind: "image", maxBytes: 2 * MB,
+    });
+    expect(fileNameFromUrl("https://example.com/figure", "image/svg+xml")).toBe("figure.svg");
+  });
+
+  test("refuses mismatched SVG types, text and archives", () => {
+    expect(kindForFile(file("logo.svg", "text/html"))).toBeNull();
+    expect(kindForFile(file("logo.jpg", "image/svg+xml"))).toBeNull();
     expect(validateFile(file("notes.txt", "text/plain"))).toEqual({ ok: false, code: "type", kind: null });
     expect(validateFile(file("a.zip", "application/zip")).ok).toBe(false);
   });
@@ -79,7 +93,8 @@ describe("upload validation", () => {
     const accept = acceptFor("image");
     expect(accept).toContain("image/png");
     expect(accept).toContain(".webp");
-    expect(accept).not.toContain("svg");
+    expect(accept).toContain(".svg");
+    expect(accept).toContain("image/svg+xml");
   });
 
   test("human sizes and hints", () => {
@@ -87,7 +102,7 @@ describe("upload validation", () => {
     expect(formatBytes(820 * 1024)).toBe("820 KB");
     expect(formatBytes(1.5 * MB)).toBe("1.5 MB");
     expect(formatBytes(5 * 1024 * MB)).toBe("5 GB");
-    expect(formatHint("image")).toEqual({ formats: "JPG, PNG, WebP, GIF", max: "15 MB" });
+    expect(formatHint("image")).toEqual({ formats: "JPG, PNG, WebP, GIF, SVG", max: "15 MB (SVG ≤ 2 MB)" });
   });
 });
 

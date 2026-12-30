@@ -8,6 +8,10 @@
     }
   },
   "imagepit": {
+    "svg": {
+      "unsupported": "Use a static SVG with shapes and plain text. In draw.io, turn off Formatted Text and Word Wrap before exporting, or use a PNG.",
+      "size": "SVG diagrams must be {{max}} or smaller."
+    },
     "legal": {
       "agreement": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>."
     },

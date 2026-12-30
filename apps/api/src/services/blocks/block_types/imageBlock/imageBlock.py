@@ -4,13 +4,14 @@ from src.db.organizations import Organization
 from fastapi import HTTPException, status, UploadFile, Request
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
-from src.db.courses.activities import Activity
+from src.db.courses.activities import Activity, ActivityTypeEnum
 from src.db.courses.blocks import Block, BlockRead, BlockTypeEnum
 from src.db.courses.courses import Course
 from src.db.users import AnonymousUser, PublicUser
 from src.security.org_auth import is_org_member, enforce_org_mfa
 from src.security.rbac import check_resource_access, AccessAction
 from src.services.courses.activities.access import verify_activity_reader_access
+from src.services.blocks.block_types.imageBlock.lesson_svg import save_lesson_svg
 from src.services.blocks.utils.upload_files import upload_file_and_return_file_object
 from src.services.ai.rag.queue import index_activity
 
@@ -60,16 +61,23 @@ async def create_image_block(
     # get block id
     block_uuid = str(f"block_{uuid4()}")
 
-    block_data = await upload_file_and_return_file_object(
-        request,
-        image_file,
-        activity_uuid,
-        block_uuid,
-        ["jpg", "jpeg", "png", "gif", "webp"],
-        block_type,
-        org.org_uuid,
-        str(course.course_uuid),
-    )
+    if (image_file.filename or "").lower().endswith(".svg"):
+        if activity.activity_type != ActivityTypeEnum.TYPE_DYNAMIC:
+            raise HTTPException(415, "SVG diagrams can only be added to lessons.")
+        block_data = await save_lesson_svg(
+            image_file, org.org_uuid, course.course_uuid, activity_uuid, block_uuid
+        )
+    else:
+        block_data = await upload_file_and_return_file_object(
+            request,
+            image_file,
+            activity_uuid,
+            block_uuid,
+            ["jpg", "jpeg", "png", "gif", "webp"],
+            block_type,
+            org.org_uuid,
+            str(course.course_uuid),
+        )
 
     # create block
     block = Block(
