@@ -8,6 +8,10 @@
     }
   },
   "imagepit": {
+    "svg": {
+      "unsupported": "図形と文字だけのSVGを使ってください。draw.ioでは文字の書式設定と自動折り返しをオフにして書き出すか、PNGを使ってください。",
+      "size": "SVGは{{max}}以下にしてください。"
+    },
     "legal": {
       "agreement": "続行すると、<terms>利用規約</terms>と<privacy>プライバシーポリシー</privacy>に同意したことになります。"
     },

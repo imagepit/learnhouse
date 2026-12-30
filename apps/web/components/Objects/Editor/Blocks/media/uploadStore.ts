@@ -13,7 +13,7 @@
 */
 import { getAPIUrl } from '@services/config/config'
 import { uploadFormWithProgress } from '@services/utils/ts/requests'
-import { MEDIA_KINDS, MediaKind, validateFile } from './mediaKinds'
+import { MEDIA_KINDS, MediaKind, isSvgFile, validateFile } from './mediaKinds'
 import { downscaleImage } from './downscale'
 
 export type UploadStatus = 'preparing' | 'uploading' | 'processing' | 'error' | 'done'
@@ -27,7 +27,7 @@ export interface UploadTask {
   status: UploadStatus
   /** Error code for known failures (validation), or a server message. */
   error?: string
-  errorCode?: 'type' | 'size' | 'empty' | 'cancelled' | 'server'
+  errorCode?: 'type' | 'size' | 'empty' | 'cancelled' | 'server' | 'svg' | 'svgSize'
   /** Object URL for image previews while uploading. */
   previewUrl?: string
 }
@@ -104,7 +104,7 @@ async function run(id: string) {
 
   try {
     let file = inner.file
-    if (task.kind === 'image') {
+    if (task.kind === 'image' && !isSvgFile(file)) {
       file = await downscaleImage(file)
       if (controller.signal.aborted) {
         patch(id, { status: 'error', errorCode: 'cancelled' })
@@ -119,7 +119,8 @@ async function run(id: string) {
 
     const check = validateFile(file, task.kind)
     if (!check.ok) {
-      patch(id, { status: 'error', errorCode: check.code })
+      const errorCode = check.code === 'size' && isSvgFile(file) ? 'svgSize' : check.code
+      patch(id, { status: 'error', errorCode })
       return
     }
 
@@ -152,6 +153,10 @@ async function run(id: string) {
       patch(id, { status: 'error', errorCode: 'cancelled' })
       return
     }
+    if (isSvgFile(inner.file) && (err?.status === 415 || err?.status === 413)) {
+      patch(id, { status: 'error', errorCode: err.status === 415 ? 'svg' : 'svgSize' })
+      return
+    }
     patch(id, { status: 'error', errorCode: 'server', error: err?.message || 'Upload failed' })
   } finally {
     if (inner.controller === controller) inner.controller = null
@@ -170,7 +175,8 @@ export interface StartUploadOptions {
 export function startUpload(opts: StartUploadOptions): string {
   const id = newId()
   const previewUrl =
-    opts.kind === 'image' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+    opts.kind === 'image' && !isSvgFile(opts.file) &&
+    typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
       ? URL.createObjectURL(opts.file)
       : undefined
   tasks.set(id, {

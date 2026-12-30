@@ -28,7 +28,7 @@ import {
   startUpload,
   subscribeUploads,
 } from './uploadStore'
-import { uploadErrorText } from './uploadMessages'
+import { canRetryUpload, uploadErrorText } from './uploadMessages'
 import { embedAttrsFor, normalizeUserUrl, parseEmbedUrl } from '../embeds/embedProviders'
 
 export const mediaDropKey = new PluginKey<DecorationSet>('lhMediaDrop')
@@ -147,7 +147,7 @@ function renderPlaceholder(el: HTMLElement, id: string, onRemove: () => void) {
     return b
   }
   if (failed) {
-    if (task.errorCode !== 'type' && task.errorCode !== 'size') {
+    if (canRetryUpload(task.errorCode)) {
       actions.append(button(i18n.t('editor.blocks_v2.retry', 'Retry'), 'retry', () => retryUpload(id)))
     }
     actions.append(button(i18n.t('editor.blocks_v2.dismiss', 'Dismiss'), 'dismiss', onRemove))

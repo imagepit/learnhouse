@@ -427,9 +427,9 @@
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/Image/ImageBlockComponent.tsx",
-      "feature": "Outline画像",
+      "feature": "Outline画像 / 教材のSVG図",
       "category": "挙動の変更",
-      "reason": "Outline原本参照・外部URL表示を追加（入力フォームとalt編集はImageExternalUrlControls.tsxへ分離済み）"
+      "reason": "Outline原本参照・外部URL表示を追加（入力フォームとalt編集はImageExternalUrlControls.tsxへ分離済み）。教材のSVGを本文、編集時、拡大時に白地で表示する"
     },
     {
       "path": "apps/web/components/Objects/Editor/Extensions/Quiz/QuizEditor.tsx",
@@ -958,6 +958,60 @@
       "feature": "採点前の提出のやり直し",
       "category": "挙動の変更",
       "reason": "埋め込み画面から取り消せることを確かめる"
+    },
+    {
+      "path": "apps/api/src/routers/local_content.py",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "教材の画像ブロックに保存したSVGを、閲覧権限の確認後にSVG用のヘッダー付きで配信する"
+    },
+    {
+      "path": "apps/api/src/services/blocks/block_types/imageBlock/imageBlock.py",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "レッスンのSVGを専用の検査と保存処理に渡す"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Blocks/media/mediaDropPlugin.ts",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "形式や容量に問題のあるSVGのドロップ時に再送ボタンを隠す"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Blocks/media/mediaKinds.ts",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "教材画像の選択と差し替えにSVGを追加し、2 MBに制限する"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Blocks/media/uploadMessages.ts",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "対応外のSVGには書き出し方法か容量の上限を案内する"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Blocks/media/uploadStore.ts",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "SVGを縮小やプレビューの対象から外し、検査結果を表示に渡す"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Blocks/media/urlImport.ts",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "URLから取り込んだSVGに拡張子を付ける"
+    },
+    {
+      "path": "apps/web/components/Objects/Editor/Blocks/ui/MediaSourcePicker.tsx",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "形式や容量に問題のあるSVGの選択時に再送ボタンを隠す"
+    },
+    {
+      "path": "apps/web/tests/editor-blocks.test.mjs",
+      "feature": "教材のSVG図",
+      "category": "挙動の変更",
+      "reason": "画像ブロックでSVGの形式と容量を検査するテストを追加する"
     }
   ],
   "added": [
@@ -1143,7 +1197,7 @@
     },
     {
       "path": "apps/web/locales/imagepit/",
-      "feature": "受講画面の言語"
+      "feature": "受講画面の言語 / 教材のSVG図"
     },
     {
       "path": "apps/web/lib/imagepitLegal.ts",
@@ -1584,6 +1638,18 @@
     {
       "path": "apps/web/tests/imagepit-upload-error.test.mjs",
       "feature": "採点前の提出のやり直し"
+    },
+    {
+      "path": "apps/api/src/services/blocks/block_types/imageBlock/lesson_svg.py",
+      "feature": "教材のSVG図"
+    },
+    {
+      "path": "apps/api/src/tests/routers/test_lesson_svg.py",
+      "feature": "教材のSVG図"
+    },
+    {
+      "path": "apps/web/tests/imagepit-lesson-svg.test.mjs",
+      "feature": "教材のSVG図"
     }
   ]
 }

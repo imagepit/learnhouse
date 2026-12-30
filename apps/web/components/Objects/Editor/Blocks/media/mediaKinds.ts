@@ -1,10 +1,9 @@
 /*
  What each upload block accepts, checked before a byte leaves the browser.
 
- The limits mirror the API's FILE_TYPES table (apps/api/src/security/
- file_validation.py) so an author learns about a wrong type or an oversized
- file immediately instead of after a long upload. The server still validates
- everything (magic bytes included); this is only the early, friendly check.
+ The limits mirror the API's FILE_TYPES table and the separate lesson SVG
+ validator in imageBlock/lesson_svg.py. The server still validates the
+ contents of every file.
 
  Pure module: no React, no DOM beyond the `File`-like shape, so it is unit
  tested directly.
@@ -14,6 +13,7 @@ export type MediaKind = 'image' | 'video' | 'audio' | 'pdf'
 
 const MB = 1024 * 1024
 const GB = 1024 * MB
+export const SVG_MAX_BYTES = 2 * MB
 
 export interface MediaKindSpec {
   /** Lower-case extensions without the dot. */
@@ -28,8 +28,8 @@ export interface MediaKindSpec {
 
 export const MEDIA_KINDS: Record<MediaKind, MediaKindSpec> = {
   image: {
-    extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'],
-    mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+    extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg'],
+    mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml'],
     maxBytes: 15 * MB,
     nodeType: 'blockImage',
     endpoint: 'blocks/image',
@@ -71,10 +71,17 @@ export function fileExtension(name: string): string {
   return dot === -1 ? '' : name.slice(dot + 1).toLowerCase()
 }
 
+export function isSvgFile(file: FileLike): boolean {
+  return fileExtension(file.name || '') === 'svg' || file.type?.toLowerCase() === 'image/svg+xml'
+}
+
 /** Which block a dropped/pasted file belongs in, or null when none takes it. */
 export function kindForFile(file: FileLike): MediaKind | null {
   const mime = (file.type || '').toLowerCase()
   const ext = fileExtension(file.name || '')
+  if (isSvgFile(file)) {
+    return ext === 'svg' && ['', 'application/octet-stream', 'image/svg+xml'].includes(mime) ? 'image' : null
+  }
   for (const kind of MEDIA_KIND_ORDER) {
     const spec = MEDIA_KINDS[kind]
     if (mime && spec.mimeTypes.includes(mime)) return kind
@@ -101,7 +108,7 @@ export function validateFile(file: FileLike, expected?: MediaKind): FileValidati
     return { ok: false, code: 'type', kind: expected ?? detected }
   }
   if (!file.size) return { ok: false, code: 'empty', kind: detected }
-  const maxBytes = MEDIA_KINDS[detected].maxBytes
+  const maxBytes = isSvgFile(file) ? SVG_MAX_BYTES : MEDIA_KINDS[detected].maxBytes
   if (file.size > maxBytes) return { ok: false, code: 'size', kind: detected, maxBytes }
   return { ok: true, kind: detected }
 }
@@ -130,5 +137,6 @@ export function formatBytes(bytes: number): string {
 export function formatHint(kind: MediaKind): { formats: string; max: string } {
   const names: Record<string, string> = { jpg: 'JPG', jpeg: '', png: 'PNG', webp: 'WebP', gif: 'GIF', mp4: 'MP4', webm: 'WebM', mp3: 'MP3', wav: 'WAV', ogg: 'OGG', m4a: 'M4A', pdf: 'PDF' }
   const formats = MEDIA_KINDS[kind].extensions.map((e) => names[e] ?? e.toUpperCase()).filter(Boolean).join(', ')
-  return { formats, max: formatBytes(MEDIA_KINDS[kind].maxBytes) }
+  const max = formatBytes(MEDIA_KINDS[kind].maxBytes)
+  return { formats, max: kind === 'image' ? `${max} (SVG ≤ ${formatBytes(SVG_MAX_BYTES)})` : max }
 }
