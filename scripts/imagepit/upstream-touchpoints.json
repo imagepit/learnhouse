@@ -102,6 +102,12 @@
       "reason": "テスト実行からCodecovの送信を分離し、送信ジョブだけでOIDCを利用"
     },
     {
+      "path": ".github/workflows/notify-infra.yaml",
+      "feature": "CIと回帰テスト",
+      "category": "挙動の変更",
+      "reason": "通知先のINFRA_REPOが未設定のときは通知ジョブを実行しない。設定済みの場合は上流の通知条件を維持する"
+    },
+    {
       "path": ".gitignore",
       "feature": "上流差分の台帳",
       "category": "挙動の変更",

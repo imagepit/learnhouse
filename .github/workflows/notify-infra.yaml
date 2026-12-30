@@ -22,7 +22,8 @@ jobs:
   notify:
     name: Dispatch to Infrastructure Repo
     runs-on: ubuntu-latest
-    # Dispatch only where the receiving side can act on it:
+    # Repositories opt in by setting INFRA_REPO. A configured destination
+    # still requires INFRA_REPO_PAT, so authentication failures stay visible.
     #
     #   forks:    GitHub does not expose secrets (INFRA_REPO_PAT) to fork PRs,
     #             so the dispatch can only ever fail there.
@@ -30,16 +31,18 @@ jobs:
     #   bots:     automated dependency PRs are covered by the checks in this
     #             repo; build-community.yaml still builds the image for them.
     #
-    # `closed` always dispatches, so teardown is never skipped.
+    # Include same-repository closes for teardown, even for drafts and bots.
     if: >-
-      github.event_name != 'pull_request' ||
-      (
-        github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.INFRA_REPO != '' && (
+        github.event_name != 'pull_request' ||
         (
-          github.event.action == 'closed' ||
+          github.event.pull_request.head.repo.full_name == github.repository &&
           (
-            !github.event.pull_request.draft &&
-            !endsWith(github.event.pull_request.user.login, '[bot]')
+            github.event.action == 'closed' ||
+            (
+              !github.event.pull_request.draft &&
+              !endsWith(github.event.pull_request.user.login, '[bot]')
+            )
           )
         )
       )
