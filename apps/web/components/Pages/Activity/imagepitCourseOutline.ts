@@ -51,8 +51,14 @@ export function collectHeadings(root: HTMLElement): OutlineHeading[] {
   })
 }
 
-export function currentHeading(headings: OutlineHeading[], offset: number, atEnd: boolean) {
-  if (atEnd) return headings.at(-1)
+type ScrollArea = Pick<Element, 'scrollTop' | 'clientHeight' | 'scrollHeight'>
+
+export function currentHeading(headings: OutlineHeading[], offset: number, area: ScrollArea, destination?: string) {
+  const target = destination && headings.find(h => h.id === destination)
+  if (target) return target
+  const max = area.scrollHeight - area.clientHeight
+  if (area.scrollTop <= 0 || max <= 0) return headings[0]
+  if (max - area.scrollTop < 1) return headings.at(-1)
   return headings.findLast(h => h.element.getBoundingClientRect().top <= offset) ?? headings[0]
 }
 
@@ -63,25 +69,66 @@ export function followLesson(root: HTMLElement, activity: OutlineLesson | null,
     return
   }
   const shell = root.closest<HTMLElement>('.lh-focus')
-  const scroller = shell ?? window
+  const scroller = shell ?? document
+  const area = shell ?? document.scrollingElement ?? document.documentElement
+  let destination: { id: string; top: number; moving?: boolean } | undefined
   let items: OutlineHeading[] = []
   let frame = 0
   let pendingHash = location.hash
   const measure = () => {
     frame = 0
-    const end = root.getBoundingClientRect().bottom <= window.innerHeight + 2
-    update(items, currentHeading(items, shell ? 100 : 154, end))
+    update(items, currentHeading(items, shell ? 100 : 154, area, destination?.id))
   }
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(measure)
   }
-  const collect = () => {
-    items = collectHeadings(root)
+  const jump = (heading: OutlineHeading) => {
+    heading.element.scrollIntoView({ block: 'start', behavior: 'instant' })
+    destination = { id: heading.id, top: area.scrollTop }
+    schedule()
+  }
+  const followHash = () => {
     const target = items.find(h => '#' + encodeURIComponent(h.id) === pendingHash)
     if (target) {
       pendingHash = ''
-      target.element.scrollIntoView({ block: 'start' })
+      jump(target)
     }
+  }
+  const hashChanged = () => {
+    pendingHash = location.hash
+    followHash()
+  }
+  // Notes mark the heading just after starting a possibly smooth scroll.
+  const notes = new MutationObserver(records => {
+    for (const { target } of records) {
+      const heading = items.find(h => h.element === target)
+      if (!heading?.element.classList.contains('lh-note-target')) continue
+      const margin = parseFloat(getComputedStyle(heading.element).scrollMarginTop)
+      const start = area.scrollTop + heading.element.getBoundingClientRect().top - margin
+      const top = Math.max(0, Math.min(start, area.scrollHeight - area.clientHeight))
+      destination = Math.abs(area.scrollTop - top) <= 1
+        ? { id: heading.id, top: area.scrollTop }
+        : { id: heading.id, top, moving: true }
+      schedule()
+    }
+  })
+  const scrolled = (event: Event) => {
+    if (destination?.moving) {
+      // A smooth scroll can end early if the reader interrupts it.
+      const arrived = Math.abs(area.scrollTop - destination.top) <= 1
+      if (event.type === 'scrollend' || (!('onscrollend' in scroller) && arrived)) {
+        destination = arrived ? { id: destination.id, top: area.scrollTop } : undefined
+      }
+    } else if (destination && area.scrollTop !== destination.top) {
+      destination = undefined
+    }
+    schedule()
+  }
+  const collect = () => {
+    items = collectHeadings(root)
+    notes.disconnect()
+    for (const { element } of items) notes.observe(element, { attributeFilter: ['class'] })
+    followHash()
     schedule()
   }
   const mutations = new MutationObserver(records => {
@@ -94,19 +141,25 @@ export function followLesson(root: HTMLElement, activity: OutlineLesson | null,
   mutations.observe(root, { childList: true, subtree: true, characterData: true })
   const resize = new ResizeObserver(schedule)
   resize.observe(root)
-  scroller.addEventListener('scroll', schedule, { passive: true })
+  scroller.addEventListener('scrollend', scrolled)
+  scroller.addEventListener('scroll', scrolled, { passive: true })
+  window.addEventListener('hashchange', hashChanged)
   window.addEventListener('resize', schedule)
   collect()
-  return () => {
+  const disconnect = () => {
+    notes.disconnect()
     mutations.disconnect()
     resize.disconnect()
-    scroller.removeEventListener('scroll', schedule)
+    scroller.removeEventListener('scrollend', scrolled)
+    scroller.removeEventListener('scroll', scrolled)
+    window.removeEventListener('hashchange', hashChanged)
     window.removeEventListener('resize', schedule)
     cancelAnimationFrame(frame)
     for (const { element, id } of items) {
       if (element.id === id) element.removeAttribute('id')
     }
   }
+  return { jump, disconnect }
 }
 
 export function collapseKey(user: string | undefined, focus: boolean) {

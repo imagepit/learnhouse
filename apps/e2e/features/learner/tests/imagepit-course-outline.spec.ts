@@ -122,7 +122,13 @@ test.beforeAll(async () => {
   const intro = await add(one.id, 'Javaの特徴と開発・実行の仕組み', lesson)
   introUuid = intro.activity_uuid
   first = path(intro)
-  second = path(await add(one.id, '開発環境とIDE', [markdown('## 環境の準備\n\n' + details)]))
+  second = path(await add(one.id, '開発環境とIDE', [markdown(`## 環境の準備
+
+JDKをインストールします。
+
+## IDEの設定
+
+IDEで使用するJDKを指定します。`)]))
 
   async function assignment(name: string, type: 'QUIZ' | 'SHORT_ANSWER') {
     const activity = await api.req('POST', `/activities/?coursechapter_id=${one.id}&org_id=${org.id}`, token, {
@@ -196,10 +202,13 @@ test('the outline follows both scroll containers and centers the controls', asyn
     await expect.poll(async () => await top(page.locator('#heading-jdkjrejvm')) -
       await bar.evaluate(el => el.getBoundingClientRect().bottom)).toBeGreaterThan(0)
     await shot(page, info, '1587-' + mode + '-見出し')
-    await page.locator('.lh-activity-nav').scrollIntoViewIfNeeded()
+    await page.evaluate(() => {
+      const area = document.querySelector('.lh-focus') ?? document.scrollingElement!
+      area.scrollTop = area.scrollHeight
+    })
+    await expect(active(page)).toHaveText('まとめ')
     await centered(page)
     if (!focus) {
-      await expect(active(page)).toHaveText('まとめ')
       await expect.poll(() => top(nav)).toBe(140)
       await expect(active(page)).toBeInViewport()
     }
@@ -214,6 +223,46 @@ test('the outline follows both scroll containers and centers the controls', asyn
   await page.getByRole('button', { name: '目次を開く' }).click()
   await page.getByRole('button', { name: '集中モードを終了' }).click()
   await expect(nav.getByRole('button', { name: '目次を開く' })).toBeVisible()
+})
+
+test('near-end jumps stay selected until the reader scrolls in either mode', async ({ page }, info) => {
+  const name = 'コンパイルと実行'
+  await page.goto(first)
+  for (const focus of [false, true]) {
+    if (focus) await page.getByRole('button', { name: '集中モード', exact: true }).click()
+    await outline(page).getByText(name, { exact: true }).click()
+    await expect(active(page)).toHaveText(name)
+    await expect(page.locator('#heading-まとめ')).toBeInViewport()
+    await shot(page, info, '1587-' + (focus ? '集中' : '通常') + '-末尾付近')
+    await page.reload()
+    await expect(active(page)).toHaveText(name)
+    await page.mouse.move(750, 500)
+    await page.mouse.wheel(0, -400)
+    await expect(active(page)).not.toHaveText(name)
+    await page.mouse.wheel(0, 5000)
+    await expect(active(page)).toHaveText('まとめ')
+    await page.mouse.wheel(0, -1)
+    await expect(active(page)).toHaveText(focus ? 'JVMとOSの関係' : name)
+    await page.mouse.wheel(0, 1)
+    await expect(active(page)).toHaveText('まとめ')
+    await outline(page).getByText(name, { exact: true }).click()
+    await expect(active(page)).toHaveText(name)
+  }
+})
+
+test('a one-screen lesson starts on its first heading in either mode', async ({ page }, info) => {
+  await page.goto(second)
+  for (const focus of [false, true]) {
+    if (focus) await page.getByRole('button', { name: '集中モード', exact: true }).click()
+    await expect(page.locator('#heading-環境の準備')).toBeInViewport()
+    await expect(page.locator('#heading-ideの設定')).toBeInViewport()
+    await expect(active(page)).toHaveText('環境の準備')
+    await shot(page, info, '1587-' + (focus ? '集中' : '通常') + '-短いレッスン')
+    await outline(page).getByText('IDEの設定').click()
+    await expect(active(page)).toHaveText('IDEの設定')
+    await page.goto(second + '#heading-環境の準備')
+    await expect(active(page)).toHaveText('環境の準備')
+  }
 })
 
 test('heading links survive direct visits and reload without adding history', async ({ page }) => {
@@ -300,15 +349,17 @@ test('the existing chapter picker navigates below 1280 and panels share the 1536
 })
 
 test('selected text links notes back to markdown headings with or without the outline', async ({ page }, info) => {
-  for (const size of [1587, 1279]) {
-    await width(page, size)
+  for (const [size, name] of [[1587, 'クラスによる整理'], [1279, 'Javaの特徴と用途'], [1587, 'コンパイルと実行']] as const) {
+    const nearEnd = name === 'コンパイルと実行'
+    await page.setViewportSize({ width: size, height: nearEnd ? 1400 : 952 })
+    if (nearEnd) await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto(first)
-    const name = size === 1587 ? 'クラスによる整理' : 'Javaの特徴と用途'
     const heading = page.locator('#heading-' + name.toLowerCase())
     await heading.evaluate(el => {
       el.scrollIntoView()
       const range = document.createRange()
-      range.selectNodeContents(el.nextElementSibling!)
+      const next = el.nextElementSibling!
+      range.selectNodeContents(next.querySelector('li') ?? next)
       window.getSelection()!.removeAllRanges()
       window.getSelection()!.addRange(range)
     })
@@ -318,9 +369,16 @@ test('selected text links notes back to markdown headings with or without the ou
     expect(response.ok()).toBe(true)
     expect((await response.json()).anchor).toMatchObject({ kind: 'heading', ref: 'heading-' + name.toLowerCase() })
     await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(active(page)).toHaveText('この章で学ぶこと')
     await page.locator('[data-notes-panel]').getByRole('button', { name, exact: true }).first().click()
-    await expect.poll(() => top(heading)).toBe(150)
-    await shot(page, info, size + '-ノートから復帰')
+    if (nearEnd) {
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY)).toBe(0)
+      await expect(heading).not.toHaveClass(/lh-note-target/)
+    } else {
+      await expect.poll(() => top(heading)).toBe(150)
+    }
+    await expect(active(page)).toHaveText(name)
+    await shot(page, info, size + (nearEnd ? '-末尾付近' : '') + '-ノートから復帰')
   }
 })
 

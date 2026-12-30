@@ -44,13 +44,33 @@ test('section reader and mixed native headings keep ownership of their ids', () 
   }
 })
 
-test('the last heading above the reading line wins until the end of the lesson', () => {
+test('the reading line selects a heading until the scroll area reaches its bottom', () => {
   const items = collectHeadings(lesson())
   items.forEach(({ element }, i) => { element.getBoundingClientRect = () => ({ top: 100 + i * 50 }) })
-  expect(currentHeading(items, 50, false)).toBe(items[0])
-  expect(currentHeading(items, 150, false)).toBe(items[1])
-  expect(currentHeading(items, 150, true)).toBe(items[3])
-  expect(currentHeading([], 150, true)).toBeUndefined()
+  const area = { scrollTop: 400, scrollHeight: 1400, clientHeight: 952 }
+  expect(currentHeading(items, 50, area)).toBe(items[0])
+  expect(currentHeading(items, 150, area)).toBe(items[1])
+  area.scrollTop = 447
+  expect(currentHeading(items, 150, area)).toBe(items[1])
+  area.scrollTop = 447.75
+  expect(currentHeading(items, 150, area)).toBe(items[3])
+  expect(currentHeading([], 150, area)).toBeUndefined()
+})
+
+test('a short lesson or a lesson at the top starts on its first heading', () => {
+  const items = collectHeadings(lesson())
+  const area = { scrollTop: 0, scrollHeight: 952, clientHeight: 952 }
+  expect(currentHeading(items, 154, area)).toBe(items[0])
+  expect(currentHeading(items, 100, { ...area, scrollHeight: 2000 })).toBe(items[0])
+})
+
+test('an explicit heading wins at the bottom in normal and focus mode', () => {
+  const items = collectHeadings(lesson())
+  const area = { scrollTop: 448, scrollHeight: 1400, clientHeight: 952 }
+  for (const offset of [154, 100]) {
+    expect(currentHeading(items, offset, area, items[2].id)).toBe(items[2])
+    expect(currentHeading(items, offset, area)).toBe(items[3])
+  }
 })
 
 test('only a matching chapter prefix is removed', () => {

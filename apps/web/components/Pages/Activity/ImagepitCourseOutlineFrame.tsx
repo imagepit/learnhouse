@@ -48,15 +48,18 @@ function OutlineFrame({ course, activity, activityId, isFocusMode, children, mod
   const [expanded, setExpanded] = useState(() => openChapters(courseId, focusChapterIndex))
   const list = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const tracker = useRef<ReturnType<typeof followLesson>>(undefined)
   const [items, setItems] = useState<OutlineHeading[]>([])
   const [current, setCurrent] = useState<OutlineHeading>()
 
   useEffect(() => {
     if (!body.current) return
-    return followLesson(body.current, activity, (headings, active) => {
+    const lesson = followLesson(body.current, activity, (headings, active) => {
       setItems(headings)
       setCurrent(active)
     })
+    tracker.current = lesson
+    return lesson?.disconnect
   }, [activity, isFocusMode])
 
   useLayoutEffect(() => {
@@ -134,7 +137,7 @@ function OutlineFrame({ course, activity, activityId, isFocusMode, children, mod
                     {ch.activities.map(item => (
                       <li key={item.activity.activity_uuid}>
                         <LessonLink item={item} />
-                        {item.current && <HeadingLinks items={items} current={current} />}
+                        {item.current && <HeadingLinks items={items} current={current} onJump={h => tracker.current?.jump(h)} />}
                       </li>
                     ))}
                   </ul>}
@@ -168,7 +171,11 @@ function LessonLink({ item }: { item: ProgressActivity }) {
   )
 }
 
-function HeadingLinks({ items, current }: { items: OutlineHeading[]; current?: OutlineHeading }) {
+function HeadingLinks({ items, current, onJump }: {
+  items: OutlineHeading[]
+  current?: OutlineHeading
+  onJump: (_heading: OutlineHeading) => void
+}) {
   return items.map(h => {
     if (h.level === 3 && (!h.parentId || h.parentId !== current?.parentId)) return null
     return (
@@ -179,7 +186,7 @@ function HeadingLinks({ items, current }: { items: OutlineHeading[]; current?: O
           if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
           event.preventDefault()
           history.replaceState(history.state, '', event.currentTarget.href)
-          h.element.scrollIntoView({ block: 'start' })
+          onJump(h)
         }}>
         {h.text}
       </a>
