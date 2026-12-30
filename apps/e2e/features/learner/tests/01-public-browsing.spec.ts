@@ -53,6 +53,26 @@ test('public course page and its activities open without an account', async ({ p
   await guard.check()
 })
 
+test('course introduction video stays fully visible at all widths', { tag: '@imagepit' }, async ({ page }) => {
+  await page.route('**/courses/*/meta*', async (route) => {
+    const response = await route.fetch()
+    const course = await response.json()
+    await route.fulfill({ response, json: { ...course, thumbnail_type: 'video', thumbnail_video: 'intro.mp4' } })
+  })
+  await page.route('**/thumbnails/intro.mp4', (route) =>
+    route.fulfill({ path: api.fixture('sample.mp4'), contentType: 'video/mp4' })
+  )
+  await page.goto(api.coursePath(seeded.course.course_uuid))
+  const video = page.locator('video')
+  await expect(video).toBeVisible()
+  for (const width of [390, 768, 1488]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await expect(video).toHaveCSS('object-fit', 'contain')
+    const frame = await video.boundingBox()
+    expect(Math.abs(frame!.height - frame!.width * 9 / 16)).toBeLessThan(1)
+  }
+})
+
 test('private course content is not readable anonymously', async ({ page }) => {
   const res = await page.goto(api.coursePath(privateCourse.course_uuid))
   expect(res?.status() ?? 200).toBeLessThan(500)

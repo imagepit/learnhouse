@@ -161,6 +161,7 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-151 | 講師が採点を始めたあと、点数の確定後、締め切り後は、提出を取り消せない。採点しない課題とファイルのない課題も対象にしない。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_grading_that_has_started_wins`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_a_final_grade_stays`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_deadline_and_ungraded_work_are_refused`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_an_assignment_without_a_file_is_refused` |
 | LH-152 | 講師の操作より先に受講者が提出を取り消すか出し直したときは、点数の保存と確定を止め、新しいファイルを古いファイルで上書きしない。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/api/src/tests/services/test_imagepit_resubmission.py::test_a_final_grade_stops_when_the_learner_was_faster`<br>`apps/api/src/tests/services/test_imagepit_resubmission.py::test_an_old_grading_page_cannot_score_or_restore_the_old_file` |
 | LH-153 | 提出するファイルを受け付けられないときは、壊れている、種類が違う、大きすぎるなどの理由を、受講者の表示言語で伝える。 | docs/imagepit/spec.md § 採点前の提出のやり直し | `apps/web/tests/imagepit-upload-error.test.mjs::a refused file is explained in the language of the learner` |
+| LH-154 | コースの紹介動画はスマートフォン、タブレット、PCのいずれでも縦横比を保って16対9の枠内に全体を表示する。 | docs/imagepit/spec.md § 独自機能の一覧 | `apps/e2e/features/learner/tests/01-public-browsing.spec.ts::course introduction video stays fully visible at all widths` |
 
 ## 試験とCIの対応
 
@@ -179,4 +180,5 @@ CIは `ci:ワークフローのパス::ジョブのID` で書く。フォルダ�
 
 - `apps/e2e/features/assignments/tests/` の `course-completion-policy.spec.ts`、`course-grading.spec.ts`、`learner-language.spec.ts`、`multiline-answer.spec.ts` と、`apps/e2e/features/learner/tests/` の `imagepit-study-journal.spec.ts`、`imagepit-study-plan.spec.ts`、`imagepit-study-report.spec.ts`: 実行するCIの設定がない。
 - `apps/e2e/features/assignments/tests/` の `25-rich-content.spec.ts`、`26-lesson-section-reader.spec.ts`、`26-sequential-quiz.spec.ts`: 夜間のE2Eで走るが、公開済みのイメージを使うため、このリポジトリのコードの結果にならない。
+- `apps/e2e/features/learner/tests/01-public-browsing.spec.ts` の紹介動画の試験は、夜間のE2Eが除外する `@imagepit` の対象。
 - `deploy/test_import_outline_course.py`: 実行するCIの設定がない。

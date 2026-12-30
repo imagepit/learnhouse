@@ -45,6 +45,7 @@ import ThumbnailImage from '@components/Objects/Thumbnails/ThumbnailImage'
 import { useContentLanguage } from '@/hooks/useContentLanguage'
 import { ContentLanguageSwitcher, contentLangProps } from '@components/Objects/Courses/ContentLanguage/ContentLanguage'
 import { servedLocale } from '@/lib/contentLanguage'
+import { cn } from '@/lib/utils'
 
 const CourseClient = (props: any) => {
   const { t, i18n } = useTranslation()
@@ -181,7 +182,7 @@ const CourseClient = (props: any) => {
             {/* Left column */}
             <div className="w-full md:w-3/4 space-y-4">
               {/* Thumbnail */}
-              <div className="bg-gray-200 rounded-lg w-full h-[200px] md:h-[400px]" />
+              <div className="bg-gray-200 rounded-2xl aspect-video max-sm:-mx-4 max-sm:rounded-none" />
               {/* About text block */}
               <div className="space-y-2 py-2">
                 <div className="h-3 bg-gray-200 rounded w-full" />
@@ -336,7 +337,9 @@ const CourseClient = (props: any) => {
   // Thumbnail, or the course video when that is what the teacher set. "Both"
   // keeps the image / video switch.
   const renderMedia = () => {
-    const showVideo = course.thumbnail_type === 'video' || (course.thumbnail_type === 'both' && activeThumbnailType === 'video')
+    // Keep the same 16:9 frame when switching between the poster and the video.
+    const hasVideo = !!course.thumbnail_video && (course.thumbnail_type === 'video' || course.thumbnail_type === 'both')
+    const showVideo = hasVideo && (course.thumbnail_type === 'video' || activeThumbnailType === 'video')
     const toggle =
       course.thumbnail_type === 'both' ? (
         <div className="absolute top-2 end-2 z-10 flex gap-1 rounded-lg bg-black/25 backdrop-blur-sm p-1">
@@ -357,13 +360,16 @@ const CourseClient = (props: any) => {
         </div>
       ) : null
     return (
-      <div className="relative w-full aspect-video md:aspect-auto md:h-[400px] overflow-hidden rounded-2xl bg-neutral-100 nice-shadow max-sm:-mx-4 max-sm:w-auto max-sm:rounded-none">
-        {showVideo && course.thumbnail_video ? (
+      <div className={cn(
+        'relative w-full aspect-video overflow-hidden rounded-2xl bg-neutral-100 nice-shadow max-sm:-mx-4 max-sm:w-auto max-sm:rounded-none',
+        !hasVideo && 'md:aspect-auto md:h-[400px]'
+      )}>
+        {showVideo ? (
           <video
             src={getCourseThumbnailMediaDirectory(org?.org_uuid, course?.course_uuid, course?.thumbnail_video) ?? undefined}
             // The course image shows while the video loads, and where autoplay is blocked.
             poster={course.thumbnail_image ? getCourseThumbnailMediaDirectory(org?.org_uuid, course?.course_uuid, course?.thumbnail_image) : undefined}
-            className="absolute inset-0 w-full h-full bg-black object-cover"
+            className="absolute inset-0 w-full h-full bg-black object-contain"
             controls
             autoPlay
             muted
