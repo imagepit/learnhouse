@@ -22,6 +22,7 @@ _IMAGE_EXTENSION = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
 _SIGNED = re.compile(r"[?&](?:x-amz-[^= &]+|signature|token|access_token|x-goog-signature)=", re.I)
 # Lesson diagrams keep their name: content delivery uses it to serve them as SVG.
 DIAGRAM_NAME = re.compile(r"diagram_[0-9a-f]{32}\.svg")
+_STEP_IMAGE = re.compile(r"[^/]+\.(png|jpe?g|gif|webp)")
 _MARKDOWN = MarkdownIt("commonmark", {"html": False})
 _MARKDOWN_FIELDS = {
     "source", "description", "about", "question", "questionText", "feedback", "explanation",
@@ -205,9 +206,12 @@ class _Collector:
                 reference = self.add(("file", path), found[3], lambda path=path: _read_file(path))
             elif url.startswith(local):
                 folder, _, name = url.removeprefix(local).partition("/")
-                if not re.fullmatch(r"inline_[a-f0-9]{64}", folder):
-                    raise PackageError("invalid_asset")
                 path = f"{root}/dynamic/blocks/imageBlock/{folder}/{component(name)}"
+                if re.fullmatch(r"block_[0-9a-f-]+", folder) and (image := _STEP_IMAGE.fullmatch(name)):
+                    # An uploaded image shown inside a step is packaged like any other inline image.
+                    name = f"image.{image[1].replace('jpeg', 'jpg')}"
+                elif not re.fullmatch(r"inline_[a-f0-9]{64}", folder):
+                    raise PackageError("invalid_asset")
                 reference = self.add(("file", path), name, lambda path=path: _read_file(path))
             else:
                 raise PackageError("external_asset")
