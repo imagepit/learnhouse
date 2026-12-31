@@ -129,6 +129,13 @@
   color: #16a34a;
 }
 .lh-rich-markdown .ui-code-block--command .line[data-prompt="continued"]:not(.line--add, .line--del)::before { content: ""; }
+/* コマンドの実行結果。ExecPair の出力と同じく、同じ枠の中に細い灰色の字で続ける。 */
+.lh-rich-markdown .ui-code-block--command .ui-code-block__output {
+  --ip-color-code-foreground: #a3a3a3;
+  --shiki-foreground: var(--ip-color-code-foreground);
+}
+.lh-rich-markdown .ui-code-block--command .ui-code-block__output .line:not(.line--highlight) { font-weight: 400; }
+.lh-rich-markdown .ui-code-block__actions { display: inline-flex; align-items: center; gap: var(--ip-space-1); }
 /* 先頭のコールアウトは、枠の上へ出る題の分だけ空ける。 */
 .lh-rich-markdown.lh-rich-markdown.lh-rich-markdown > .rw-learning-callout:first-child { margin-block-start: 1rem; }
 

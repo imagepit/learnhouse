@@ -12,6 +12,7 @@ import ExecutableExample, { InvalidExecutableExample, parseExecutableExample } f
 import { getActivityBlockMediaDirectory } from '@services/media/media'
 import { isOutlineActivityImagePath } from '@services/media/activityImages'
 import { AnnotatedCode, FileTree } from './vendor/blocks'
+import { isCommandOutput } from './vendor/command-prompts'
 import { parseMarkdownDirectives, type MarkdownRootContent } from './vendor/directives'
 import { parseFileTreeFenceMeta, parseFileTreeFenceWithHighlights } from './vendor/file-tree'
 import { collectMarkdownSteps, splitMarkdownStepBody } from './vendor/steps'
@@ -44,6 +45,27 @@ function box(hName: string, className: string, children: RichBlock[], hPropertie
 
 function label(hName: string, className: string, children: PhrasingContent[], hProperties = {}): BlockContent {
   return { type: 'paragraph', children, data: { hName, hProperties: { className: [className], ...hProperties } } }
+}
+
+/** Joins a command and the output fence right after it, as ExecPair does, at every depth of the lesson. */
+function joinCommandOutputs(parent: { children: unknown[] }) {
+  type Node = { type: string; lang?: string | null; value?: string; children?: unknown[]; data?: { hProperties?: Record<string, unknown> } }
+  const joined: Node[] = []
+  for (const node of parent.children as Node[]) {
+    const command = joined.at(-1)
+    if (node.type === 'code' && command?.type === 'code' && command.data?.hProperties?.['data-command-output'] === undefined &&
+      isCommandOutput(command.lang ?? '', node.lang ?? '')) {
+      joined[joined.length - 1] = { ...command, data: { ...command.data, hProperties: {
+        ...command.data?.hProperties,
+        'data-command-output': node.value,
+        'data-command-output-title': fenceTitle(node.data?.hProperties?.['data-fence-meta']),
+      } } }
+      continue
+    }
+    if (node.children) joinCommandOutputs(node as { children: unknown[] })
+    joined.push(node)
+  }
+  parent.children = joined
 }
 
 export function richMarkdownTree(source: string) {
@@ -104,7 +126,9 @@ export function richMarkdownTree(source: string) {
     })
   }
   const children = convert(parseMarkdownDirectives(source, { fileTree: true }).children, true)
-  return { tree: { type: 'root', children } satisfies Root, fileTrees }
+  const tree: Root = { type: 'root', children }
+  joinCommandOutputs(tree)
+  return { tree, fileTrees }
 }
 
 /** The only parameter an executable fence may carry. */
@@ -190,7 +214,10 @@ const RichMarkdown = memo(function RichMarkdown({ source, format, copyCode = tru
           const fileTree = fileTrees.get(id)
           if (fileTree) return <FileTree entries={fileTree.entries} title={fileTree.title} />
         }
-        return <AnnotatedCode source={raw} language={language} copy={copyCode} title={title} />
+        const output = code.properties['data-command-output']
+        const outputTitle = code.properties['data-command-output-title']
+        return <AnnotatedCode source={raw} language={language} copy={copyCode} title={title}
+          output={typeof output === 'string' ? { source: output, title: typeof outputTitle === 'string' ? outputTitle : undefined } : undefined} />
       },
     }
     return { tree, components }

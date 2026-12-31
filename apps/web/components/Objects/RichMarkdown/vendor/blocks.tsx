@@ -1,7 +1,7 @@
 'use client'
 
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { Copy, SquareTerminal } from 'lucide-react'
+import { Copy, Eye, EyeOff, SquareTerminal } from 'lucide-react'
 import { getFileTreeIconMeta, getLanguageMeta } from './language-icon'
 import { mapCodeLineText } from './code-line-contract'
 import { jsx, jsxs } from 'react/jsx-runtime'
@@ -125,33 +125,59 @@ export function markCommandPrompts(tree: Root, code: string, language: string): 
   return tree
 }
 
-export function AnnotatedCode({ source, language, copy, title }: { source: string; language: string; copy: boolean; title?: string }) {
-  const [result, setResult] = useState<{ source: string; language: string; tree: Root }>()
+export interface CommandOutput {
+  source: string
+  title?: string
+}
+
+/** A command may carry its recorded output, drawn in the same frame as the output side of ExecPair. */
+export function AnnotatedCode({ source, language, copy, title, output }: { source: string; language: string; copy: boolean; title?: string; output?: CommandOutput }) {
+  const [result, setResult] = useState<{ source: string; language: string; tree: Root; output?: string; outputTree?: Root }>()
+  const [showOutput, setShowOutput] = useState(true)
   const parsed = parseAnnotations(source, { callouts: true, turnCallouts: true })
   const command = isCommandLanguage(language)
+  const outputSource = output?.source
+  const outputVisible = outputSource !== undefined && showOutput
 
   useEffect(() => {
     let current = true
-    import('./highlight').then(({ highlightAnnotated }) =>
-      highlightAnnotated(source, command ? 'text' : language, { callouts: true, turnCallouts: true }),
-    ).then(({ code, tree }) => {
-      if (current) setResult({ source, language, tree: command ? markCommandPrompts(tree, code, language) : tree })
+    const options = { callouts: true, turnCallouts: true }
+    import('./highlight').then(({ highlightAnnotated }) => Promise.all([
+      highlightAnnotated(source, command ? 'text' : language, options),
+      outputSource === undefined ? undefined : highlightAnnotated(outputSource, 'text', options),
+    ])).then(([{ code, tree }, recorded]) => {
+      if (current) setResult({
+        source, language, tree: command ? markCommandPrompts(tree, code, language) : tree,
+        output: outputSource, outputTree: recorded?.tree,
+      })
     }).catch(() => {
       // The source remains readable if a language grammar cannot load.
     })
     return () => { current = false }
-  }, [source, language, command])
+  }, [source, language, command, outputSource])
 
   const { Icon, label } = command ? { Icon: SquareTerminal, label: 'COMMAND' } : getLanguageMeta(language || 'text')
+  const outputLabel = output?.title ?? '実行結果の例'
   return <figure className={command ? 'ui-code-block ui-code-block--command' : 'ui-code-block'} data-slot="code-block">
     <figcaption className="ui-code-block__header">
       <span className="ui-code-block__filename"><Icon className="ui-code-block__lang-icon" aria-hidden="true" />{title || label}</span>
-      {copy && <button className="copy-button" aria-label="コードをコピー" type="button" onClick={() => { void navigator.clipboard.writeText(parsed.code).catch(() => {}) }}>
-        <Copy size={15} aria-hidden="true" />コピー
-      </button>}
+      {(output || copy) && <span className="ui-code-block__actions">
+        {output && <button className="copy-button" aria-label={showOutput ? `${outputLabel}を隠す` : `${outputLabel}を表示`} type="button" onClick={() => setShowOutput(value => !value)}>
+          {showOutput ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+        </button>}
+        {copy && <button className="copy-button" aria-label="コードをコピー" type="button" onClick={() => { void navigator.clipboard.writeText(parsed.code).catch(() => {}) }}>
+          <Copy size={15} aria-hidden="true" />コピー
+        </button>}
+      </span>}
     </figcaption>
-    {result?.source === source && result.language === language
-      ? <div className="ui-code-block__pre ui-code-lines">{toJsxRuntime(result.tree, { Fragment, jsx, jsxs })}</div>
-      : <pre className="ui-code-block__pre"><code>{parsed.code}</code></pre>}
+    {result?.source === source && result.language === language && result.output === outputSource
+      ? <div className="ui-code-block__pre ui-code-lines">
+        {toJsxRuntime(result.tree, { Fragment, jsx, jsxs })}
+        {outputVisible && result.outputTree && <div className="ui-code-block__output">{toJsxRuntime(result.outputTree, { Fragment, jsx, jsxs })}</div>}
+      </div>
+      : <pre className="ui-code-block__pre">
+        <code>{parsed.code}</code>
+        {outputVisible && <code className="ui-code-block__output">{`\n${parseAnnotations(outputSource, { callouts: true, turnCallouts: true }).code}`}</code>}
+      </pre>}
   </figure>
 }
