@@ -6,6 +6,13 @@ const COMMAND_LANGUAGES = new Set([
 
 export const isCommandLanguage = (language: string) => COMMAND_LANGUAGES.has(language);
 
+/** コマンドのすぐ後のfenceが、その実行結果か。packages/md-react/src/react.tsx の outputMatches と同じ条件。 */
+export function isCommandOutput(commandLanguage: string, outputLanguage: string): boolean {
+  const command = commandLanguage.trim().toLowerCase();
+  const base = /^(?:(.+)-)?(?:stdout|output)$/u.exec(outputLanguage.trim().toLowerCase());
+  return isCommandLanguage(command) && base !== null && (base[1] === undefined || base[1] === command);
+}
+
 /** 表示用の軽量な継続判定。コードを実行せず、引用・コメント内の構文記号を除いて数える。 */
 export function commandPromptLines(lines: readonly string[], language: string): boolean[] {
   const powershell = /^(?:powershell|pwsh|ps1)$/iu.test(language);

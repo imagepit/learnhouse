@@ -144,6 +144,36 @@ test('shows terminal commands in the command frame and program code in the plain
   for (const language of ['java', 'text']) expect(frame(language).classList.contains('ui-code-block--command')).toBe(false)
 })
 
+test('joins a command and the output right after it into one frame, also inside steps and lists', () => {
+  const pair = (command, output) => ['```' + command, 'cc main.c', '```', '', '```' + output, 'main.c:4:29: error // <--[4行目を見る]', '```']
+  const frames = (lines) => {
+    const { document } = new Window()
+    document.body.innerHTML = renderToStaticMarkup(createElement(RichMarkdown, { source: lines.join('\n'), format: 'markdown' }))
+    return [...document.querySelectorAll('.ui-code-block')]
+  }
+  const indent = (lines) => lines.map(line => line && `   ${line}`)
+  for (const lines of [
+    pair('bash', 'bash-output'),
+    pair('bash', 'bash-stdout title="エラーの表示"'),
+    pair('powershell', 'output'),
+    [':::step', '1. コンパイルする', '', ...indent(pair('bash', 'bash-output')), ':::'],
+    ['1. コンパイルする', '', ...indent(pair('bash', 'bash-output'))],
+  ]) {
+    const [frame, ...rest] = frames(lines)
+    expect(rest).toHaveLength(0)
+    expect(frame.classList.contains('ui-code-block--command')).toBe(true)
+    expect(frame.querySelector('.ui-code-block__output').textContent).toBe('\nmain.c:4:29: error')
+    expect(frame.querySelector('.ui-code-block__pre code').textContent).toBe('cc main.c')
+  }
+  expect(frames(pair('bash', 'bash-stdout title="エラーの表示"'))[0].querySelector('[aria-label="エラーの表示を隠す"]')).not.toBeNull()
+  // Only an output of the same shell, right after the command, belongs to it.
+  expect(frames(pair('bash', 'text'))).toHaveLength(2)
+  expect(frames(pair('bash', 'powershell-output'))).toHaveLength(2)
+  expect(frames(pair('python', 'output'))).toHaveLength(2)
+  expect(frames([...pair('bash', 'bash-output'), '', ...pair('bash', 'bash-output').slice(4)])).toHaveLength(2)
+  expect(frames(['```bash', 'ls', '```', '', '確かめます。', '', '```bash-output', 'main.c', '```'])).toHaveLength(2)
+})
+
 test('marks the first line of each command without changing the text', async () => {
   const { code, tree } = await highlightAnnotated('cd ~/work # <--[Move]\n\ngradle test \\\n  --info', 'text', { callouts: true, turnCallouts: true })
   const lines = []
