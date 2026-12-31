@@ -723,6 +723,60 @@ async def test_task_diagrams_outside_the_course_are_refused(db, org, teaching_co
     assert error.value.code == "external_asset"
 
 
+async def test_step_images_survive_roundtrip(db, org, admin_user, teaching_course, draft_storage, monkeypatch):
+    from src.services.courses.transfer import package_verify
+    source, _, lesson, _, _, _, files = teaching_course
+    base = (f"content/orgs/{org.org_uuid}/courses/{source.course_uuid}/activities/{lesson.activity_uuid}"
+            "/dynamic/blocks/imageBlock")
+    shown = [f"{base}/{_uuid('block', number)}/{name}" for number, name in
+             ((81, "screen.png"), (82, "photo.jpeg"), (83, "move.gif"), (84, "small.webp"))]
+    files.update({path: path.encode() for path in shown})
+    steps = {"type": "blockRichMarkdown", "attrs": {
+        "source": ":::steps\n" + "\n".join(f"1. Open\n\n   ![step](/{path})\n" for path in shown) + ":::"}}
+    lesson.content = _doc(*lesson.content["content"], steps)
+    translated = (await db.execute(select(ActivityTranslation).where(
+        ActivityTranslation.activity_id == lesson.id))).scalar_one()
+    translated.content = _doc(*translated.content["content"], steps)
+    await db.commit()
+
+    package = await _package(db, org, source)
+    assert {digest(files[path]) for path in shown} <= package.assets.keys()
+
+    monkeypatch.setattr(package_assets, "_read_file", lambda key: Path(key).read_bytes())
+    new = await package_verify.restore_package(
+        db, package, org_id=org.id, user_id=admin_user.id, name="Copy", operation_id="test",
+        arguments_sha256="verified", ledger=_ReceiptBook())
+    draft = (await db.execute(select(Course).where(Course.course_uuid == new))).scalar_one()
+    restored = (await db.execute(select(Activity).where(
+        Activity.course_id == draft.id, Activity.name == lesson.name))).scalar_one()
+    saved = (await db.execute(select(ActivityTranslation.content).where(
+        ActivityTranslation.activity_id == restored.id))).scalar_one()
+    for content in (restored.content, saved):
+        urls = list(package_assets.markdown_images(content["content"][-1]["attrs"]["source"]))
+        assert [Path(url[1:]).read_bytes() for url in urls] == [files[path] for path in shown]
+        assert [Path(url).suffix for url in urls] == [".png", ".jpg", ".gif", ".webp"]
+        assert all(f"/courses/{new}/activities/{restored.activity_uuid}/" in url for url in urls)
+    # The draft can be packaged again.
+    again = await _package(db, org, draft)
+    assert again.assets.keys() == package.assets.keys()
+
+
+@pytest.mark.parametrize("place", ["other-course", "other-activity", "other-format", "nested", "external"])
+async def test_step_images_outside_the_lesson_are_refused(db, org, teaching_course, place):
+    source, _, lesson, _, _, _, files = teaching_course
+    course = _uuid("course", 99) if place == "other-course" else source.course_uuid
+    activity = _uuid("activity", 99) if place == "other-activity" else lesson.activity_uuid
+    name = {"other-format": "private.svg", "nested": "folder/screen.png"}.get(place, "screen.png")
+    path = f"content/orgs/{org.org_uuid}/courses/{course}/activities/{activity}/dynamic/blocks/imageBlock/{_uuid('block', 81)}/{name}"
+    files[path] = b"screen"
+    lesson.content = _doc({"type": "blockRichMarkdown", "attrs": {
+        "source": f"![step]({'https://example.org' if place == 'external' else ''}/{path})"}})
+    await db.commit()
+    with pytest.raises(PackageError) as error:
+        await _package(db, org, source)
+    assert error.value.code == ("invalid_asset" if place in ("other-format", "nested") else "external_asset")
+
+
 async def test_code_blank_ids_are_scoped_to_task_and_kind(db, org, teaching_course):
     package = await _package(db, org, teaching_course[0])
     task = package.course["chapters"][0]["activities"][2]["assignment"]["tasks"][0]
