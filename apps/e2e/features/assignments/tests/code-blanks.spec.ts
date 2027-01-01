@@ -185,7 +185,7 @@ test('code blanks can be authored, restored, submitted offline, manually graded 
     await learner.screenshot({ path: testInfo.outputPath('code-blanks-practice.png'), fullPage: true })
     await learner.getByRole('button', { name: 'Disconnect' }).click()
     await activity.submitForGrading()
-    await expect(learner.getByText(/grading server could not run the tests/)).toBeVisible()
+    await expect(learner.getByText(/was not graded automatically/)).toBeVisible()
     await expect(type).toHaveAttribute('readonly')
     expect((await getMySubmission(assignmentUuid, studentToken)).submission_status).toBe('SUBMITTED')
     await learner.screenshot({ path: testInfo.outputPath('code-blanks-pending.png'), fullPage: true })
@@ -307,7 +307,7 @@ async function expectStoredGrade(activity: AssignmentPage, scenario: Scenario, g
 }
 
 async function expectPending(page: Page, scenario: Scenario, attempt = 1) {
-  await expect(page.getByText(/grading server could not run the tests/)).toBeVisible()
+  await expect(page.getByText(/was not graded automatically/)).toBeVisible()
   const grade = readStoredGrade(scenario)
   expect(grade).toMatchObject({
     status: 'SUBMITTED', attempt: String(attempt), manuallyGraded: '0',

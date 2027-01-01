@@ -195,7 +195,7 @@ async function submit(page: Page, assignmentUuid: string, timeout: number, join:
     // The per-task badge can still show the draft grade while the task
     // query refreshes. Read the final assignment grade in the status bar.
     const score = page.locator('button').filter({ hasText: /Graded\s*\d+\/100\b/i }).filter({ visible: true }).first()
-    const pending = page.getByRole('status').filter({ hasText: /grading server could not run the tests/i }).filter({ visible: true }).first()
+    const pending = page.getByRole('status').filter({ hasText: /was not graded automatically/i }).filter({ visible: true }).first()
     await score.or(pending).first().waitFor({ state: 'visible', timeout: 20_000 })
     if (await score.isVisible()) {
       observed.displayedGrade = Number((await score.textContent())?.match(/(\d+)\/100\b/)?.[1])

@@ -261,7 +261,7 @@
     "review_complete": "I’ve reviewed this version",
     "complete_before_submit": "Wait for the code blanks to load and review any changes before submitting.",
     "pending_version": "This attempt uses an earlier version and is waiting for manual grading.",
-    "pending_judge0": "The grading server could not run the tests.",
+    "pending_judge0": "This task was not graded automatically.",
     "waiting_for_grade": "Awaiting final grade",
     "contact_instructor": "Your submission was received. Please wait for your instructor to grade it.",
     "manual_review": "Review the submitted answers and record a manual score.",
@@ -270,7 +270,7 @@
   "java_zip": {
     "title": "Program check result",
     "summary": "{{passed}} of {{total}} checks passed.",
-    "pending": "The grading server could not run the program. Your teacher will review it and give a score.",
+    "pending": "This task was not graded automatically. Your teacher will review it and give a score.",
     "reason": {
       "compile_error": "The program did not compile. Fix the following errors.",
       "check_mismatch": "The check program could not call your code. Compare the class names, method names, parameters and return types with the exercise.",
