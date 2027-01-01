@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import type { BrowserContext } from '@playwright/test'
 import { ADMIN_EMAIL, ADMIN_PASSWORD, API_URL, BASE_URL, makeStudent } from '../../core/instance'
 
-type Runtime = { run: string; id: string; port: number }
+type Runtime = { run: string; id: string; grader: string; port: number }
 type Course = { org: { id: number }; courseId: number }
 const invalid = 'Not the isolated code-blanks runtime'
 
@@ -16,9 +16,10 @@ function docker(...args: string[]): string {
 
 // Never trust an operator-supplied load target, including one matching E2E_BASE_URL.
 export function verifyTarget(runtime: Runtime, origin: string, api: string, inspect: typeof docker) {
-  const { run, id, port } = runtime
+  const { run, id, grader, port } = runtime
   if (typeof run !== 'string' || !/^[a-f0-9]{32}$/.test(run) || typeof id !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(id) || !Number.isInteger(port) || port < 1024 || port > 65535 ||
+      !/^[a-f0-9]{64}$/.test(id) || typeof grader !== 'string' || !/^[a-f0-9]{64}$/.test(grader) ||
+      !Number.isInteger(port) || port < 1024 || port > 65535 ||
       origin !== `http://localhost:${port}` || api !== `${origin}/api/v1`) throw new Error(invalid)
   const prefix = `lh-local-runtime-${run}`
   // Read just the identity and port. The full inspect result includes credentials.
@@ -26,6 +27,9 @@ export function verifyTarget(runtime: Runtime, origin: string, api: string, insp
     '{{.Id}} {{.Name}} {{.State.Running}} {{index .Config.Labels "imagepit.blanks.run"}}', id)
   if (identity !== `${id} /${prefix}-app true ${run}` ||
       inspect('port', id, '80/tcp') !== `127.0.0.1:${port}`) throw new Error(invalid)
+  const service = inspect('inspect', '--type=container', '--format',
+    '{{.Id}} {{.Name}} {{.State.Running}} {{index .Config.Labels "imagepit.blanks.run"}}', grader)
+  if (service !== `${grader} /${prefix}-grader true ${run}`) throw new Error(invalid)
   return prefix
 }
 
@@ -149,13 +153,13 @@ export function allowCourses(courses: Course[]) {
 }
 
 export function setGradingConnected(connected: boolean) {
-  const { id, prefix } = runtime()
-  docker('network', connected ? 'connect' : 'disconnect', prefix + '-grading', id)
+  const { grader, prefix } = runtime()
+  docker('network', connected ? 'connect' : 'disconnect', prefix + '-grading', grader)
 }
 
 export function gradingConnections() {
-  const { prefix } = runtime()
-  const value = docker('exec', prefix + '-tcp', 'cat', '/tmp/connections')
+  const { id } = runtime()
+  const value = docker('exec', id, 'cat', '/tmp/connections')
   if (!/^\d+$/.test(value)) throw new Error('Missing grading connection counter')
   return Number(value)
 }

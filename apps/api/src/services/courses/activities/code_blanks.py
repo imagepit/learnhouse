@@ -137,8 +137,3 @@ def validate_submission(contents, payload, max_grade, *, final=False):
             "max_grade": int(max_grade or 0),
         },
     }
-
-
-def restore_source(template, answers):
-    values = {entry["id"]: entry["value"] for entry in answers}
-    return MARKER.sub(lambda marker: values.get(marker[1], ""), template)

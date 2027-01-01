@@ -35,11 +35,13 @@ gh api repos/imagepit/learnhouse/actions/runners --jq '.runners[] | select(any(.
 
 プッシュにはこのリポジトリのGitHub Actions環境 `presenton-dockerhub` の認証情報を使う。Kubernetesでは、`learnhouse` 名前空間の `presenton-dockerhub` imagePullSecretに同じ読み取り認証を設定する。認証を更新する場合は、両方の名前空間のimagePullSecretを更新する。
 
-## TypeScript穴埋めの正式採点
+## 演習の正式採点
 
-専用接続は既定で無効です。基盤担当が中継と通知経路を、LearnHouse担当が許可するコースと配備を、講師が採点待ちの照合と手動確定を担当します。共通の `LEARNHOUSE_JUDGE0_API_URL` は変更しません。PCの練習環境や従来のCODE課題には専用接続を使いません。
+JavaのZIPと実行が必要なTypeScriptの穴埋めは[採点サービス](https://github.com/imagepit/exercise-grading)が採点します。Judge0の中継先、証明書、穴埋めを許可する組織とコースは採点サービス側で管理します。受講者PCの練習と従来のCODE課題の `LEARNHOUSE_JUDGE0_API_URL` は変更しません。
 
 ### 隔離環境での検証
+
+送受信の契約は `apps/api` で `EXERCISE_GRADING_OPENAPI=/path/to/exercise-grading/openapi.json TESTING=true uv run --frozen pytest src/tests/services/test_exercise_grading.py` を実行して照合します。パスを指定しない試験でも送信項目、認証、異常時の採点待ちを確認します。
 
 検証専用の中継にテスト用のCAで署名したサーバー証明書（SANは `judge0-e2e.invalid`）を配置します。管理端末からこの中継だけに届く一時的なTCP転送をループバックに用意します。Docker Desktopから `host.docker.internal` 経由で到達できることを確認します。転送もコンテナ内のTCP中継もTLSを終端しません。
 
@@ -47,6 +49,7 @@ gh api repos/imagepit/learnhouse/actions/runners --jq '.runners[] | select(any(.
 
 ```bash
 bun test features/assignments/code-blanks-runtime.test.ts
+export E2E_EXERCISE_GRADING_IMAGE="$LOCAL_GRADING_IMAGE"
 export E2E_CODE_BLANKS_LIVE=1
 export E2E_CODE_BLANKS_BUNDLE="$TEST_BUNDLE"
 export E2E_CODE_BLANKS_TUNNEL_PORT="$TEST_PORT"
@@ -55,26 +58,19 @@ bash run-local-runtime.sh "$LOCAL_IMAGE" --load --smoke
 bash run-local-runtime.sh "$LOCAL_IMAGE" --load
 ```
 
-毎回、空の許可一覧から始め、作成したコースだけを許可します。正式採点の経路だけを切断して提出し、復旧後に未採点の確定は409、講師の点数での確定は成功、どちらも再送0件であることを確認します。切り戻し試験では許可を解除し、同じ課題の新規提出が採点待ちになり、中継への接続が増えないことを確認します。
+証明書は採点サービスだけに渡します。毎回、空の許可一覧から始め、作成したコースだけを許可します。採点サービスと中継の間だけを切断して提出し、復旧後に未採点の確定は409、講師の点数での確定は成功、どちらも再送0件であることを確認します。切り戻し試験では許可を解除し、同じ課題の新規提出が採点待ちになり、中継への接続が増えないことを確認します。
 
 負荷試験はローカルのコンテナID・ラベル・公開ポート・接続先の照合後にログインします。第10章（3実行）と第12章（2実行）を章ごとに5・10・20人で各3回、計210提出します。全員の画面とDBが100点で一致し、期限超過・保留・DB接続エラーがないことを確認します。TCP接続数には言語確認と結果照会も含まれます。基盤担当はゲスト側で試験期間中の実行数525件、所要時間、各回終了時の未完了0件を照合します。未達なら20人での運用は保留します。終了後は転送を止め、検証用証明書と一時ファイルを回収します。
 
 終了時の `TCP setup timeouts before TLS` は、検証用TCP中継から管理端末の一時転送へ接続する際に、0.75秒以内に接続できなかった回数です。TLSデータを1バイトも転送していない段階に限り、合計3秒まで同じ宛先へ接続を試みます。提出数やJudge0の実行期限超過とは分けて記録します。
 
-### 本番への段階的な反映と停止
+### 本番への反映と切り戻し
 
-1. 配備前の `learnhouse-release` のSHA、イメージのダイジェスト、Secretの有無と管理上の版を非公開の運用記録に残します。最初のワークフロー実行では対象の `source_sha` と **`promote=false`** を指定します。これは検証とイメージ公開までです。マージと本番切替には個別の承認が必要です。
-2. 本番反映前に、ビルドしたSHAと、ワークフロー実行元の `imagepit-main` の `deploy/k8s` を照合します。配備定義は実行元の版が採用されます。承認後、専用接続が無効な状態で同じSHAを `promote=true` で反映し、Argo CDのSynced・Healthy、ログイン、従来のCODE課題と履歴、保留と手動確定を確認します。
-3. 基盤担当が常設の通知先と受信者を決め、障害と復旧の通知を確認します。保守時間に `learnhouse` 名前空間の任意のSecret `learnhouse-code-blanks` を秘密管理経路から更新します。4ファイルを同じ世代で `/run/secrets/learnhouse-code-blanks/` に読み取り専用で投影します。実値、ログ原文、鍵はGitやブラウザーに出しません。
-
-   | ファイル | 内容 |
-   | --- | --- |
-   | `settings.json` | `enabled` は真偽値、`server_url` はHTTPSオリジン、`server_sha256` はDERのSHA-256（16進64桁）、`allowed_courses` は正整数の `org_id` と `course_id` の組を並べた配列 |
-   | `ca.crt` | 中継の専用CA証明書 |
-   | `client.crt` と `client.key` | LearnHouse API専用のクライアント証明書と対応する鍵 |
-
-4. 最初は非公開の検収コース1件だけを許可します。投影の反映を待ち、合成提出で採点と成績を照合します。対象外のコースから送信されないことを確認したら、承認された組だけに広げます。採点ごとに設定を読み直すため、通常はPod再起動不要です。反映時間、再起動の有無、単一レプリカの停止時間を記録します。
-5. 誤採点、期限超過、想定外の送信、既存機能の退行時は受付と対象拡大を停止します。`enabled` を `false`、`allowed_courses` を空配列に戻し、送信停止を確認します。即時遮断が必要なら中継でも停止します。必要に応じて旧配備定義とダイジェストを組で復元し、旧版の共通設定からも送信がないことを確認します。講師は提出と試行番号を照合し、保留中の各設問を採点してから確定します。保留分の自動再送と確定済み成績の変更は行いません。
+1. [基盤の配備](https://github.com/imagepit/platform/issues/181)が完了し、採点サービス2台の `/readyz` が200を返すことを確認します。切り戻しに備え、配備前の `learnhouse-release` のSHAとイメージのダイジェストを記録し、旧証明書のSecretは残します。
+2. 秘密管理経路から `learnhouse` 名前空間のSecret `exercise-grading-client` に `api-keys` を登録します。LearnHouseは採点ごとに `/run/secrets/exercise-grading-client/api-keys` の1行目をBearer鍵として使います。交換時は先に採点サービスの全台で新旧の鍵を受け付け、LearnHouseの切り替えを確認してから旧鍵を外します。
+3. 接続先 `LEARNHOUSE_EXERCISE_GRADING_URL` は `http://exercise-grading.exercise-grading.svc.cluster.local` です。承認後に `imagepit-main` で `Deploy LearnHouse` を実行します。同期後に検収コースでJavaのZIPとTypeScriptの穴埋めを提出し、点数・表示・成績を照合します。
+4. 採点待ちが続く場合は、接続先、鍵の投影と世代、採点サービスの `/readyz`、コースの許可を確認します。鍵や提出内容は記録に残しません。SecretがなくてもPodは起動します。接続先か鍵がなければ採点を依頼しません。
+5. 切り戻すときは `learnhouse-release` を記録した版に戻し、配備定義とイメージの両方を確認します。切り替え中に途切れた採点は自動でやり直しません。講師は提出と試行番号を照合して各設問を採点し、成績を確定します。
 
 ## クラスタを新規に構築する
 

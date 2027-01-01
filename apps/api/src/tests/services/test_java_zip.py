@@ -1,8 +1,6 @@
 """Automatic checks of Java ZIP files. No network and no running program."""
 
-import base64
 import io
-import random
 import zipfile
 from copy import deepcopy
 from types import SimpleNamespace
@@ -21,7 +19,7 @@ from src.db.courses.assignments import (
     AssignmentUserSubmission,
     AssignmentUserSubmissionStatus,
 )
-from src.services.courses.activities import assignment_ai_grading, assignments, code_blanks_judge0, java_zip
+from src.services.courses.activities import assignment_ai_grading, assignments, exercise_grading, java_zip
 from src.services.courses.transfer import package_export, package_restore, package_verify, storage_utils
 from src.services.courses.transfer.package_check import check_package
 from src.services.courses.transfer.package_format import PackageError, build_package, digest
@@ -55,18 +53,14 @@ def make_zip(files):
     return raw.getvalue()
 
 
-def unpack(bundle):
-    with zipfile.ZipFile(io.BytesIO(base64.b64decode(bundle))) as archive:
-        return {name: archive.read(name).decode() for name in archive.namelist()}
-
-
-def b64(text):
-    return base64.b64encode(text.encode()).decode() if text else "-"
-
-
-def run_result(*cases, compile_line="compile 0 -", status=3):
-    lines = [compile_line] + [f"case {n} {code} {b64(out)} -" for n, (code, out) in enumerate(cases)]
-    return {"status": {"id": status}, "stdout": "\n".join(lines) + "\n"}
+def run_result(*, partial=False):
+    return {
+        "status": "graded", "grade": 50 if partial else 100,
+        "cases": [
+            {"id": "one", "label": "3人で割る", "outcome": "passed"},
+            {"id": "two", "label": "4人で割る", "outcome": "different" if partial else "passed"},
+        ],
+    }
 
 
 @pytest.mark.parametrize("changes", [
@@ -113,155 +107,6 @@ def test_learners_never_see_check_files_or_expected_output(reveal):
         assert private not in str(public)
 
 
-@pytest.mark.parametrize("prefix", ["", "split-bill/", "a/b/"])
-def test_zip_may_wrap_the_program_in_a_folder(prefix):
-    contents = java_zip.validate_definition(definition(
-        support_files=[{"path": "AutoCheck.java", "content": DRIVER}], data_files=["setting.txt"],
-    ))
-    files = unpack(java_zip.build_bundle(make_zip({
-        prefix + "Main.java": "\ufeffclass Main {}", prefix + "app/Bill.java": "package app;",
-        prefix + "AutoCheck.java": "learner copy", prefix + "Main.class": "x",
-        prefix + "setting.txt": "税率=10", prefix + "note.txt": "x", prefix + "out/Old.java": "x",
-        prefix + "docs/": "", "__MACOSX/" + prefix + "._Main.java": "x", prefix + ".idea/X.java": "x",
-    }), contents))
-    assert files == {
-        "main/Main.java": "class Main {}", "main/app/Bill.java": "package app;",
-        "main/AutoCheck.java": DRIVER, "data/setting.txt": "税率=10",
-        "main-class": "Main", "cases/0": "3\n", "cases/1": "4\n",
-    }
-    assert "private-1000" not in str(files)
-
-
-def test_gradle_project_uses_its_source_folder_without_tests():
-    contents = java_zip.validate_definition(definition(
-        source_root="src/main/java", main_class="shop.Main",
-        required_files=["build.gradle", "src/main/java/shop/Main.java"],
-    ))
-    files = unpack(java_zip.build_bundle(make_zip({
-        "build.gradle": "", "src/main/java/shop/Main.java": "m", "src/test/java/shop/MainTest.java": "t",
-        "build/generated/G.java": "g",
-    }), contents))
-    assert {name for name in files if name.startswith("main/")} == {"main/shop/Main.java"}
-
-
-def test_unusable_zip_files_are_explained(monkeypatch):
-    contents = java_zip.validate_definition(definition(required_files=["Main.java", "Bill.java"]))
-    bomb = make_zip({"Main.java": "a" * (java_zip.MAX_TEXT + 1), "Bill.java": ""})
-    encrypted = bytearray(make_zip({"Main.java": "a", "Bill.java": "b"}))
-    for marker, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
-        start = -1
-        while (start := encrypted.find(marker, start + 1)) >= 0:
-            encrypted[start + offset] |= 1
-    packed = io.BytesIO()
-    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("Main.java", "class Main {}" * 50)
-        archive.writestr("Bill.java", "b")
-    broken = bytearray(packed.getvalue())
-    broken[30 + len("Main.java")] = 0xFF  # An invalid deflate block
-    noise = "".join(chr(33 + b % 90) for b in random.Random(1).randbytes(java_zip.MAX_TEXT - 1))
-    monkeypatch.setattr(java_zip, "MAX_ZIP", 2 * 1024 * 1024)
-    damaged = make_zip({"Main.java": "abcdef", "Bill.java": "b"}).replace(b"abcdef", b"abcdeX", 1)
-    for raw, reason, files in (
-        (b"not a zip", "not_a_zip", []),
-        (bytes(encrypted), "not_a_zip", []),
-        (damaged, "not_a_zip", []),
-        (bytes(broken), "not_a_zip", []),
-        (b"0" * (java_zip.MAX_ZIP + 1), "too_large", []),
-        (make_zip({f"F{n}.java": "" for n in range(java_zip.MAX_FILES + 1)}
-                  | {"Main.java": "", "Bill.java": ""}), "too_large", []),
-        (make_zip({"Main.java": noise, "Bill.java": noise[::-1], "C.java": noise[1:] + "a"}), "too_large", []),
-        (bomb, "too_large", []),
-        (make_zip({f"f{n}.txt": "" for n in range(java_zip.MAX_ENTRIES + 1)}), "too_large", []),
-        (make_zip({}), "missing_files", ["Main.java", "Bill.java"]),
-        (make_zip({"work/Main.java": ""}), "missing_files", ["Bill.java"]),
-        (make_zip({"work/main.java": "", "work/Bill.java": ""}), "missing_files", ["Main.java"]),
-        (make_zip({"../Main.java": "", "../Bill.java": ""}), "missing_files", ["Main.java", "Bill.java"]),
-    ):
-        with pytest.raises(java_zip.Rejected) as error:
-            java_zip.build_bundle(raw, contents)
-        assert (error.value.reason, error.value.files) == (reason, files)
-
-
-@pytest.mark.parametrize(("mode", "weights", "grade"), [
-    ("equal_weight", (1, 1), 50), ("binary", (1, 1), 0), ("custom_weights", (3, 1), 75),
-])
-def test_scores_follow_the_grading_mode(mode, weights, grade):
-    raw = definition(grading_mode=mode)
-    for case, weight in zip(raw["test_cases"], weights):
-        case["weight"] = weight
-    contents = java_zip.validate_definition(raw)
-    result = java_zip.read_result(run_result((0, "private-1000  \r\n\n"), (0, "750円")), contents, 100)
-    assert result["grade"] == grade
-    assert [case["outcome"] for case in result["cases"]] == ["passed", "different"]
-    assert "private-1000" not in str(result)
-
-
-def test_exceptions_and_time_limits_are_wrong_answers():
-    contents = java_zip.validate_definition(definition())
-    result = java_zip.read_result(run_result((1, "private-1000"), (124, "")), contents, 100)
-    assert (result["grade"], [c["outcome"] for c in result["cases"]]) == (0, ["error", "timeout"])
-    # The whole run hit its limit after the first check.
-    result = java_zip.read_result(run_result((0, "private-1000"), status=5), contents, 100)
-    assert [c["outcome"] for c in result["cases"]] == ["passed", "timeout"]
-
-
-def test_compiler_messages_never_quote_a_check_file():
-    contents = java_zip.validate_definition(
-        definition(support_files=[{"path": "AutoCheck.java", "content": DRIVER}])
-    )
-    mine = "src/main/Main.java:3: エラー: ';'がありません\n  int a = 1\n"
-    hidden = "src/main/AutoCheck.java:1: エラー: シンボルを見つけられません\n" + DRIVER + "\n"
-    both = java_zip.read_result(
-        run_result(compile_line="compile 1 " + b64(mine + hidden + "エラー2個\n")), contents, 100
-    )
-    assert (both["grade"], both["reason"]) == (0, "compile_error")
-    assert both["diagnostics"] == "Main.java:3: エラー: ';'がありません\n  int a = 1"
-    only_hidden = java_zip.read_result(run_result(compile_line="compile 1 " + b64(hidden)), contents, 100)
-    assert (only_hidden["reason"], only_hidden["diagnostics"]) == ("check_mismatch", "")
-
-
-@pytest.mark.parametrize("result", [
-    TimeoutError(),
-    ValueError("offline"),
-    {"status": {"id": 11}, "stdout": None},
-    {"status": {"id": 5}, "stdout": None},
-    {"status": {"id": 3}, "stdout": "compile 3 -\n"},
-    {"status": {"id": 3}, "stdout": "compile 1 -\n"},
-    {"status": {"id": 3}, "stdout": "compile 0 -\ncase 0 0 - -\n"},
-    {"status": {"id": 3}, "stdout": "compile 0 -\ncase 9 0 - -\ncase 1 0 - -\n"},
-])
-async def test_a_failure_on_our_side_is_never_a_zero(monkeypatch, result):
-    monkeypatch.setattr(code_blanks_judge0, "run_java", AsyncMock(side_effect=[result]))
-    contents = java_zip.validate_definition(definition())
-    checked = await java_zip.check(make_zip({"Main.java": ""}), contents, 100)
-    assert checked == {"version": contents["version"], "status": "pending"}
-
-
-def test_required_tests_are_found_but_not_compiled():
-    contents = java_zip.validate_definition(definition(
-        source_root="src/main/java", main_class="lesson.Check",
-        required_files=["src/main/java/lesson/Fee.java", "src/test/java/lesson/FeeTest.java"],
-        support_files=[],
-    ))
-    files = {"src/main/java/lesson/Fee.java": "a", "src/test/java/lesson/FeeTest.java": "b"}
-    for prefix in ("", "practice/"):
-        raw = java_zip.build_bundle(make_zip({prefix + name: text for name, text in files.items()}), contents)
-        names = zipfile.ZipFile(io.BytesIO(base64.b64decode(raw))).namelist()
-        assert [name for name in names if name.endswith(".java")] == ["main/lesson/Fee.java"]
-    with pytest.raises(java_zip.Rejected) as error:
-        java_zip.build_bundle(make_zip({"src/main/java/lesson/Fee.java": "a"}), contents)
-    assert error.value.files == ["src/test/java/lesson/FeeTest.java"]
-
-
-async def test_files_that_cannot_be_prepared(monkeypatch):
-    contents = java_zip.validate_definition(definition())
-    missing = await java_zip.check(make_zip({"App.java": ""}), contents, 100)
-    assert (missing["status"], missing["grade"], missing["reason"]) == ("graded", 0, "missing_files")
-    assert (await java_zip.check(None, contents, 100))["status"] == "pending"
-    monkeypatch.setattr(java_zip, "build_bundle", Mock(side_effect=MemoryError()))
-    assert (await java_zip.check(b"", contents, 100))["status"] == "pending"
-
-
 def test_a_stored_result_survives_only_with_its_file():
     stored = {"fileUUID": "a.zip", "auto_check": {"grade": 1}}
     assert java_zip.keep_server_result({"fileUUID": "a.zip", "auto_check": {"grade": 9}}, stored) == stored
@@ -271,9 +116,9 @@ def test_a_stored_result_survives_only_with_its_file():
 
 @pytest.fixture
 def judge(monkeypatch):
-    run = AsyncMock(return_value=run_result((0, "private-1000"), (0, "750円\n余り0円")))
+    run = AsyncMock(return_value=run_result())
     read = Mock(return_value=make_zip({"Main.java": "class Main {}"}))
-    monkeypatch.setattr(code_blanks_judge0, "run_java", run)
+    monkeypatch.setattr(exercise_grading, "_post", run)
     monkeypatch.setattr(storage_utils, "read_file_content", read)
     monkeypatch.setattr(assignments, "index_activity", Mock())
     return SimpleNamespace(run=run, read=read)
@@ -347,7 +192,7 @@ async def test_written_answers_keep_the_attempt_waiting(
 async def test_an_unavailable_judge_waits_for_a_teacher_score(
     judge, handed_in, db, assignment, course, regular_user, admin_user, mock_request
 ):
-    judge.run.side_effect = ValueError("offline")
+    judge.run.return_value = None
     await handed_in.save({"fileUUID": handed_in.name})
     attempt = await handed_in.submit()
     row = await handed_in.row()
@@ -377,12 +222,12 @@ async def test_an_unavailable_judge_waits_for_a_teacher_score(
 async def test_result_is_dropped_when_the_teacher_was_faster(judge, handed_in, db):
     await handed_in.save({"fileUUID": handed_in.name})
 
-    async def teacher_scores(_bundle):
+    async def teacher_scores(*_args):
         row = await handed_in.row()
         row.grade, row.manually_graded = 30, True
         db.add(row)
         await db.commit()
-        return run_result((0, "private-1000"), (0, "750円\n余り0円"))
+        return run_result()
 
     judge.run.side_effect = teacher_scores
     attempt = await handed_in.submit()
@@ -394,7 +239,7 @@ async def test_result_is_dropped_when_the_teacher_was_faster(judge, handed_in, d
 async def test_result_is_dropped_when_the_attempt_was_finalized(judge, handed_in, db, assignment, regular_user):
     await handed_in.save({"fileUUID": handed_in.name})
 
-    async def teacher_finalizes(_bundle):
+    async def teacher_finalizes(*_args):
         attempt = (await db.execute(assignments.select(AssignmentUserSubmission).where(
             AssignmentUserSubmission.assignment_id == assignment.id,
             AssignmentUserSubmission.user_id == regular_user.id,
@@ -402,7 +247,7 @@ async def test_result_is_dropped_when_the_attempt_was_finalized(judge, handed_in
         attempt.submission_status = AssignmentUserSubmissionStatus.GRADED
         db.add(attempt)
         await db.commit()
-        return run_result((0, "private-1000"), (0, "750円\n余り0円"))
+        return run_result()
 
     judge.run.side_effect = teacher_finalizes
     await handed_in.submit()

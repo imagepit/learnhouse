@@ -7,9 +7,10 @@ import { test } from 'node:test'
 import type { BrowserContext, Route, WebSocketRoute } from '@playwright/test'
 import setupIsolatedGrading, { allowCourses, assertIsolatedRuntime, guardContext, isolatedFetch, loginContext, verifyTarget } from './code-blanks-runtime'
 
-const identity = { run: 'a'.repeat(32), id: 'b'.repeat(64), port: 18043 }
+const identity = { run: 'a'.repeat(32), id: 'b'.repeat(64), grader: 'c'.repeat(64), port: 18043 }
 const prefix = `lh-local-runtime-${identity.run}`
 const dockerIdentity = `${identity.id} /${prefix}-app true ${identity.run}`
+const graderIdentity = `${identity.grader} /${prefix}-grader true ${identity.run}`
 const loopbackPort = `127.0.0.1:${identity.port}`
 const origin = `http://localhost:${identity.port}`
 const api = `${origin}/api/v1`
@@ -18,13 +19,14 @@ const otherPort = 'http://localhost:18044'
 const probe = '/api/v1/isolated-write-probe'
 const invalidRuntime = /Not the isolated code-blanks runtime/
 
-function dockerProbe(inspection = dockerIdentity, publishedPort = loopbackPort) {
+function dockerProbe(inspection = dockerIdentity, publishedPort = loopbackPort, grader = graderIdentity) {
   const calls: string[] = []
   return {
     calls,
     inspect: (command: string, ...args: string[]) => {
       calls.push(command)
       if (command === 'inspect') {
+        if (args.at(-1) === identity.grader) return grader
         assert.equal(args.at(-1), identity.id)
         return inspection
       }
@@ -48,7 +50,12 @@ function isolatedProcess(scenario: string) {
     writeFileSync(join(directory, 'docker'), `#!/bin/sh
 case "$1" in
   context) printf '%s\n' 'unix:///synthetic.sock' ;;
-  inspect) printf '%s\n' "$FIXTURE_DOCKER_IDENTITY" ;;
+  inspect)
+    if [ "$5" = "$FIXTURE_GRADER_ID" ]; then
+      printf '%s\n' "$FIXTURE_GRADER_IDENTITY"
+    else
+      printf '%s\n' "$FIXTURE_DOCKER_IDENTITY"
+    fi ;;
   port) printf '%s\n' "$FIXTURE_DOCKER_PORT" ;;
   *) exit 70 ;;
 esac
@@ -61,6 +68,8 @@ esac
         E2E_API_URL: api,
         E2E_CODE_BLANKS_LIVE: '1',
         E2E_CODE_BLANKS_RUNTIME: record,
+        FIXTURE_GRADER_ID: identity.grader,
+        FIXTURE_GRADER_IDENTITY: graderIdentity,
         FIXTURE_DOCKER_IDENTITY: dockerIdentity,
         FIXTURE_DOCKER_PORT: loopbackPort,
       },
@@ -91,7 +100,7 @@ async function checkRuntime() {
   delete process.env.E2E_CODE_BLANKS_LIVE
   await assert.rejects(write(origin + probe), invalidRuntime)
   process.env.E2E_CODE_BLANKS_LIVE = '1'
-  writeFileSync(record, JSON.stringify({ id: identity.id, port: identity.port }))
+  writeFileSync(record, JSON.stringify({ id: identity.id, grader: identity.grader, port: identity.port }))
   await assert.rejects(write(origin + probe), invalidRuntime)
   writeFileSync(record, JSON.stringify(identity))
   process.env.FIXTURE_DOCKER_IDENTITY = `${identity.id} /${prefix}-app true ${'d'.repeat(32)}`
@@ -241,7 +250,10 @@ if (import.meta.main && process.argv[2] === '--runtime-fixture') {
   test('verifyTarget accepts a matching container identity and loopback binding', () => {
     const { calls, inspect } = dockerProbe()
     assert.equal(verifyTarget(identity, origin, api, inspect), prefix)
-    assert.deepEqual(calls, ['inspect', 'port'])
+    assert.deepEqual(calls, ['inspect', 'port', 'inspect'])
+    for (const grader of [dockerIdentity, graderIdentity.replace('true', 'false'), graderIdentity + 'wrong']) {
+      assert.throws(() => verifyTarget(identity, origin, api, dockerProbe(dockerIdentity, loopbackPort, grader).inspect), invalidRuntime)
+    }
   })
 
   test('verifyTarget rejects matching external URLs, other ports, and missing identifiers before Docker inspection', () => {
@@ -250,7 +262,9 @@ if (import.meta.main && process.argv[2] === '--runtime-fixture') {
       assert.throws(() => verifyTarget(identity, base, apiUrl, inspect), invalidRuntime)
     }
     const incompleteRecords: Partial<typeof identity>[] = [
-      { id: identity.id, port: identity.port }, { run: identity.run, port: identity.port },
+      { id: identity.id, grader: identity.grader, port: identity.port },
+      { run: identity.run, grader: identity.grader, port: identity.port },
+      { run: identity.run, id: identity.id, port: identity.port },
     ]
     for (const incomplete of incompleteRecords) {
       assert.throws(() => verifyTarget(incomplete as typeof identity, origin, api, inspect), invalidRuntime)

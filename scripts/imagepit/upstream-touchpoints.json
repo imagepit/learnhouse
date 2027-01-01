@@ -66,6 +66,12 @@
       "reason": "コード穴埋めの監査で提出時のひな型を使い、非公開データが含まれないことを検証する"
     },
     {
+      "path": "apps/e2e/README.md",
+      "feature": "TypeScriptのコード穴埋め課題",
+      "category": "挙動の変更",
+      "reason": "採点サービスを含む隔離環境で穴埋めの提出と手動確定を試す手順を追加する"
+    },
+    {
       "path": "apps/e2e/features/assignments/pages/teacher.ts",
       "feature": "TypeScriptのコード穴埋め課題",
       "category": "挙動の変更",
@@ -1054,16 +1060,16 @@
       "feature": "JavaのZIP提出の自動採点"
     },
     {
-      "path": "apps/api/src/services/courses/activities/code_blanks_judge0.py",
-      "feature": "TypeScriptのコード穴埋め課題"
+      "path": "apps/api/src/services/courses/activities/exercise_grading.py",
+      "feature": "TypeScriptのコード穴埋め課題 / JavaのZIP提出の自動採点"
     },
     {
       "path": "apps/api/src/tests/services/test_code_blanks.py",
       "feature": "TypeScriptのコード穴埋め課題"
     },
     {
-      "path": "apps/api/src/tests/services/test_code_blanks_judge0.py",
-      "feature": "TypeScriptのコード穴埋め課題"
+      "path": "apps/api/src/tests/services/test_exercise_grading.py",
+      "feature": "TypeScriptのコード穴埋め課題 / JavaのZIP提出の自動採点"
     },
     {
       "path": "apps/e2e/features/assignments/tests/code-blanks.spec.ts",

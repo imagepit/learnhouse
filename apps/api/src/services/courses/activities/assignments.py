@@ -65,7 +65,7 @@ from src.security.rbac import (
 )
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.access import verify_activity_reader_access
-from src.services.courses.activities import code_blanks, code_blanks_judge0, java_zip
+from src.services.courses.activities import code_blanks, exercise_grading, java_zip
 from src.services.courses.activities.uploads.sub_file import upload_submission_file
 from src.services.courses.activities.uploads.tasks_ref_files import (
     upload_reference_file,
@@ -795,12 +795,11 @@ async def _grade_code_task_async(task, task_submission):
             value = answers[blank["id"]]
             if not value.strip() or (blank["mode"] == "exact" and value.strip() != blank["answer"].strip()):
                 return 0
-        source_code = code_blanks.restore_source(contents["template"], verified["answers"])
         language_id = contents["language_id"]
     else:
         source_code = submission_data.get("source_code", "") or ""
         language_id = submission_data.get("language_id") or contents.get("language_id")
-    if not source_code.strip():
+    if not is_blanks and not source_code.strip():
         # Student hasn't written any code yet → zero, consistent with other types
         return 0
 
@@ -821,13 +820,9 @@ async def _grade_code_task_async(task, task_submission):
         return task_max
 
     if is_blanks:
-        try:
-            judge0_cfg = code_blanks_judge0.load_config(task.org_id, task.course_id)
-            await code_blanks_judge0._verify_typescript_language(judge0_cfg, language_id)
-        except Exception as exc:
-            logger.warning("Code blanks Judge0 unavailable (%s)", type(exc).__name__)
-            return None
-        submit = code_blanks_judge0._submit_queued
+        return await exercise_grading.grade_code_blanks(
+            contents, verified["answers"], task_max, task.org_id, task.course_id
+        )
     else:
         # Deferred import to avoid a circular dependency at module load time.
         from src.routers.code_execution import _get_judge0_config, _submit_single
@@ -870,16 +865,13 @@ async def _grade_code_task_async(task, task_submission):
             return (tc, None)
         status = r.get("status") if isinstance(r, dict) else None
         status_id = status.get("id") if isinstance(status, dict) else None
-        if (type(status_id) is not int or status_id in JUDGE0_UNEXECUTED_STATUS_IDS
-                or (is_blanks and not 3 <= status_id <= 12)):
+        if type(status_id) is not int or status_id in JUDGE0_UNEXECUTED_STATUS_IDS:
             logger.warning(
                 "Judge0 returned no usable verdict during CODE grading for task %s",
                 getattr(task, "assignment_task_uuid", "?"),
             )
             return (tc, None)
         stdout = r.get("stdout")
-        if is_blanks and stdout is not None and not isinstance(stdout, str):
-            return (tc, None)
         actual = _normalize_code_output(stdout)
         passed = status_id == 3 and actual == _normalize_code_output(expected)
         return (tc, passed)
@@ -3316,7 +3308,7 @@ async def _check_java_zips(
         except Exception as exc:
             logger.warning("Java ZIP could not be read (%s)", type(exc).__name__)
             raw = None
-        return await java_zip.check(raw, contents, max_grade)
+        return await exercise_grading.grade_java_zip(raw, contents, max_grade)
 
     results = dict(zip(jobs, await asyncio.gather(*(run(*job) for job in jobs.values()))))
 

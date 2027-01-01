@@ -14,7 +14,7 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 配備ブランチ | `learnhouse-release`。Actionsが検証済みイメージのダイジェストと`deploy/k8s`を更新し、Argo CDが参照 |
 | 上流リポジトリ・基点バージョン | `learnhouse/learnhouse` の2.0.0（`c6d3ed70`）。API・Web・Collabの版も2.0.0 |
 | 配備方式 | GitHub Actionsでlinux/amd64・linux/arm64のCommunityイメージをビルド・起動検証し、非公開の`docker.io/imagepit/learnhouse`へpush。Argo CDで同期 |
-| 関連システム | Outline、Cloudflare Access、Cloudflare R2、任意の画像変換Worker、Googleドライブ、共通バックアップ部品を置く`imagepit/platform` |
+| 関連システム | Outline、Cloudflare Access、Cloudflare R2、任意の画像変換Worker、Googleドライブ、[演習の採点サービス](https://github.com/imagepit/exercise-grading)、共通バックアップ部品を置く`imagepit/platform` |
 | データストア | PostgreSQL 16とpgvector、Redis、教材用PVC。Outlineの画像原本は別の非公開R2バケットに保存 |
 
 構成の根拠は[配備手順](deploy/README.md)、[配備workflow](.github/workflows/imagepit-deploy.yml)、[Argo CD Application](deploy/application.yaml)です。
@@ -53,6 +53,7 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 計画と振り返り | 日ごとの履修結果を自動で表示し、受講者が書いた計画と振り返りを教育担当者・管理者と共有 | [#68](https://github.com/imagepit/learnhouse/issues/68) |
 | 学習成果レポート | 学習パスの修了率、テキストの読了数、クイズと演習の合格数、日ごとの伸びを、受講者・教育担当者・管理者に同じ数値で表示 | [#69](https://github.com/imagepit/learnhouse/issues/69) |
 | 学習運営サービスとの連携 | 所属・教材・受講・成績を読み取り専用APIで提供。転送先を設定したときだけ `/learning-ops/` を有効にする | [#165](https://github.com/imagepit/learnhouse/issues/165) |
+| 演習の採点 | JavaのZIPと実行が必要なTypeScriptの穴埋めを採点サービスに委ね、LearnHouseで成績を確定。採点できなかった提出は講師が採点 | [#164](https://github.com/imagepit/learnhouse/issues/164) |
 | 受講者PCでの実行 | Python・TypeScript・Java・Go・Rust・C#の単一ファイルをレッスン、プレイグラウンド、課題の公開テストで実行。練習結果は成績に反映しない | `5be122a8`、#43、#116 |
 | 配備・運用 | Communityイメージの検証とGitOps配備、Driveバックアップ、画像表示とクイズ提出の同時負荷計測 | `f9ebdb51`、`8b72a5eb` |
 
