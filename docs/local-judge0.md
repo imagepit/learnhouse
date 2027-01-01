@@ -8,7 +8,7 @@ Apple SiliconのMacで、Python・TypeScript・Java・Go・Rust・C#をChromeか
 
 受講者はターミナルで次のコマンドを実行します。導入に使うファイルは、公開リポジトリの `scripts/local-judge0/` から取得します。GitHubやLearnHouseへのログインは必要ありません。
 
-```sh
+```bash
 asset_url='https://raw.githubusercontent.com/imagepit/learnhouse/d9ee4dfb581819654ab09d2b892b6452774b37d8/scripts/local-judge0'
 curl -fsS "${asset_url}/setup.sh" -o setup.sh
 bash setup.sh "$asset_url"
@@ -77,13 +77,13 @@ Apple SiliconのDocker Desktopで、接続確認と同じ短いコードを言�
 
 ワーカー内の追加分はJava 84 MiB（H2を含む）、Go 204 MiB、Rust 569 MiB、C# 145 MiBの合計1,002 MiBです。共通ローダーを含めると約1,003 MiBです。導入先で次のコマンドを実行して測れます。Judge0本体、ビルド用イメージ、キャッシュ、データベースには別途空き容量が必要です。
 
-```sh
+```bash
 docker compose exec workers sh -c 'cd /usr/local/core241-native && du -sm java go rust dotnet /lib/ld-musl-aarch64.so.1'
 ```
 
 ## 停止
 
-```sh
+```bash
 cd ~/.local/share/learnhouse-local-judge0
 docker compose stop
 ```
@@ -94,7 +94,7 @@ PCのJudge0を停止したら、レッスンの実行例で **切断** を押す
 
 フォークからビルドしたローカルイメージを渡すと、専用のデータベースとLearnHouseを起動し、Judge0の応答を模擬するPlaywrightテストを実行できます。
 
-```sh
+```bash
 docker build --build-arg LEARNHOUSE_PUBLIC=true -t learnhouse-local-runtime:verify .
 bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify local-runtime.spec.ts lesson-exec-pair.spec.ts code-blanks.spec.ts
 ```
@@ -103,6 +103,6 @@ bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify local-runtime
 
 旧ワーカーでの再導入案内を実機で確かめる場合は、更新前に `E2E_LOCAL_JUDGE0=1`、`E2E_LOCAL_JUDGE0_OLD=1`、旧版のキーを `E2E_LOCAL_JUDGE0_KEY` に設定し、次のテストだけを実行してください。更新後は `E2E_LOCAL_JUDGE0_OLD` を解除します。
 
-```sh
+```bash
 bash apps/e2e/run-local-runtime.sh learnhouse-local-runtime:verify lesson-exec-pair.spec.ts -g 'old worker'
 ```

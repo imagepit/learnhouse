@@ -16,7 +16,7 @@ Kustomizeは共通のDrive転送コードを `imagepit/platform` の `backup/` �
 
 1. 初回は停止状態でリソースを作成し、取得Jobを1回実行する。Jobが完了し、`stage=capture` と `result=verified` がそろうまで待つ。
 
-   ```sh
+   ```bash
    kubectl kustomize deploy/backup | kubectl --context mbp16 apply -f -
    kubectl --context mbp16 -n learnhouse create job learnhouse-backup-capture-manual \
      --from=cronjob/learnhouse-backup-capture
@@ -25,7 +25,7 @@ Kustomizeは共通のDrive転送コードを `imagepit/platform` の `backup/` �
 
 2. ステージングPVとノードの照合を含むレンダリングを使い、転送Jobを1回実行する。取得から6時間以内に起動する。Jobの完了と `stage=drive`、`result=verified` を確認し、出力の `generation` を控える。
 
-   ```sh
+   ```bash
    python3 deploy/backup/render.py | kubectl --context mbp16 apply -f -
    kubectl --context mbp16 -n plane create job learnhouse-backup-drive-manual \
      --from=cronjob/learnhouse-backup-drive
@@ -34,7 +34,7 @@ Kustomizeは共通のDrive転送コードを `imagepit/platform` の `backup/` �
 
 3. ドライブから取得した世代を隔離環境で復元する。以下の `GENERATION` に転送Jobが返した識別子を設定する。Job引数の末尾にある `transfer` を `restore-check` に変更し、世代識別子を追記する。検証はJob内のローカルソケット限定の空PostgreSQLと空ディレクトリで行う。
 
-   ```sh
+   ```bash
    kubectl --context mbp16 -n plane create job learnhouse-backup-restore-check \
      --from=cronjob/learnhouse-backup-drive --dry-run=client -o json |
      jq --arg gen "$GENERATION" '
@@ -49,7 +49,7 @@ Kustomizeは共通のDrive転送コードを `imagepit/platform` の `backup/` �
 
 4. 照合と復元が成功したら定時実行を有効にする。再配備時にも同じ入口を使う。予定外の単発実行は、対象CronJobと同じ処理が動いていないことを確認してから起動する。
 
-   ```sh
+   ```bash
    python3 deploy/backup/render.py --enable | kubectl --context mbp16 apply -f -
    kubectl --context mbp16 -n learnhouse get cronjob learnhouse-backup-capture
    kubectl --context mbp16 -n plane get cronjob learnhouse-backup-drive
@@ -63,7 +63,7 @@ Kustomizeは共通のDrive転送コードを `imagepit/platform` の `backup/` �
 
 手動で確かめるときは、platformのチェックアウトで次のコマンドを実行する。読み取り専用で、バックアップは起動しない。
 
-```sh
+```bash
 python3 backup/backup_precheck.py
 ```
 
@@ -106,7 +106,7 @@ Googleドライブから復元する世代の2ファイルを、運用担当者�
 5. 教材ワーカーが入ったAPIイメージと、`sh`、`cat`、Python 3.10以降、CA証明書と `/usr/local/bin/rclone`（共通部品で検証した1.75.1）を備えるDrive用イメージをダイジェストで指定する。Drive用イメージは `plane` から取得できるものを使う。標準のリリースイメージではリポジトリの `apps/api` に対応する作業ディレクトリは `/app/api`。単体APIイメージでは `--api-workdir /app` を指定する。いずれも作業ディレクトリ内の `.venv/bin/python` で `python -m src.services.courses.package_worker --root /exchange` を実行する。
 6. 採用済みのコミットを含むローカルのplatformチェックアウトを用意してレンダリングする。下の変数には対象イメージ、ノード、APIの実際のConfigMap名を設定する。レンダラーは指定したコミットのGitオブジェクトから転送部品を同梱し、停止中の2つのCronJobとDriveプログラムのConfigMapを標準出力に書く。
 
-   ```sh
+   ```bash
    python3 deploy/backup/render_packages.py \
      --platform-checkout "$PLATFORM_CHECKOUT" \
      --api-image "$API_IMAGE" --drive-image "$DRIVE_IMAGE" \
@@ -142,7 +142,7 @@ Googleドライブから復元する世代の2ファイルを、運用担当者�
 2. 対象は許可表に登録されたアーカイブ。Drive上の親・所有者・共有範囲・ファイルID、パスとファイル名、ZIP全体と個々の収録ファイルのSHA-256、manifestの組織・コース・版・revision・記録日時、`course.json` の名前を照合する。保存確認済みの版は `versions` に、確認できないファイルや一覧を取得できない枝は `quarantined` の件数に反映される。枝全体を確認できない場合は1件に数える。Drive上のファイルは移動せず、公開リンクの作成や削除も行わない。
 3. 出力が `{"versions":[...],"quarantined":0}` の形であることと件数を確認する。`quarantined` が正なら、対象枝の権限、重複や不一致を調査してから取り込み対象を判断する。出力にはコース名とDrive IDが含まれるため、アクセスを限定した経路でアプリ側へ引き渡す。稼働時と同じDB接続、組織設定、`LEARNHOUSE_PACKAGE_DESTINATIONS` を使い、作業ディレクトリから運用担当者が明示的に実行する。
 
-   ```sh
+   ```bash
    .venv/bin/python -m src.services.courses.package_worker --recover /recovery/verified-versions.json
    ```
 
@@ -152,6 +152,6 @@ Googleドライブから復元する世代の2ファイルを、運用担当者�
 
 次のコマンドで、共通部品のインタフェースを実装した代替を使って転送、異常系、台帳再構築を確認する。教材と日次の停止・有効化もそれぞれ検証する。platformのチェックアウトやDrive認証は不要。
 
-```sh
+```bash
 python3 -m unittest discover -s deploy/backup -p 'test_package_drive.py'
 ```
