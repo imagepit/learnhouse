@@ -478,7 +478,7 @@ async def test_a_retry_never_takes_a_pass_back(
         certificates = (await db.exec(select(CertificateUser.user_certification_uuid))).all()
         return step, status == StatusEnum.STATUS_COMPLETED, certificates
 
-    async def attempt(score):
+    async def take(score):
         answer = await save_learner_answer(db, mock_request, assignment_task, regular_user, {"answer": "4"})
         await assignments.create_assignment_submission(mock_request, uuid, regular_user, db)
         handed_in = await state()
@@ -490,12 +490,12 @@ async def test_a_retry_never_takes_a_pass_back(
         await assignments.retry_assignment_submission(mock_request, uuid, regular_user, db)
 
     # Nothing to keep yet: a failed attempt opens the lesson again.
-    await attempt(10)
+    await take(10)
     assert (await state())[2] == []
     await retry()
     assert await state() == (False, False, [])
 
-    await attempt(80)
+    await take(80)
     step, completed, certificates = await state()
     assert step and completed and len(certificates) == 1
     passed = (True, True, certificates)
@@ -505,7 +505,7 @@ async def test_a_retry_never_takes_a_pass_back(
     for score in (10, 0):
         await retry()
         assert await state() == passed
-        assert await attempt(score) == passed
+        assert await take(score) == passed
         assert await state() == passed
     submission = (await db.exec(select(Submission))).one()
     assert (submission.attempt_number, submission.grade, submission.submission_status) == (4, 0, Status.GRADED)
@@ -516,7 +516,7 @@ async def test_a_retry_never_takes_a_pass_back(
     # A teacher can still take it back, and the earlier pass goes with it.
     await assignments.delete_assignment_submission(mock_request, user_id, uuid, admin_user, db)
     assert await state() == (False, False, [])
-    await attempt(10)
+    await take(10)
     assert (await state())[2] == []
 
 
