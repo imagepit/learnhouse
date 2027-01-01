@@ -451,10 +451,11 @@ async def test_manual_grading_retry_and_rejection_update_completion(
 @pytest.mark.usefixtures("assignment_event_db")
 @pytest.mark.parametrize("required", [True, False], ids=["required", "no-rule"])
 async def test_a_retry_never_takes_a_pass_back(
-    db, mock_request, enrolled, assignment, assignment_task, admin_user, regular_user, monkeypatch, required,
+    db, mock_request, course, enrolled, assignment, assignment_task, admin_user, regular_user, monkeypatch, required,
 ):
     from src.db.courses.certifications import CertificateUser, Certifications
     from src.services.courses import certifications
+    from src.services.paths.paths import _completed_course_ids
 
     events = AsyncMock()
     for module in (completion, assignments, certifications):
@@ -476,6 +477,11 @@ async def test_a_retry_never_takes_a_pass_back(
         step = (await db.exec(select(TrailStep.complete))).one()
         status = (await db.exec(select(TrailRun.status))).one()
         certificates = (await db.exec(select(CertificateUser.user_certification_uuid))).all()
+        # What a learning path counts as a finished course.
+        in_path = await _completed_course_ids(
+            0, user_id, [course], db, await completion.completion_results(db, [enrolled]), earned=set(),
+        )
+        assert in_path == ({course_id} if certificates else set())
         return step, status == StatusEnum.STATUS_COMPLETED, certificates
 
     async def take(score):
