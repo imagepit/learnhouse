@@ -23,7 +23,15 @@ kubectl --context mbp16 apply -f deploy/k8s/ingress.yaml
 
 [Deploy LearnHouse](https://github.com/imagepit/learnhouse/actions/workflows/imagepit-deploy.yml)を `imagepit-main` で実行する。既定で[フォークのimagepit-mainブランチ](https://github.com/imagepit/learnhouse/tree/imagepit-main)を使う。別の版を配備する場合は、フォークのブランチから参照できる40桁のコミットSHAを `source_sha` に指定する。
 
-Actionsはlinux/amd64のCommunityイメージをビルドし、新しいPostgreSQLとRedisで起動する。ヘルスチェック、組織のログイン画面、管理者ログイン、pgvectorを確認する。イメージはDocker Hubの非公開リポジトリ `imagepit/learnhouse` にプッシュする。Actionsがダイジェストを `learnhouse-release` にコミットし、Argo CDが変更を検知してmbp16へ同期する。
+Mac StudioのmacOSランナーで、Community版の `linux/amd64` と `linux/arm64` を順番にビルドする。それぞれ新しいPostgreSQLとRedisで起動し、ヘルスチェック、組織のログイン画面、管理者ログイン、pgvectorを確認する。検証済みのイメージをDocker Hubの非公開リポジトリ `imagepit/learnhouse` にまとめて公開する。同じ版を検証済みなら再利用する。
+
+`promote=false` では公開と検証までで終了する。既定の `promote=true` では、Actionsがダイジェストを `learnhouse-release` にコミットし、Argo CDが変更を検知してmbp16へ同期する。
+
+配備が待機中のままなら、次のコマンドで `learnhouse` ラベルのランナーを確認する。`offline` なら復帰まで、`busy` が `true` なら実行中のジョブが終わるまで配備は始まらない。
+
+```bash
+gh api repos/imagepit/learnhouse/actions/runners --jq '.runners[] | select(any(.labels[]; .name == "learnhouse")) | {name, status, busy}'
+```
 
 プッシュにはこのリポジトリのGitHub Actions環境 `presenton-dockerhub` の認証情報を使う。Kubernetesでは、`learnhouse` 名前空間の `presenton-dockerhub` imagePullSecretに同じ読み取り認証を設定する。認証を更新する場合は、両方の名前空間のimagePullSecretを更新する。
 

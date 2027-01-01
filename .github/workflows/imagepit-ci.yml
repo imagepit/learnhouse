@@ -1,0 +1,300 @@
+name: IMAGEPIT CI
+
+on:
+  pull_request:
+    branches: [imagepit-main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imagepit-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    if: github.repository == 'imagepit/learnhouse' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: &linux [self-hosted, Linux, ARM64, learnhouse-ci]
+    outputs:
+      api: ${{ steps.select.outputs.api }}
+      web: ${{ steps.select.outputs.web }}
+      packages: ${{ steps.select.outputs.packages }}
+      lockfiles: ${{ steps.select.outputs.lockfiles }}
+      migrations: ${{ steps.select.outputs.migrations }}
+      local-runtime: ${{ steps.select.outputs.local-runtime }}
+    steps:
+      - &history
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 差分から試験を選ぶ
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+
+          paths = []
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              diff = subprocess.check_output([
+                  "git", "diff", "--name-only", "--no-renames", "-z",
+                  os.environ["BASE_SHA"] + "...HEAD",
+              ])
+              paths = os.fsdecode(diff).split("\0")[:-1]
+
+          full = (os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+                  or ".github/workflows/imagepit-ci.yml" in paths)
+          api = any(p.startswith("apps/api/") for p in paths)
+          web = ".bun-version" in paths or any(p.startswith("apps/web/") for p in paths)
+          checks = {
+              "api": api or any(p.startswith("packages/sdk/") for p in paths),
+              "web": web,
+              "packages": web or any(p.startswith("packages/") for p in paths),
+              "lockfiles": any(
+                  p.rsplit("/", 1)[-1] in ("package.json", "bun.lock")
+                  or p in ("apps/api/pyproject.toml", "apps/api/uv.lock",
+                           ".bun-version", "scripts/lockfiles.sh") for p in paths
+              ),
+              "migrations": api,
+              "local-runtime": any(not (p.startswith("docs/") or p.endswith(".md")) for p in paths),
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for job, selected in checks.items():
+                  print(f"{job}={str(full or selected).lower()}", file=out)
+          PY
+
+  api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: *linux
+    steps:
+      - &checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - &uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      - &bun
+        uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: uvx ruff@0.15.9 check --output-format=github ./apps/api
+      - &api-deps
+        working-directory: apps/api
+        run: uv sync --frozen
+      - name: APIの試験とカバレッジ検査
+        working-directory: apps/api
+        env:
+          TESTING: "true"
+        run: >-
+          uv run --frozen pytest src/tests/ -n 4 --dist worksteal -q --tb=short
+          --durations=25 --cov=src --cov-report=term-missing:skip-covered
+      - name: SDKの生成結果を照合する
+        working-directory: packages
+        run: |
+          bun install --frozen-lockfile
+          bun run --cwd sdk generate:check
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: *linux
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - *history
+      - *bun
+      - &web-deps
+        working-directory: apps/web
+        run: bun install --frozen-lockfile
+      - name: 全体のlint結果を表示する
+        run: |
+          # 既存の違反（終了コード1）は報告し、実行エラーは失敗にする。
+          bunx eslint . || { result=$?; test "$result" = 1 || exit "$result"; }
+      - name: PRで変更したファイルのlint違反を検査する
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --relative --name-only -z --diff-filter=ACMR "$BASE_SHA...HEAD" -- \
+            '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' |
+            xargs -0 -r bun run lint:strict --no-error-on-unmatched-pattern --
+      - run: |
+          bunx next typegen
+          bun run typecheck
+      - run: bun run test
+
+  web-build:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: *linux
+    steps:
+      - *checkout
+      - *bun
+      - *web-deps
+      - name: Community版をビルドし、初回に読み込むJavaScriptの量を検査する
+        working-directory: apps/web
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          NEXT_TELEMETRY_DISABLED: "1"
+          LEARNHOUSE_DISABLE_EE: "1"
+        run: |
+          bun run build
+          node scripts/check-js-budget.mjs
+
+  packages:
+    needs: changes
+    if: needs.changes.outputs.packages == 'true'
+    runs-on: *linux
+    steps:
+      - *checkout
+      - *bun
+      - *web-deps
+      - name: SDK・React・Vueのビルド、試験、型検査
+        working-directory: packages
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bun run test
+          bun run --cwd sdk typecheck
+          bun run --cwd react typecheck
+          bun run --cwd vue typecheck
+
+  lockfiles:
+    needs: changes
+    if: needs.changes.outputs.lockfiles == 'true'
+    runs-on: *linux
+    steps:
+      - *checkout
+      - *uv
+      - *bun
+      - run: scripts/lockfiles.sh --check
+
+  migrations:
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: &mac [self-hosted, macOS, ARM64, mac-studio, learnhouse]
+    env:
+      POSTGRES: learnhouse-pg-${{ github.run_id }}-${{ github.run_attempt }}
+      LEARNHOUSE_AUTH_JWT_SECRET_KEY: ci-only-not-a-secret-ci-only-not-a-secret
+    steps:
+      - *history
+      - &docker
+        name: 試験専用のDocker設定を用意する
+        run: |
+          umask 077
+          job_dir="$(mktemp -d "$RUNNER_TEMP/learnhouse-ci-XXXXXXXX")"
+          echo "JOB_DIR=$job_dir" >> "$GITHUB_ENV"
+          mkdir "$job_dir/docker"
+          echo '{"auths":{"https://index.docker.io/v1/":{}},"cliPluginsExtraDirs":["/Applications/Docker.app/Contents/Resources/cli-plugins"]}' > "$job_dir/docker/config.json"
+          {
+            echo "DOCKER_CONFIG=$job_dir/docker"
+            echo "DOCKER_HOST=unix:///var/run/docker.sock"
+            echo "DOCKER_CONTEXT="
+          } >> "$GITHUB_ENV"
+      - *uv
+      - *api-deps
+      - name: PostgreSQLの起動を待つ
+        run: |
+          docker run -d --name "$POSTGRES" -p 127.0.0.1::5432 \
+            -e POSTGRES_USER=learnhouse -e POSTGRES_PASSWORD=learnhouse \
+            -e POSTGRES_DB=learnhouse pgvector/pgvector:pg16
+          for _ in {1..50}; do
+            if docker exec "$POSTGRES" pg_isready -h 127.0.0.1 -U learnhouse; then
+              address="$(docker port "$POSTGRES" 5432/tcp)"
+              echo "LEARNHOUSE_SQL_CONNECTION_STRING=postgresql://learnhouse:learnhouse@$address/learnhouse" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: 空のDBに移行を適用する
+        working-directory: apps/api
+        run: |
+          uv run --frozen python cli.py migrate --strict
+          uv run --frozen python cli.py migrate --status
+      - name: 変更前のスキーマから移行する
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/imagepit-main^' }}
+        run: |
+          docker exec "$POSTGRES" psql -v ON_ERROR_STOP=1 -U learnhouse -d postgres \
+            -c "DROP DATABASE learnhouse WITH (FORCE)" -c "CREATE DATABASE learnhouse"
+          mkdir "$JOB_DIR/base"
+          git archive "$BASE_SHA" apps/api | tar -x -C "$JOB_DIR/base"
+          (cd "$JOB_DIR/base/apps/api" && "$GITHUB_WORKSPACE/apps/api/.venv/bin/python" "$GITHUB_WORKSPACE/apps/api/scripts/ci_schema_baseline.py")
+          cd apps/api
+          uv run --frozen python cli.py migrate --strict
+          uv run --frozen python cli.py migrate --status
+      - name: バージョンの記録がないDBから移行する
+        working-directory: apps/api
+        run: |
+          docker exec "$POSTGRES" psql -v ON_ERROR_STOP=1 -U learnhouse -d learnhouse \
+            -c "DROP TABLE alembic_version" -c "ALTER TABLE course DROP COLUMN IF EXISTS about"
+          uv run --frozen python cli.py migrate | tee "$JOB_DIR/unstamped.log"
+          grep -q "schema unstamped" "$JOB_DIR/unstamped.log"
+          grep -q "added column course.about" "$JOB_DIR/unstamped.log"
+          uv run --frozen python cli.py migrate --status
+      - name: 試験用のDBと作業フォルダを削除する
+        if: always()
+        run: |
+          case "${JOB_DIR:-}" in "$RUNNER_TEMP"/learnhouse-ci-*) ;; *) exit 0 ;; esac
+          trap 'rm -rf -- "$JOB_DIR"' EXIT
+          if docker container inspect "$POSTGRES" >/dev/null 2>&1; then
+            docker rm -fv "$POSTGRES"
+          fi
+
+  local-runtime:
+    needs: changes
+    if: needs.changes.outputs.local-runtime == 'true'
+    runs-on: *mac
+    timeout-minutes: 30
+    env:
+      IMAGE: learnhouse-local-runtime:${{ github.run_id }}-${{ github.run_attempt }}
+      E2E_PORT: "18143"
+    steps:
+      - *checkout
+      - *docker
+      - *bun
+      - name: フォークのCommunity版をビルドする
+        run: docker build --build-arg LEARNHOUSE_PUBLIC=true -t "$IMAGE" .
+      - name: PlaywrightとChromiumを用意する
+        working-directory: apps/e2e
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH="$JOB_DIR/browsers"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+          bun install --frozen-lockfile
+          bunx playwright install chromium
+      - name: 受講画面で練習と課題を試す
+        run: |
+          exec bash apps/e2e/run-local-runtime.sh "$IMAGE" \
+            local-runtime.spec.ts lesson-exec-pair.spec.ts code-blanks.spec.ts
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: local-runtime-screenshots
+          path: |
+            apps/e2e/test-results/**/before-connection.png
+            apps/e2e/test-results/**/after-practice.png
+            apps/e2e/test-results/**/lesson-*.png
+            apps/e2e/test-results/**/code-blanks-*.png
+          retention-days: 7
+      - name: 試験用のイメージと作業フォルダを削除する
+        if: always()
+        run: |
+          case "${JOB_DIR:-}" in "$RUNNER_TEMP"/learnhouse-ci-*) ;; *) exit 0 ;; esac
+          trap 'rm -rf -- "$JOB_DIR"' EXIT
+          if docker image inspect "$IMAGE" >/dev/null 2>&1; then
+            docker image rm "$IMAGE"
+          fi
