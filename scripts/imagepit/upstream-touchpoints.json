@@ -1030,6 +1030,18 @@
       "feature": "教材のSVG図",
       "category": "挙動の変更",
       "reason": "画像ブロックでSVGの形式と容量を検査するテストを追加する"
+    },
+    {
+      "path": "apps/web/scripts/check-js-budget.mjs",
+      "feature": "CIと回帰テスト",
+      "category": "挙動の変更",
+      "reason": "新しい形式の一覧ファイルを読み、測れない画面があれば失敗にする"
+    },
+    {
+      "path": "apps/web/tests/js-budget.test.mjs",
+      "feature": "CIと回帰テスト",
+      "category": "挙動の変更",
+      "reason": "一覧ファイルの読み取りと、測れないときの失敗を確かめる"
     }
   ],
   "added": [
