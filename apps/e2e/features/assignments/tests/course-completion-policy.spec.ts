@@ -7,7 +7,7 @@ import {
   completeActivity, coursePath, createChapter, createCourse, createDynamicActivity, enroll, getRun, seedShortCourse,
 } from '../../learner/api'
 import { shortDoc } from '../../learner/content'
-import { getOrg, login, retryMe, saveTaskSubmission, submitAssignment, TaskContents } from '../api'
+import { getOrg, getUserGrade, getUserSubmission, login, retryMe, saveTaskSubmission, submitAssignment, TaskContents } from '../api'
 
 test.use({ storageState: ADMIN_STATE, trace: 'off', video: 'off' })
 
@@ -17,14 +17,12 @@ test('a background enrollment lock replaces the teacher draft with saved require
   const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
   const course = await createCourse(admin, await getOrg())
   let locked = false
-  await page.route('**/courses/*/gradebook', route => route.fulfill({ json: {
-    chapters: [], learners: [],
+  await page.route('**/courses/*/gradebook/completion', route => route.fulfill({ json: {
+    chapters: [],
     assignments: ['Saved', 'Draft'].map(title => ({
-      title, assignment_uuid: title, max_grade: 100, chapter_id: null, ungraded: false,
+      title, assignment_uuid: title, chapter_id: null,
     })),
-    completion_policy: {
-      locked, required_assignment_uuids: ['Saved'], eligible_assignment_uuids: ['Saved', 'Draft'],
-    },
+    locked, required_assignment_uuids: ['Saved'], eligible_assignment_uuids: ['Saved', 'Draft'],
   } }))
   await page.goto('/dash/courses/course/' + course.course_uuid.replace(/^course_/, '') + '/gradebook')
   const draft = page.getByRole('checkbox', { name: 'Draft', exact: true })
@@ -176,8 +174,9 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
   await checkRun('pending')
   await teacher.reload()
   await expect(choice).toBeDisabled()
-  const row = teacher.getByRole('row').filter({ hasText: student.username })
-  await expect(row).toContainText('Awaiting grading')
+  const grades = teacher.getByRole('link', { name: 'Open gradebook' })
+  await expect(grades).toHaveAttribute('href', `/learning-ops/courses/${uuid}/gradebook`)
+  expect((await getUserSubmission(last.id, student.id, admin)).submission_status).toBe('SUBMITTED')
 
   const context = await browser.newContext({ storageState: STUDENT_STATE })
   try {
@@ -196,8 +195,9 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
     await expect(page.getByText('Retry required', { exact: true })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Assignment grading' })).toHaveCount(0)
     await teacher.reload()
-    await expect(row).toContainText('Retry required')
-    await expect(row.getByRole('cell', { name: '0/100', exact: true })).toBeVisible()
+    await expect(choice).toBeChecked()
+    await expect(choice).toBeDisabled()
+    expect(await getUserGrade(last.id, student.id, admin)).toMatchObject({ grade: 0, max_grade: 100 })
     await checkInbox(0)
     await retryMe(token, last.id)
     await page.reload()
@@ -208,8 +208,11 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
     await checkRun()
     await checkInbox(1)
     await teacher.reload()
-    await expect(row).toContainText('Completed')
-    await expect(row.getByRole('cell', { name: '100/100', exact: true })).toHaveCount(2)
+    await expect(choice).toBeChecked()
+    await expect(choice).toBeDisabled()
+    for (const item of [first, last]) {
+      expect(await getUserGrade(item.id, student.id, admin)).toMatchObject({ grade: 100, max_grade: 100 })
+    }
   } finally {
     await context.close()
   }

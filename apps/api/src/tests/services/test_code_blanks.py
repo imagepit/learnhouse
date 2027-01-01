@@ -27,7 +27,7 @@ from src.routers import code_execution
 from src.services.courses.activities import assignment_ai_grading, assignments, code_blanks, exercise_grading
 from src.services.courses.activities.my_assignments import get_my_assignments
 from src.services.courses.certifications import are_course_assignments_passed
-from src.services.courses.course_gradebook import read_course_gradebook
+from src.services.imagepit_learning.gradebook import read_course_gradebook
 from src.services.orgs import member_panel
 
 

@@ -103,7 +103,7 @@ async def chapter_lessons(db: AsyncSession, chapter_ids: Collection[int]) -> dic
     return result
 
 
-async def reader(request: Request, db: AsyncSession, user, activity_uuid: str, *, check_org: bool = True) -> m.Reader:
+async def reader(request: Request, db: AsyncSession, user, activity_uuid: str) -> m.Reader:
     # 閲覧判定に必要な属性だけで、本文を持たない Activity を組み立てる。
     row = (await db.execute(
         select(Course, Chapter, Activity.id, Activity.name, Activity.activity_type,
@@ -117,8 +117,7 @@ async def reader(request: Request, db: AsyncSession, user, activity_uuid: str, *
     if row is None:
         raise HTTPException(404, "Activity not found")
     course, chapter, activity_id, name, kind, subtype, published, lock = row
-    if check_org:
-        await require_org(db, user.id, course.org_id)
+    await require_org(db, user.id, course.org_id)
     enrolled = select(TrailRun.id).where(TrailRun.course_id == course.id, TrailRun.user_id == user.id)
     recordable = published and course.published and (await db.execute(enrolled)).first() is not None
     sections = []

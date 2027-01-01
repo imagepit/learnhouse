@@ -7,7 +7,6 @@ import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
   ArrowSquareOut,
-  CalendarBlank,
   ChartLineUp,
   ClockCounterClockwise,
   GearSix,
@@ -24,8 +23,7 @@ import { getUriWithOrg } from '@services/config/config'
 import { RowSkeleton } from '../usersUi'
 import AccessTab from './tabs/AccessTab'
 import HistoryTab from './tabs/HistoryTab'
-// IMAGEPIT: グループ詳細に学習日程のタブを追加
-import ImagepitStudyPlanTab from './tabs/ImagepitStudyPlanTab'
+import { LearningOpsLink } from '@components/Objects/ImagepitLearningOps'
 import MembersTab from './tabs/MembersTab'
 import ProgressTab from './tabs/ProgressTab'
 import RulesTab from './tabs/RulesTab'
@@ -33,7 +31,7 @@ import SettingsTab from './tabs/SettingsTab'
 import { useGroupDetail, useInvalidateGroups, useUG, type GroupDetail } from './groupsApi'
 import { GroupTile, Toggle, TypeChips } from './ugUi'
 
-const SECTIONS = ['members', 'access', 'progress', 'study-plan', 'rules', 'settings', 'history'] as const
+const SECTIONS = ['members', 'access', 'progress', 'rules', 'settings', 'history'] as const
 type Section = (typeof SECTIONS)[number]
 
 export default function GroupDetailView({ id, onBack, backLabel }: { id: number; onBack: () => void; backLabel?: string }) {
@@ -71,7 +69,6 @@ export default function GroupDetailView({ id, onBack, backLabel }: { id: number;
     { key: 'members' as const, label: t('groups.tabs.members'), icon: <UsersThree size={15} className="text-sky-600" />, badge: <span className="text-xs text-neutral-400 tabular-nums">{group.member_count}</span> },
     { key: 'access' as const, label: t('groups.tabs.access'), icon: <Key size={15} className="text-emerald-600" />, hidden: !admin },
     { key: 'progress' as const, label: t('groups.tabs.progress'), icon: <ChartLineUp size={15} className="text-violet-600" />, hidden: !caps.progress },
-    { key: 'study-plan' as const, label: t('imagepit.study.groupTab'), icon: <CalendarBlank size={15} className="text-teal-600" />, hidden: !caps.members },
     { key: 'rules' as const, label: t('groups.tabs.rules'), icon: <Lightning size={15} className="text-amber-600" />, hidden: !admin },
     { key: 'settings' as const, label: t('groups.tabs.settings'), icon: <GearSix size={15} className="text-neutral-600" />, hidden: !admin },
     { key: 'history' as const, label: t('groups.tabs.history'), icon: <ClockCounterClockwise size={15} className="text-rose-600" /> },
@@ -102,6 +99,8 @@ export default function GroupDetailView({ id, onBack, backLabel }: { id: number;
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {/* IMAGEPIT: メンバーを管理できる人が学習日程を開く */}
+            {caps.members && <LearningOpsLink groupId={group.id} />}
             {group.settings.space_enabled && group.features.space && (
               <Link href={spaceHref} target="_blank" className="inline-flex">
                 <Button icon={<ArrowSquareOut size={14} className="text-sky-600" />}>{t('groups.detail.open_space')}</Button>
@@ -128,11 +127,6 @@ export default function GroupDetailView({ id, onBack, backLabel }: { id: number;
         {caps.progress && (
           <SubTabPanel tab="progress" unmountWhenHidden>
             <ProgressTab group={group} />
-          </SubTabPanel>
-        )}
-        {caps.members && (
-          <SubTabPanel tab="study-plan">
-            <ImagepitStudyPlanTab group={group} />
           </SubTabPanel>
         )}
         {admin && (
