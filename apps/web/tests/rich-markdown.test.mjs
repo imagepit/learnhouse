@@ -131,6 +131,17 @@ test('names a code block by its title', () => {
   expect(html).toContain('誤った条件式</span>')
 })
 
+test('shows an annotated shell example as program code, not as a terminal command', () => {
+  const shell = { ...example, language: 'bash', source: 'echo "hi" # <--[Greets]' }
+  const { document } = new Window()
+  document.body.innerHTML = renderToStaticMarkup(createElement(RichMarkdown, {
+    source: '```lh-exec\n' + JSON.stringify(shell) + '\n```', format: 'markdown', allowExecutableExamples: true,
+  }))
+  const frame = document.querySelector('.lh-exec-example .ui-code-block')
+  expect(frame.classList.contains('ui-code-block--command')).toBe(false)
+  expect(document.querySelector('.lh-exec-header strong').textContent).toBe('bash')
+})
+
 test('shows terminal commands in the command frame and program code in the plain frame', () => {
   const frame = language => {
     const { document } = new Window()
