@@ -184,15 +184,15 @@ CIは `ci:ワークフローのパス::ジョブのID` で書く。フォルダ�
 
 | テストの場所 | CI |
 | --- | --- |
-| `apps/api/src/tests/` | `ci:.github/workflows/api-tests.yaml::test` |
-| `apps/web/tests/` | `ci:.github/workflows/web-tests.yaml::unit` |
-| `apps/e2e/features/assignments/tests/local-runtime.spec.ts` | `ci:.github/workflows/e2e.yaml::imagepit-local-runtime` |
-| `apps/e2e/features/assignments/tests/lesson-exec-pair.spec.ts` | `ci:.github/workflows/e2e.yaml::imagepit-local-runtime` |
-| `apps/e2e/features/assignments/tests/code-blanks.spec.ts` | `ci:.github/workflows/e2e.yaml::imagepit-local-runtime` |
+| `apps/api/src/tests/` | `ci:.github/workflows/imagepit-ci.yml::api` |
+| `apps/web/tests/` | `ci:.github/workflows/imagepit-ci.yml::web` |
+| `apps/e2e/features/assignments/tests/local-runtime.spec.ts` | `ci:.github/workflows/imagepit-ci.yml::local-runtime` |
+| `apps/e2e/features/assignments/tests/lesson-exec-pair.spec.ts` | `ci:.github/workflows/imagepit-ci.yml::local-runtime` |
+| `apps/e2e/features/assignments/tests/code-blanks.spec.ts` | `ci:.github/workflows/imagepit-ci.yml::local-runtime` |
 
 次の試験は、このリポジトリのコードを確かめるCIがないので、対応を書かない。
 
 - `apps/e2e/features/assignments/tests/` の `course-completion-policy.spec.ts`、`course-grading.spec.ts`、`learner-language.spec.ts`、`multiline-answer.spec.ts` と、`apps/e2e/features/learner/tests/` の `imagepit-course-outline.spec.ts`、`imagepit-study-journal.spec.ts`、`imagepit-study-plan.spec.ts`、`imagepit-study-report.spec.ts`: 実行するCIの設定がない。
-- `apps/e2e/features/assignments/tests/` の `25-rich-content.spec.ts`、`26-lesson-section-reader.spec.ts`、`26-sequential-quiz.spec.ts`: 夜間のE2Eで走るが、公開済みのイメージを使うため、このリポジトリのコードの結果にならない。
-- `apps/e2e/features/learner/tests/01-public-browsing.spec.ts` の紹介動画の試験は、夜間のE2Eが除外する `@imagepit` の対象。
+- `apps/e2e/features/assignments/tests/` の `25-rich-content.spec.ts`、`26-lesson-section-reader.spec.ts`、`26-sequential-quiz.spec.ts`: 上流の夜間E2Eは公開済みのイメージを使うため、フォークでは停止する。
+- `apps/e2e/features/learner/tests/01-public-browsing.spec.ts` の紹介動画の試験は、上流の夜間E2Eの対象。フォークでは実行しない。
 - `deploy/test_import_outline_course.py`: 実行するCIの設定がない。
