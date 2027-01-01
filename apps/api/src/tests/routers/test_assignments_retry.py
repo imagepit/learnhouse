@@ -227,7 +227,8 @@ class TestRetryAssignmentSubmissionService:
         self, db, regular_user, mock_request, org, course, activity, assignment, assignment_task
     ):
         user_id = regular_user.id
-        submission = await _make_user_submission(db, assignment.id, user_id)
+        # Not passed: a passed assignment keeps its completion and certificate.
+        submission = await _make_user_submission(db, assignment.id, user_id, grade=10)
         task_sub = await _make_task_submission(db, assignment_task, user_id)
         _, _, step = await _make_trail_artifacts(
             db, org.id, course.id, activity.id, user_id, complete=True

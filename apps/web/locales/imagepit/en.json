@@ -368,7 +368,7 @@
         "noneHint": "Learning paths appear here once the learner has started one.",
         "completion": "Completed",
         "coursesDone": "Courses completed: {{done}} / {{needed}}",
-        "retaking": "Retaking work that was passed before. It counts as unfinished until it is passed again, so the completion rate may go down. The number passed does not.",
+        "retaking": "Retaking work that was passed before. The completion rate and the number passed do not go down.",
         "kinds": {
           "sections": "Sections read",
           "quizzes": "Quizzes passed",

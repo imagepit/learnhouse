@@ -720,6 +720,7 @@ async def are_course_assignments_passed(
     - A missing submission, a not-yet-GRADED submission (SUBMITTED/PENDING), or a
       graded-but-failed submission all return False, so the certificate is
       withheld until the learner actually passes.
+    - An assignment passed before the current attempt stays passed.
     - A formative (``ungraded``) assignment is the exception: it is satisfied by
       being handed in, since it is never graded at all.
     - Pass/fail reuses the canonical grader with the assignment's configured
@@ -803,6 +804,8 @@ async def are_course_assignments_passed(
         live_max = max_by_assignment.get(assignment.id, 0)
         grade = saved_assignment_grade(sub, assignment, live_max) if sub is not None else None
         if (grade["max_grade"] if grade is not None else live_max) <= 0:
+            continue
+        if sub is not None and sub.imagepit_passed:
             continue
         if sub is None or sub.submission_status != AssignmentUserSubmissionStatus.GRADED or not grade["passed"]:
             return False

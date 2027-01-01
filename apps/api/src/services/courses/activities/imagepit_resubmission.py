@@ -133,13 +133,14 @@ async def reopen_assignment_submission(
         row.task_submission_grade_feedback = ""
         db_session.add(row)
     await assignments._drop_ai_grade(db_session, assignment.id, user_id)
+    passed = await imagepit_completion.keep_pass(db_session, assignment, submission)
 
     step = (await db_session.execute(
         select(TrailStep).where(
             TrailStep.activity_id == assignment.activity_id, TrailStep.user_id == user_id
         )
     )).scalars().first()
-    if step:
+    if step and not passed:
         step.complete = False
         step.teacher_verified = False
         step.grade = ""
@@ -159,7 +160,7 @@ async def reopen_assignment_submission(
 
     if completion is not None:
         await assignments._reconcile_certificate_after_grade_change(request, user_id, course, db_session)
-    else:
+    elif not passed:
         await revoke_user_certificate(user_id, course.id, db_session, reason="assignment_reopened")
         await sync_trailrun_status(user_id, course.id, db_session)
     notify_ee_learner_progress(user_id, course.id)

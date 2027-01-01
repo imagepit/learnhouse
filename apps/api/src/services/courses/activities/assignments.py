@@ -65,7 +65,6 @@ from src.security.rbac import (
 )
 from src.services.ai.rag.queue import index_activity
 from src.services.courses.activities.access import verify_activity_reader_access
-from src.services.courses.activities.activities import outline_quiz_binding
 from src.services.courses.activities import code_blanks, code_blanks_judge0, java_zip
 from src.services.courses.activities.uploads.sub_file import upload_submission_file
 from src.services.courses.activities.uploads.tasks_ref_files import (
@@ -320,28 +319,16 @@ def _strip_answer_key(contents, keep_answer_keys: bool = False):
     return c
 
 
-async def _allows_outline_quiz_feedback(assignment, db_session: AsyncSession) -> bool:
-    if not getattr(assignment, "auto_grading", False):
-        return False
-    activity = await db_session.get(Activity, assignment.activity_id)
-    if activity is None or outline_quiz_binding(
-        activity.extra_metadata, activity.activity_uuid
-    ).get("assignmentUuid") != assignment.assignment_uuid:
-        return False
-    task_types = (await db_session.execute(
-        select(AssignmentTask.assignment_type)
-        .where(AssignmentTask.assignment_id == assignment.id).limit(2)
-    )).scalars().all()
-    return list(task_types) == [AssignmentTaskTypeEnum.QUIZ]
-
-
 async def _student_may_see_answer_key(
     current_user, assignment, db_session: AsyncSession
 ) -> bool:
     """A student may see the answer key only after their own submission is GRADED
     AND the teacher opted into ``show_correct_answers``, the same gate the
     student UI uses to reveal answers. Everyone else (pre-grade, opt-out,
-    anonymous) gets the key stripped."""
+    anonymous) gets the key stripped.
+
+    Remaining retries do not seal the key: every graded attempt gets its
+    feedback, and starting a retry (PENDING) closes it until the next grade."""
     if not getattr(assignment, "show_correct_answers", False):
         return False
     if not isinstance(current_user, PublicUser):
@@ -352,18 +339,7 @@ async def _student_may_see_answer_key(
             AssignmentUserSubmission.assignment_id == assignment.id,
         )
     )).scalars().first()
-    if not (sub and sub.submission_status == AssignmentUserSubmissionStatus.GRADED):
-        return False
-
-    # Ordinary assessments keep their key sealed until the last attempt.
-    # An imported confirmation quiz gives feedback after each graded attempt.
-    if getattr(assignment, "allow_retries", False):
-        max_retries = int(getattr(assignment, "max_retries", 0) or 0)
-        attempt = int(getattr(sub, "attempt_number", 1) or 1)
-        retries_remain = (max_retries == 0) or (attempt < max_retries)
-        if retries_remain:
-            return await _allows_outline_quiz_feedback(assignment, db_session)
-    return True
+    return bool(sub and sub.submission_status == AssignmentUserSubmissionStatus.GRADED)
 
 
 # Submission states that count as "the learner has handed their work in".
@@ -389,9 +365,9 @@ async def _student_may_see_solution(
                         in, get the corrige back immediately.
       AFTER_GRADING  -> only once their submission is GRADED.
 
-    On a graded assignment, the solution normally stays sealed while retries
-    remain. An imported confirmation quiz gives feedback after each graded
-    attempt. An ungraded assignment follows its reveal rule on hand-in.
+    On a graded assignment with retries remaining, every mode waits for the
+    grade: each graded attempt gets the solution, the next one closes it again.
+    An ungraded assignment follows its reveal rule on hand-in.
     """
     reveal = getattr(assignment, "solution_reveal", None) or SolutionRevealEnum.NEVER
     if reveal == SolutionRevealEnum.NEVER:
@@ -421,10 +397,7 @@ async def _student_may_see_solution(
         attempt = int(getattr(sub, "attempt_number", 1) or 1)
         retries_remain = (max_retries == 0) or (attempt < max_retries)
         if retries_remain:
-            return (
-                sub.submission_status == AssignmentUserSubmissionStatus.GRADED
-                and await _allows_outline_quiz_feedback(assignment, db_session)
-            )
+            return sub.submission_status == AssignmentUserSubmissionStatus.GRADED
 
     return True
 
@@ -4206,7 +4179,8 @@ async def retry_assignment_submission(
     attempt counter survives. Everything else is wiped: per-task
     submissions are deleted, the row is flipped to PENDING with grade=0,
     the matching TrailStep is reset to incomplete, and any issued course
-    certificate is revoked. The student then re-fills the tasks and
+    certificate is revoked. Once the assignment has been passed, the last two
+    stay: a retry never takes a pass back. The student then re-fills the tasks and
     submits again, at which point ``create_assignment_submission``
     transitions the existing PENDING row to SUBMITTED.
     """
@@ -4327,15 +4301,18 @@ async def retry_assignment_submission(
     # The AI draft/record graded the attempt that is being wiped.
     await _drop_ai_grade(db_session, assignment.id, int(current_user.id))
 
+    # Read the grade before the reset below wipes it.
+    passed = await imagepit_completion.keep_pass(db_session, assignment, assignment_user_submission)
+
     # Mark the activity incomplete again so the student's progress bar
     # reflects the in-flight retry rather than the (now stale) previous
-    # completion.
+    # completion. A passed activity stays complete.
     trailstep_statement = select(TrailStep).where(
         TrailStep.activity_id == assignment.activity_id,
         TrailStep.user_id == int(current_user.id),
     )
     trailstep = (await db_session.execute(trailstep_statement)).scalars().first()
-    if trailstep:
+    if trailstep and not passed:
         trailstep.complete = False
         trailstep.teacher_verified = False
         trailstep.grade = ""
@@ -4369,7 +4346,7 @@ async def retry_assignment_submission(
 
     if completion is not None:
         await _reconcile_certificate_after_grade_change(request, int(current_user.id), course, db_session)
-    elif course.id:
+    elif course.id and not passed:
         await revoke_user_certificate(
             int(current_user.id), course.id, db_session, reason="assignment_retried"
         )

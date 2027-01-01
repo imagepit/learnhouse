@@ -395,17 +395,17 @@ async def test_manual_grading_retry_and_rejection_update_completion(
     await db.commit()
     uuid = assignment.assignment_uuid
 
-    async def hand_in():
+    async def hand_in(expected):
         answer = await save_learner_answer(db, mock_request, assignment_task, regular_user, {"answer": "4"})
         submitted = await assignments.create_assignment_submission(mock_request, uuid, regular_user, db)
-        await assert_assignment_completion(db, enrolled, ["pending"])
+        await assert_assignment_completion(db, enrolled, expected)
         return answer, submitted
 
     async def grade(answer, score):
         await set_teacher_score(db, mock_request, assignment_task, answer, admin_user, score)
         return await assignments.grade_assignment_submission(mock_request, regular_user.id, uuid, admin_user, db)
 
-    answer, submitted = await hand_in()
+    answer, submitted = await hand_in(["pending"])
     assert (await grade(answer, 80))["passed"]
     await assert_assignment_completion(db, enrolled, [])
     assert completion_webhook.await_count == 1
@@ -427,17 +427,17 @@ async def test_manual_grading_retry_and_rejection_update_completion(
         assert completion_webhook.await_count == events
 
     await assignments.retry_assignment_submission(mock_request, uuid, regular_user, db)
-    await assert_assignment_completion(db, enrolled, ["incomplete", "retrying"])
+    await assert_assignment_completion(db, enrolled, [])
     assert await assignments.read_user_assignment_task_submissions_me(
         mock_request, assignment_task.assignment_task_uuid, regular_user, db,
     ) is None
     assert completion_webhook.await_count == 2
-    answer, retry = await hand_in()
+    answer, retry = await hand_in([])
     assert retry.id == submitted.id
     assert retry.attempt_number == 2
     assert (await grade(answer, 100))["passed"]
     await assert_assignment_completion(db, enrolled, [])
-    assert completion_webhook.await_count == 3
+    assert completion_webhook.await_count == 2
 
     await assignments.delete_assignment_submission(mock_request, regular_user.id, uuid, admin_user, db)
     await assert_assignment_completion(db, enrolled, ["incomplete", "not_submitted"])
@@ -445,7 +445,79 @@ async def test_manual_grading_retry_and_rejection_update_completion(
         mock_request, assignment_task.assignment_task_uuid, regular_user, db,
     )
     assert kept_answer.id == answer.id
-    assert completion_webhook.await_count == 3
+    assert completion_webhook.await_count == 2
+
+
+@pytest.mark.usefixtures("assignment_event_db")
+@pytest.mark.parametrize("required", [True, False], ids=["required", "no-rule"])
+async def test_a_retry_never_takes_a_pass_back(
+    db, mock_request, enrolled, assignment, assignment_task, admin_user, regular_user, monkeypatch, required,
+):
+    from src.db.courses.certifications import CertificateUser, Certifications
+    from src.services.courses import certifications
+
+    events = AsyncMock()
+    for module in (completion, assignments, certifications):
+        monkeypatch.setattr(module, "dispatch_webhooks", events)
+    course_id, user_id = enrolled
+    if not required:
+        (await db.get(CourseCompletionRule, course_id)).required_assignment_uuids = []
+    db.add(Certifications(
+        course_id=course_id, certification_uuid="certification", creation_date="", update_date="",
+        config={"certification_name": "Course", "certification_type": "completion"},
+    ))
+    assignment.allow_retries = True
+    assignment.pass_threshold_percentage = 70
+    (await db.exec(select(TrailStep))).one().complete = False
+    await db.commit()
+    uuid = assignment.assignment_uuid
+
+    async def state():
+        step = (await db.exec(select(TrailStep.complete))).one()
+        status = (await db.exec(select(TrailRun.status))).one()
+        certificates = (await db.exec(select(CertificateUser.user_certification_uuid))).all()
+        return step, status == StatusEnum.STATUS_COMPLETED, certificates
+
+    async def attempt(score):
+        answer = await save_learner_answer(db, mock_request, assignment_task, regular_user, {"answer": "4"})
+        await assignments.create_assignment_submission(mock_request, uuid, regular_user, db)
+        handed_in = await state()
+        await set_teacher_score(db, mock_request, assignment_task, answer, admin_user, score)
+        await assignments.grade_assignment_submission(mock_request, user_id, uuid, admin_user, db)
+        return handed_in
+
+    async def retry():
+        await assignments.retry_assignment_submission(mock_request, uuid, regular_user, db)
+
+    # Nothing to keep yet: a failed attempt opens the lesson again.
+    await attempt(10)
+    assert (await state())[2] == []
+    await retry()
+    assert await state() == (False, False, [])
+
+    await attempt(80)
+    step, completed, certificates = await state()
+    assert step and completed and len(certificates) == 1
+    passed = (True, True, certificates)
+    completions = sum(call.kwargs["event_name"] == "course_completed" for call in events.await_args_list)
+
+    # Retried, handed in, failed, and retried again from the failed attempt.
+    for score in (10, 0):
+        await retry()
+        assert await state() == passed
+        assert await attempt(score) == passed
+        assert await state() == passed
+    submission = (await db.exec(select(Submission))).one()
+    assert (submission.attempt_number, submission.grade, submission.submission_status) == (4, 0, Status.GRADED)
+    names = [call.kwargs["event_name"] for call in events.await_args_list]
+    assert names.count("certificate_claimed") == 1 and "certificate_revoked" not in names
+    assert names.count("course_completed") == completions
+
+    # A teacher can still take it back, and the earlier pass goes with it.
+    await assignments.delete_assignment_submission(mock_request, user_id, uuid, admin_user, db)
+    assert await state() == (False, False, [])
+    await attempt(10)
+    assert (await state())[2] == []
 
 
 async def test_late_blank_does_not_allow_overwriting_a_saved_legacy_grade(
@@ -799,4 +871,4 @@ async def test_ai_result_from_previous_attempt_is_refunded_after_retry(
     assert current.attempt_number == 2 and current.submission_status == Status.SUBMITTED
     assert current.grade_snapshot is None
     assert (await db.exec(select(AssignmentAIGrade))).first() is None
-    await assert_assignment_completion(db, enrolled, ["pending"])
+    await assert_assignment_completion(db, enrolled, [])

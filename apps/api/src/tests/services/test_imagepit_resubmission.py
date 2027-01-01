@@ -99,6 +99,28 @@ async def test_wrong_zip_is_replaced_and_the_written_answer_stays(
     assert step.complete is True
 
 
+async def test_taking_back_a_later_attempt_keeps_the_pass(
+    waiting, db, assignment, regular_user, admin_user, mock_request
+):
+    uuid = assignment.assignment_uuid
+    row = await waiting.row()
+    row.grade, row.manually_graded = 100, True
+    assignment.allow_retries = True
+    db.add_all([row, assignment])
+    await db.commit()
+    graded = await assignments.grade_assignment_submission(mock_request, regular_user.id, uuid, admin_user, db)
+    assert graded["passed"]
+    await assignments.retry_assignment_submission(mock_request, uuid, regular_user, db)
+    await waiting.save({"fileUUID": "new_" + waiting.name})
+    assert (await waiting.submit()).submission_status == Status.SUBMITTED
+
+    assert (await _reopen(db, assignment, regular_user, mock_request))["attempt_number"] == 3
+    step = (await db.execute(
+        select(TrailStep).where(TrailStep.activity_id == assignment.activity_id)
+    )).scalars().one()
+    assert step.complete is True
+
+
 async def test_a_second_click_is_refused(waiting, db, assignment, regular_user, mock_request):
     await _reopen(db, assignment, regular_user, mock_request)
     await _refused(409, db, assignment, regular_user, mock_request)

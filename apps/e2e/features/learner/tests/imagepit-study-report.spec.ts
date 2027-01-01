@@ -169,8 +169,8 @@ test.describe('the learner', () => {
   test('keeps the pass while taking the quiz again', { tag: '@imagepit' }, async ({ page, guard }) => {
     await work.retryMe(learnerToken, quiz.assignmentUuid)
     await page.goto('/trail?section=report')
-    // The quiz is unfinished again, and with it the course.
-    await expectNumbers(page, 0, { sections: '2 / 2', quizzes: '1 / 1', exercises: '0 / 1' })
+    // The pass stays, and with it the finished course.
+    await expectNumbers(page, 50, { sections: '2 / 2', quizzes: '1 / 1', exercises: '0 / 1' })
     await expect(page.getByText('Retaking work that was passed before.')).toBeVisible()
     await courseRow(page, COURSE).click()
     await expect(workRow(page, QUIZ).getByText('Retaking')).toBeVisible()
