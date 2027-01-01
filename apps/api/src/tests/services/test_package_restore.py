@@ -777,6 +777,66 @@ async def test_step_images_outside_the_lesson_are_refused(db, org, teaching_cour
     assert error.value.code == ("invalid_asset" if place in ("other-format", "nested") else "external_asset")
 
 
+async def test_task_images_survive_roundtrip(db, org, admin_user, teaching_course, draft_storage, monkeypatch):
+    from src.services.courses.transfer import package_verify
+    source, _, lesson, _, task, _, files = teaching_course
+    # The images belong to the lesson and are shown in the following assignment.
+    base = (f"content/orgs/{org.org_uuid}/courses/{source.course_uuid}/activities/{lesson.activity_uuid}"
+            "/dynamic/blocks/imageBlock")
+    shown = [f"{base}/{_uuid('block', number)}/{name}" for number, name in
+             ((91, "screen.png"), (92, "photo.jpeg"), (93, "move.gif"), (94, "small.webp"))]
+    files.update({path: path.encode() for path in shown})
+    text = "\n\n".join(f"![goal](/{path})" for path in shown)
+    assignment = await db.get(Assignment, task.assignment_id)
+    assignment.description = assignment.solution = task.description = text
+    translated = (await db.execute(select(ActivityTranslation).where(
+        ActivityTranslation.activity_id == task.activity_id))).scalar_one()
+    translated.extra = {"assignment": {"description": text},
+                        "tasks": {task.assignment_task_uuid: {"description": text}}}
+    await db.commit()
+
+    package = await _package(db, org, source)
+    assert {digest(files[path]) for path in shown} <= package.assets.keys()
+
+    monkeypatch.setattr(package_assets, "_read_file", lambda key: Path(key).read_bytes())
+    new = await package_verify.restore_package(
+        db, package, org_id=org.id, user_id=admin_user.id, name="Copy", operation_id="test",
+        arguments_sha256="verified", ledger=_ReceiptBook())
+    draft = (await db.execute(select(Course).where(Course.course_uuid == new))).scalar_one()
+    restored = (await db.execute(select(Assignment, Activity).join(
+        Activity, Activity.id == Assignment.activity_id).where(
+        Assignment.course_id == draft.id, Assignment.title == assignment.title))).one()
+    saved_task = (await db.execute(select(AssignmentTask).where(
+        AssignmentTask.assignment_id == restored.Assignment.id, AssignmentTask.order == 0))).scalar_one()
+    extra = (await db.execute(select(ActivityTranslation.extra).where(
+        ActivityTranslation.activity_id == restored.Activity.id))).scalar_one()
+    for saved in (restored.Assignment.description, restored.Assignment.solution, saved_task.description,
+                  extra["assignment"]["description"], extra["tasks"][saved_task.assignment_task_uuid]["description"]):
+        urls = list(package_assets.markdown_images(saved))
+        assert [Path(url[1:]).read_bytes() for url in urls] == [files[path] for path in shown]
+        assert [Path(url).suffix for url in urls] == [".png", ".jpg", ".gif", ".webp"]
+        assert all(f"/courses/{new}/activities/{restored.Activity.activity_uuid}/" in url for url in urls)
+    # The draft can be packaged again.
+    again = await _package(db, org, draft)
+    assert again.assets.keys() == package.assets.keys()
+
+
+@pytest.mark.parametrize("place", ["other-course", "other-activity", "other-format", "nested", "external"])
+async def test_task_images_outside_the_course_are_refused(db, org, teaching_course, place):
+    source, _, lesson, _, task, _, files = teaching_course
+    course = _uuid("course", 99) if place == "other-course" else source.course_uuid
+    activity = _uuid("activity", 99) if place == "other-activity" else lesson.activity_uuid
+    name = {"other-format": "screen.bmp", "nested": "folder/screen.png"}.get(place, "screen.png")
+    path = f"content/orgs/{org.org_uuid}/courses/{course}/activities/{activity}/dynamic/blocks/imageBlock/{_uuid('block', 91)}/{name}"
+    files[path] = b"screen"
+    assignment = await db.get(Assignment, task.assignment_id)
+    assignment.description = f"![goal]({'https://example.org' if place == 'external' else ''}/{path})"
+    await db.commit()
+    with pytest.raises(PackageError) as error:
+        await _package(db, org, source)
+    assert error.value.code == "external_asset"
+
+
 async def test_code_blank_ids_are_scoped_to_task_and_kind(db, org, teaching_course):
     package = await _package(db, org, teaching_course[0])
     task = package.course["chapters"][0]["activities"][2]["assignment"]["tasks"][0]
