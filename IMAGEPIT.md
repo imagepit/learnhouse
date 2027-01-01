@@ -51,6 +51,7 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 学習計画 | グループごとに学習パスの章を日付へ割り当て、受講者のダッシュボードにカレンダーと当日の学習内容を表示 | [#67](https://github.com/imagepit/learnhouse/issues/67) |
 | 計画と振り返り | 日ごとの履修結果を自動で表示し、受講者が書いた計画と振り返りを教育担当者・管理者と共有 | [#68](https://github.com/imagepit/learnhouse/issues/68) |
 | 学習成果レポート | 学習パスの修了率、テキストの読了数、クイズと演習の合格数、日ごとの伸びを、受講者・教育担当者・管理者に同じ数値で表示 | [#69](https://github.com/imagepit/learnhouse/issues/69) |
+| 学習パスの紹介動画 | 学習パスごとにMP4と日本語字幕を登録し、詳細画面で音声付きで再生。一覧はカバー画像のまま | [独自仕様](docs/imagepit/spec.md#学習パスの紹介動画) |
 | 受講者PCでの実行 | Python・TypeScript・Java・Go・Rust・C#の単一ファイルをレッスン、プレイグラウンド、課題の公開テストで実行。練習結果は成績に反映しない | `5be122a8`、#43、#116 |
 | 配備・運用 | Communityイメージの検証とGitOps配備、Driveバックアップ、画像表示とクイズ提出の同時負荷計測 | `f9ebdb51`、`8b72a5eb` |
 

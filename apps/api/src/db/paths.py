@@ -37,6 +37,10 @@ class Path(PathBase, table=True):
     path_uuid: str = Field(default="", index=True)
     slug: Optional[str] = Field(default=None, max_length=100)
     seo: Optional[dict] = Field(default=None, sa_column=Column(JSONB))
+    # IMAGEPIT: file names set by the intro-video endpoints only, so they are
+    # not in PathBase, which PathCreate takes from the client.
+    intro_video: Optional[str] = None
+    intro_video_captions: Optional[str] = None
     # Same shape as a course certification config (certification_name,
     # certification_description, certification_type, certificate_pattern,
     # certificate_instructor, ...), so the existing certificate renderer can
@@ -168,6 +172,8 @@ class PathRead(PathBase):
     path_uuid: str
     slug: Optional[str] = None
     seo: Optional[dict] = None
+    intro_video: Optional[str] = None
+    intro_video_captions: Optional[str] = None
     certificate_config: dict = {}
     creation_date: str
     update_date: str

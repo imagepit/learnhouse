@@ -31,6 +31,7 @@ from src.db.users import AnonymousUser, PublicUser, APITokenUser
 from src.routers.content_files import _security_headers, content_cache_control
 from src.security.auth import get_current_user
 from src.services.courses.activities.access import verify_activity_reader_access_by_uuid
+from src.services.paths.imagepit_intro_video import enforce_path_file_access, is_path_private_file
 from src.security.submission_file_access import (
     enforce_solution_file_access,
     enforce_submission_file_access,
@@ -154,6 +155,8 @@ async def _check_content_access(
     - orgs/{uuid}/courses/{uuid}/{file}                → course metadata (public)
     - orgs/{uuid}/courses/{uuid}/{other}/...           → denied (e.g. SCORM)
     - orgs/{uuid}/podcasts/{uuid}/episodes/{uuid}/...  → check podcast access
+    - orgs/{uuid}/paths/{uuid}/thumbnails/...          → path thumbnail (public)
+    - orgs/{uuid}/paths/{uuid}/{other}/...             → check path access
     - orgs/{uuid}/...                                  → org-level (public)
     """
     parts = split_content_path(file_path)
@@ -210,6 +213,12 @@ async def _check_content_access(
         await _verify_episode_access(
             parts[1], parts[3], parts[5], current_user, db_session, request
         )
+        return False
+
+    # A learning path's introduction video and captions: same gate as the path.
+    # Its thumbnail stays public, like a course's.
+    if is_path_private_file(parts):
+        await enforce_path_file_access(parts, current_user, db_session)
         return False
 
     # Library media content: enforce the media's (folder-aware) access. Closes

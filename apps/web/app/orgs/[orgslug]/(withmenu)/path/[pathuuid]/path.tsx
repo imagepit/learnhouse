@@ -29,6 +29,7 @@ import CertificatePreview from '@components/Dashboard/Pages/Course/EditCourseCer
 import { courseCardThumbnail } from '@components/Objects/Thumbnails/CourseCard'
 import ThumbnailImage from '@components/Objects/Thumbnails/ThumbnailImage'
 import { Chip, buttonClass } from '@components/Dashboard/Shared/DashKit/DashKit'
+import ImagepitPathIntroVideo from '@components/Objects/Paths/ImagepitPathIntroVideo'
 import { PathProgressBar, PathTrack, TRACK_STRIP, nextCourse as findNext, pathShape } from '@components/Objects/Paths/PathTrack'
 import { getUriWithOrg } from '@services/config/config'
 import { getPathThumbnailMediaDirectory } from '@services/media/media'
@@ -112,12 +113,20 @@ function PathView({ path, orgslug }: { path: Path; orgslug: string }) {
       {/* Hero: cover beside the title, then the whole route at a glance */}
       <section className={`${CARD} overflow-hidden`}>
         <div className="p-4 sm:p-6 flex flex-col md:flex-row gap-5 md:gap-6">
-          <ThumbnailImage
-            src={cover}
-            fetchPriority="high"
-            loading="eager"
-            className="w-full md:w-72 lg:w-80 aspect-video rounded-xl ring-1 ring-black/5 shrink-0 object-cover"
-          />
+          {path.intro_video ? (
+            <ImagepitPathIntroVideo
+              path={path}
+              orgUuid={org?.org_uuid}
+              className="w-full md:w-1/2 lg:w-3/5 shrink-0 self-start"
+            />
+          ) : (
+            <ThumbnailImage
+              src={cover}
+              fetchPriority="high"
+              loading="eager"
+              className="w-full md:w-72 lg:w-80 aspect-video rounded-xl ring-1 ring-black/5 shrink-0 object-cover"
+            />
+          )}
           <div className="min-w-0 flex-1 flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400 pt-1">

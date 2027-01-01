@@ -437,6 +437,28 @@
         "STUDY_JOURNAL_CLOSED": "Could not save because the date has changed. Plans can be written until the day is over, and reflections from that day on. Copy what you need, then show what is saved.",
         "STUDY_JOURNAL_OUTSIDE": "Could not save because this day is no longer part of the study schedule."
       }
+    },
+    "path_intro": {
+      "label": "Introduction video for {{name}}",
+      "title": "Introduction video",
+      "description": "Plays on the path's page in place of the cover image. MP4, 16:9, up to 100 MB. Lists keep showing the cover image.",
+      "add": "Add video",
+      "replace": "Replace video",
+      "remove": "Remove video",
+      "remove_confirm": "This deletes the introduction video and its captions. The path's page shows the cover image again.",
+      "captions": "Japanese captions",
+      "captions_hint": "WebVTT (.vtt, UTF-8), so learners can follow without sound. Replacing the video removes its captions.",
+      "captions_add": "Add captions",
+      "captions_replace": "Replace captions",
+      "captions_remove": "Remove captions",
+      "saving": "Saving...",
+      "video_saved": "Introduction video saved",
+      "video_removed": "Introduction video removed",
+      "captions_saved": "Captions saved",
+      "captions_removed": "Captions removed",
+      "invalid_file": "This file can't be used. Choose an MP4 video, or UTF-8 WebVTT (.vtt) captions.",
+      "too_large": "The file is too large. Videos can be up to 100 MB and captions up to 1 MB.",
+      "failed": "Couldn't save. Please try again."
     }
   },
   "imagepit_multiline": {

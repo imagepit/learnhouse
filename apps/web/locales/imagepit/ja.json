@@ -434,6 +434,28 @@
         "STUDY_JOURNAL_CLOSED": "日付が変わったため、保存できませんでした。計画は当日まで、振り返りは当日から記入できます。必要な文章をコピーしてから、保存済みの内容を表示してください。",
         "STUDY_JOURNAL_OUTSIDE": "この日は学習日程の期間に含まれなくなったため、保存できませんでした。"
       }
+    },
+    "path_intro": {
+      "label": "「{{name}}」の紹介動画",
+      "title": "紹介動画",
+      "description": "学習パスのページで、カバー画像の代わりに再生できます。MP4（16:9、100MBまで）。一覧にはカバー画像が表示されます。",
+      "add": "動画を登録",
+      "replace": "動画を差し替え",
+      "remove": "動画を解除",
+      "remove_confirm": "紹介動画と字幕を削除します。学習パスのページにはカバー画像が表示されます。",
+      "captions": "日本語字幕",
+      "captions_hint": "WebVTT（.vtt、UTF-8）。音を出せない受講者も内容を読めます。動画を差し替えると字幕は外れます。",
+      "captions_add": "字幕を登録",
+      "captions_replace": "字幕を差し替え",
+      "captions_remove": "字幕を解除",
+      "saving": "保存中...",
+      "video_saved": "紹介動画を登録しました",
+      "video_removed": "紹介動画を解除しました",
+      "captions_saved": "字幕を登録しました",
+      "captions_removed": "字幕を解除しました",
+      "invalid_file": "このファイルは使えません。動画はMP4、字幕はUTF-8のWebVTT（.vtt）を選んでください。",
+      "too_large": "ファイルが大きすぎます。動画は100MB、字幕は1MBまでです。",
+      "failed": "保存できませんでした。もう一度お試しください。"
     }
   },
   "imagepit_multiline": {
