@@ -18,7 +18,7 @@
 | 確認クイズ | 条件を満たすクイズを1問ずつ表示し、最後に提出。解説と正解は採点・公開条件に従って表示 | `6e3bc7f0`、`7fa4cc14` |
 | 記述式の複数行回答 | 手動採点の短答設問で、講師が複数行の回答欄を選べる | [#54](https://github.com/imagepit/learnhouse/issues/54) |
 | 受講画面の言語 | 日本語と英語で実行例、回答の保存・提出、採点待ち、修了を案内 | [#55](https://github.com/imagepit/learnhouse/issues/55) |
-| 学習運営サービスとの連携 | 計画・振り返り・成果・成績表へのリンク、小見出しの記録の送信、所属・教材・受講・成績の読み取り専用API | [#165](https://github.com/imagepit/learnhouse/issues/165)、[#166](https://github.com/imagepit/learnhouse/issues/166) |
+| 学習運営サービスとの連携 | 計画・振り返り・成果・日程・成績表のタブ内表示、小見出しの記録の送信、所属・教材・受講・成績の読み取り専用API | [#165](https://github.com/imagepit/learnhouse/issues/165)、[#166](https://github.com/imagepit/learnhouse/issues/166)、[#170](https://github.com/imagepit/learnhouse/issues/170) |
 | 受講者向けのコース一覧 | コース一覧とトップページのコース欄には公開中のコースだけを出す。下書きは、作成者にも管理画面だけで見せる。並びは`extra_metadata.catalog_order`の小さい順で、値のないコースは作成日の新しい順に後ろへ続ける | `apps/api/src/services/courses/courses.py`の`published_only` |
 | コースの紹介動画 | 受講者向けのコース詳細では、画面幅に合わせた16対9の枠に紹介動画の全体を表示する。画像と動画を切り替えても枠の高さを保つ | `course.tsx` の `renderMedia` |
 | 受講者に見える相手 | 受講者に氏名が見える相手を、同じグループの人と講師・管理者に限る。ほかのグループの名前も見せない | `apps/api/src/services/usergroups/imagepit_visibility.py` |
@@ -244,14 +244,20 @@ AI採点中にコードの検証が保留になった場合は、採点案を下
 
 ## 学習運営サービスとの連携
 
-| LearnHouseの入口 | 学習運営サービスで開く画面 |
-| --- | --- |
-| 教材と進捗 | 計画があれば「学習計画と振り返り」、受講中の学習パスがあれば「学習の成果」 |
-| グループ詳細 | メンバーを管理できる人に「学習日程」 |
-| グループの進捗、受講者詳細の学習タブ | 受講者ごとの計画、共有された振り返り、成果 |
-| コース管理の成績表タブ | 成績表と企業・開催回別のPDF・CSV |
+次の入口は `LEARNHOUSE_LEARNING_OPS_UPSTREAM` を設定したときだけ表示します。[未設定の場合](architecture.md#学習運営と採点のサービスを使わない構成)は一覧の取得も小見出しの記録の送信も行いません。修了条件の設定は常に使えます。
 
-受講者の画面は、教材と進捗を表示しながら `GET /learning-ops/api/plans` と `GET /learning-ops/api/reports` を並行して呼びます。両方が空のときや、応答がない、HTMLが返るなど一覧を取得できないときはリンクを表示しません。担当者の画面ではリンクを押したときに接続できなければ、その場で案内します。
+| LearnHouseの入口 | 学習運営サービスの表示場所 |
+| --- | --- |
+| 受講者のダッシュボード | 「進捗状況」の隣に、計画があれば「学習計画」、学習パスがあれば「学習成果レポート」 |
+| グループ詳細 | メンバーを管理できる人に「学習日程」タブ（`section=study-plan`） |
+| グループの進捗、受講者詳細の学習タブ | 「学習記録」から開く大きなダイアログに、計画、共有された振り返り、成果 |
+| コース管理の成績表タブ | 修了条件の下に、企業・開催回別のPDF・CSVと成績表。修了条件の保存後に成績表を更新 |
+
+`/trail` は進捗を表示しながら `GET /learning-ops/api/plans` と `GET /learning-ops/api/reports` を並行して呼びます。両方が空のときや一覧を取得できないときは進捗だけを表示します。タブが後から現れても進捗の表示を作り直しません。`?section=plan` で計画、`?section=report` で成果を開けます。指定したタブがなければ進捗を表示します。
+
+計画と成果の枠は最初にどちらかを開いたときに読み込み、進捗に戻っても残します。成果から今日の計画を開くと計画タブに移ります。タブを離れるときや表示言語を変えるときは保存を頼み、保存に失敗したら枠をそのままにします。5秒間返事がなければ、枠を残したままタブだけを切り替えます。グループの日程も、一度開いた枠はタブを替えても残します。
+
+枠が10秒以内に準備できなければ、その場で「もう一度読み込む」を選べます。進捗や修了条件の操作は続けられます。復旧後、ダッシュボードに戻るとタブの一覧を再取得します。
 
 章リーダーは、小見出しを表示した時間が合計10秒になると学習を、「次のセクション」で進むと読了を `POST /learning-ops/api/sections` に送ります。タブを隠している時間は数えません。記録に失敗しても、そのまま読み進めて教材を完了できます。
 
@@ -447,7 +453,7 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `apps/web/components/Objects/RichMarkdown`と`apps/web/styles` | IMAGEPITから取り込んだ教材表現。更新は部品と依存を選んで再取り込み |
 | `apps/api/src/db/courses/assignments.py`と`apps/api/migrations/versions` | Markdownの形式を保持する列とマイグレーション。旧データは`plain`を既定とする |
 | `apps/web/components/Objects/Activities`と課題エディター | 章リーダー、順次クイズ、正解・解説表示条件、ローカル実行UI |
-| `apps/api/src/services/imagepit_learning/`と`apps/web/components/Objects/ImagepitLearningOps.tsx` | 学習運営サービスの読み取り専用APIと画面へのリンク |
+| `apps/api/src/services/imagepit_learning/`と`apps/web/components/Objects/ImagepitLearningOps.tsx` | 学習運営サービスの読み取り専用APIとタブ内の表示 |
 | `apps/api/src/routers/external_activity_images.py`と`apps/api/src/services/media/outline_images.py` | 閲覧権限とアクティビティの画像情報に基づく短命URL発行 |
 | `apps/outline-image-worker` | 変換Workerは別配備。R2と同じCloudflareアカウントに置き、設定とSecretを用意する |
 | `apps/web/app/api/auth` | サーバー側認証で内部APIを使用 |

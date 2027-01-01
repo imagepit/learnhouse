@@ -1,14 +1,17 @@
 'use client'
 
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
 import { useLHSession } from '@components/Contexts/LHSessionContext'
-import { LearningOpsLink } from '@components/Objects/ImagepitLearningOps'
+import { learningOpsEnabled } from '@services/imagepitStudy'
+import ImagepitLearningFrame, { type LearningFrameHandle } from '@components/Objects/ImagepitLearningFrame'
 import { getCompletionPolicy, updateCompletionPolicy } from '@services/courses/courseGradebook'
 import CompletionSettings from './CompletionSettings'
 
 export default function EditCourseGradebook({ courseUuid }: { courseUuid: string }) {
   const { t } = useTranslation()
+  const frame = useRef<LearningFrameHandle>(null)
   const token = useLHSession()?.data?.tokens?.access_token
   const { data, error, isLoading, mutate } = useSWR(
     token ? ['course-completion', courseUuid, token] : null,
@@ -27,14 +30,17 @@ export default function EditCourseGradebook({ courseUuid }: { courseUuid: string
       void mutate()
     } else {
       await mutate(result.policy, { revalidate: false })
+      frame.current?.refresh()
     }
     return result.status
   }
 
   return (
     <section className="space-y-4 p-4 sm:p-8">
-      <LearningOpsLink courseUuid={courseUuid} />
       <CompletionSettings key={courseUuid} policy={data} onSave={saveCompletionPolicy} />
+      {learningOpsEnabled() && (
+        <ImagepitLearningFrame ref={frame} destination={{ courseUuid }} title={t('imagepit.learning.grades')} />
+      )}
     </section>
   )
 }
