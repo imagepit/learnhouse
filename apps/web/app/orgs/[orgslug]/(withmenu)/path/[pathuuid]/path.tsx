@@ -100,8 +100,8 @@ function PathView({ path, orgslug }: { path: Path; orgslug: string }) {
   }, [])
 
   return (
-    <div className="pb-28 lg:pb-10">
-      <div className="pb-4">
+    <div className={`pb-28 lg:pb-10 ${path.intro_video ? 'imagepit-path-with-video' : ''}`}>
+      <div className="pb-4 imagepit-path-crumbs">
         <Breadcrumbs
           items={[
             { label: t('paths.title'), href: getUriWithOrg(orgslug, '/paths'), icon: <Circuitry size={14} /> },
@@ -111,7 +111,7 @@ function PathView({ path, orgslug }: { path: Path; orgslug: string }) {
       </div>
 
       {/* Hero: cover beside the title, then the whole route at a glance */}
-      <section className={`${CARD} overflow-hidden`}>
+      <section className={`${CARD} overflow-hidden imagepit-path-hero`}>
         <div className="p-4 sm:p-6 flex flex-col md:flex-row gap-5 md:gap-6">
           {path.intro_video ? (
             <ImagepitPathIntroVideo
@@ -209,7 +209,7 @@ function PathView({ path, orgslug }: { path: Path; orgslug: string }) {
       {/* Phone CTA bar, above the bottom navigation */}
       {cta.node && (
         <div
-          className={`lg:hidden fixed inset-x-0 px-4 pt-6 pb-3 bg-gradient-to-t from-white via-white/90 to-transparent transition-all duration-300 ease-out ${
+          className={`imagepit-path-cta-bar lg:hidden fixed inset-x-0 px-4 pt-6 pb-3 bg-gradient-to-t from-white via-white/90 to-transparent transition-all duration-300 ease-out ${
             ctaVisible ? 'pointer-events-none translate-y-4 opacity-0' : 'translate-y-0 opacity-100'
           }`}
           style={{ bottom: 'var(--lh-mobile-nav-h)', zIndex: 'var(--z-sticky)' }}

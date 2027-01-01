@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getPathIntroVideoMediaDirectory, getPathThumbnailMediaDirectory } from '@services/media/media'
 import type { Path } from '@services/paths/paths'
+import './imagepit-path-intro-video.css'
 
 /** IMAGEPIT: the captions as a blob URL. A cross-origin <track> can't carry the
  * session cookie that members-only paths need. */
@@ -48,7 +49,7 @@ export default function ImagepitPathIntroVideo({
   if (!path.intro_video) return null
 
   return (
-    <div className={`relative aspect-video overflow-hidden rounded-xl bg-black ring-1 ring-black/5 ${className}`}>
+    <div className={`imagepit-path-intro-video relative aspect-video overflow-hidden rounded-xl bg-black ring-1 ring-black/5 ${className}`}>
       <video
         // A replaced file needs a fresh player, not the old one's position and tracks.
         key={path.intro_video}

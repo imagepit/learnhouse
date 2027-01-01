@@ -1059,7 +1059,7 @@
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/path/[pathuuid]/path.tsx",
       "feature": "学習パスの紹介動画",
       "category": "挙動の変更",
-      "reason": "紹介動画があるとき、カバー画像の代わりに再生できる動画を表示する"
+      "reason": "紹介動画があるとき、カバー画像の代わりに再生できる動画を表示する。横にしたスマートフォンで動画を隠さないよう、配置を変えるためのクラスを付ける"
     },
     {
       "path": "apps/web/components/Dashboard/Pages/Path/EditPathGeneral.tsx",
@@ -1763,6 +1763,10 @@
     },
     {
       "path": "apps/web/components/Objects/Paths/ImagepitPathIntroVideo.tsx",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/web/components/Objects/Paths/imagepit-path-intro-video.css",
       "feature": "学習パスの紹介動画"
     },
     {

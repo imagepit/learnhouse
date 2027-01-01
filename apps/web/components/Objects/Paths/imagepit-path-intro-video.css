@@ -1,0 +1,38 @@
+/* IMAGEPIT: a phone held sideways, on a path with an introduction video. The
+   frame is sized by the height left between the menu and the tab bar, so the
+   whole video and its controls show without scrolling. The breadcrumb moves
+   below it, and the floating CTA steps aside for the one in the progress card. */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1023px) {
+  .imagepit-path-with-video {
+    --gap: 8px;
+    display: flex;
+    flex-direction: column;
+    /* The page's 20px top padding, down to --gap. */
+    margin-top: calc(var(--gap) - 20px);
+  }
+  .imagepit-path-with-video > * {
+    order: 2;
+  }
+  .imagepit-path-with-video > .imagepit-path-hero {
+    order: 0;
+  }
+  .imagepit-path-with-video > .imagepit-path-crumbs {
+    order: 1;
+    padding: 16px 0 0;
+  }
+  .imagepit-path-with-video > .imagepit-path-cta-bar {
+    display: none;
+  }
+  .imagepit-path-with-video > .imagepit-path-hero > :first-child {
+    flex-direction: row;
+    gap: 16px;
+    padding: var(--gap);
+  }
+  .imagepit-path-with-video .imagepit-path-intro-video {
+    /* 60px: the menu. Three gaps: above the card, and above and below the video. */
+    width: min(
+      60%,
+      calc((100svh - 60px - var(--lh-company-bar-h, 0px) - var(--lh-mobile-nav-h) - 3 * var(--gap)) * 16 / 9)
+    );
+  }
+}
