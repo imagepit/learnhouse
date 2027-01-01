@@ -10,7 +10,7 @@
 
 Cloudflare Zero Trustにセルフホスト型のAccessアプリ `LearnHouse` を作り、`learnhouse.image-pit.com` の全パスを保護する。Presentonと同じGoogleの認証方法を選び、許可ルールを `r-takahashi@image-pit.com` の完全一致にする。Accessアプリとポリシーを確認してからIngressを適用する。
 
-```sh
+```bash
 kubectl --context mbp16 apply --dry-run=server -f deploy/k8s/ingress.yaml
 kubectl --context mbp16 apply -f deploy/k8s/ingress.yaml
 ```
@@ -99,14 +99,14 @@ bash run-local-runtime.sh "$LOCAL_IMAGE" --load
 
 Argo CDのApplicationを登録する。 `learnhouse-release` ブランチが存在することを確認してから実行する。
 
-```sh
+```bash
 kubectl --context mbp16 apply --dry-run=server -k deploy/k8s
 kubectl --context mbp16 apply -f deploy/application.yaml
 ```
 
 Applicationが `Synced`、`Healthy` になり、3つのPVCが `Bound` になったことを確認する。
 
-```sh
+```bash
 kubectl --context mbp16 -n argocd get application learnhouse
 kubectl --context mbp16 -n learnhouse get pods,pvc
 kubectl --context mbp16 -n learnhouse get pods \
@@ -115,7 +115,7 @@ kubectl --context mbp16 -n learnhouse get pods \
 
 クラスタ内の応答を確認する場合は、ポートフォワードを開く。
 
-```sh
+```bash
 kubectl --context mbp16 -n learnhouse port-forward --address 127.0.0.1 svc/learnhouse 18032:80
 ```
 
@@ -136,26 +136,26 @@ kubectl --context mbp16 -n learnhouse port-forward --address 127.0.0.1 svc/learn
 1. 良輔が対象組織の管理画面で **Developers → API Access → Create Token** を開く。コース、章、アクティビティの **Create・Read・Update** だけを有効にして、組織のトークンを発行する。登録後の公開操作は、管理画面にログインした編集者が行う。 [IMAGEPITの組織API設定](https://learnhouse.image-pit.com/orgs/imagepit/dash/developers/api)
 2. 取り込みを実行する Mac のログインアカウントで、発行画面に表示されたトークンを Keychain の `learnhouse-outline-import-token` に登録する。末尾の `-w` が開く対話プロンプトへ値を入力する。
 
-```sh
+```bash
 security add-generic-password -a "$(id -un)" -s learnhouse-outline-import-token -w
 ```
 
 3. LearnHouse のポートフォワードを開く。
 
-```sh
+```bash
 kubectl --context mbp16 -n learnhouse port-forward --address 127.0.0.1 svc/learnhouse 18032:80
 ```
 
 4. 別の端末で `LEARNHOUSE_API_URL=http://127.0.0.1:18032` と対象の数値ID `LEARNHOUSE_ORG_ID` を環境変数に設定する。組織スラッグの既定値は `imagepit`。別組織では `--org-slug` も指定する。ラッパーが Keychain のトークンを `LEARNHOUSE_API_TOKEN` として子プロセスへ渡す。
 5. 対象コレクションを読める Outline API トークンを `outline-import-read-token` に登録する。`-w` が開く対話プロンプトにトークンを入力する。許可する API スコープは `documents.info`、`attachments.list`、`attachments.redirect`。ラッパーが `OUTLINE_API_TOKEN` として渡す。`OUTLINE_API_URL` の既定値は `https://outline.itpit.net`。内部経路を使う場合は接続先を指定する。画像が別ユーザーのアップロードなら、アップロード担当者のトークンか、該当コレクションを読める Outline ワークスペース管理者のトークンを使う。章や親文書の作成者・更新者・共同編集者以外の添付を探すときは `--outline-attachment-user` にそのユーザーの UUID を指定する。
 
-```sh
+```bash
 security add-generic-password -a "$(id -un)" -s outline-import-read-token -w
 ```
 
 6. Outline 添付のあるコースを取り込む前に、資格情報ブローカーの `r2-read` で短命トークンの発行を依頼する。出力された `approve_url` を開いてパスキーで承認し、`id` を控える。取り込み1回につき承認は1回。取り込み直しでは新しい承認を使う。
 
-```sh
+```bash
 cf_exec="$HOME/Library/Application Support/credential-broker/bin/cf-exec"
 "$cf_exec" r2-read --request-only --reason 'LearnHouseのOutline原本を読み取り'
 ```
@@ -170,14 +170,14 @@ cf_exec="$HOME/Library/Application Support/credential-broker/bin/cf-exec"
 
 1. Outlineで `outlineCourse` を含む「コース設定」を開き、文書のURLまたはUUIDを `registry` に設定する。ドライランでコース、章、アクティビティ、画像参照の件数を確認する。ドライランにはR2の承認が不要。
 
-```sh
+```bash
 deploy/run-import-outline-course.sh "$registry" --dry-run
 ```
 
 2. 対象コースの編集者に編集停止を伝え、自動処理による書き込みも止める。照合から読み戻しまで、同じコースの取り込みを同時に実行しない。
 3. アクセスを制限した作業領域を用意する。承認済みのR2読み取り依頼IDを `request_id` に設定し、新しい `--out` に取り込む。
 
-```sh
+```bash
 workdir=$(mktemp -d)
 "$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh "$registry" \
   --out "$workdir/course-1"
@@ -187,7 +187,7 @@ workdir=$(mktemp -d)
 
 R2の読み取り権限だけを確認する場合は、既存のオブジェクトキーを `probe_key` に設定し、承認済みトークンでHEADと範囲GETを実行する。
 
-```sh
+```bash
 "$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh --check-r2-object "$probe_key"
 ```
 
@@ -211,7 +211,7 @@ R2の読み取り権限だけを確認する場合は、既存のオブジェク
 
 通常の取り込みと同じ編集停止・R2読み取りの手順で、毎回同じ設定を渡す。ドライランでも全件を照合し、欠落・重複・別コースや別章の課題があれば書き込み前に終了する。
 
-```sh
+```bash
 deploy/run-import-outline-course.sh "$registry" --assignment-links "$links" --dry-run
 "$cf_exec" --request-id "$request_id" -- deploy/run-import-outline-course.sh "$registry" \
   --assignment-links "$links" --out "$workdir/course-linked"
@@ -254,14 +254,14 @@ LearnHouseに保存する本文だけに相対リンクが付く。課題の公�
 
 1. コース設定の登録文書を `registry` に指定する。ドライランの文書数、追加するアクティビティ数、設問形式、対象外理由を確認する。クイズ専用モードはR2の承認を必要としない。
 
-```sh
+```bash
 deploy/run-import-outline-course.sh "$registry" --quizzes-only --dry-run
 ```
 
 2. 取り込みを承認されたら、組織のAPIトークンの権限で、既存のコースの作成・読み取り・更新に加えて `assignments.action_create` を有効にする。対象トークンは組織管理者が `PUT /api/v1/orgs/{org_id}/api-tokens/{token_uuid}` で更新できる。既存の権限は更新時にも指定する。取り込み中は対象コースの編集を止める。
 3. 新しい出力先を指定して確認クイズを取り込む。
 
-```sh
+```bash
 workdir=$(mktemp -d)
 deploy/run-import-outline-course.sh "$registry" --quizzes-only --out "$workdir/quizzes"
 ```
@@ -280,7 +280,7 @@ deploy/run-import-outline-course.sh "$registry" --quizzes-only --out "$workdir/q
 
 1. 対象教材の編集と取り込みを止める。旧台帳をアクセス制限付きの作業領域に退避する。
 
-```sh
+```bash
 migration_dir=$(mktemp -d)
 kubectl --context mbp16 -n learnhouse get configmap learnhouse-outline-image-catalog \
   -o jsonpath='{.data.catalog\.json}' > "$migration_dir/catalog.json"
@@ -288,13 +288,13 @@ kubectl --context mbp16 -n learnhouse get configmap learnhouse-outline-image-cat
 
 2. マージ済みのcheckoutから実行する。LearnHouseのポートフォワードと組織APIトークンを準備し、確認モードで結果の `images` を退避した台帳の行数と照合する。現在の目安は338件。所属、R2キー、MIME型、既存メタデータとの衝突を解消してから次へ進む。 [接続を用意する](#接続を用意する)
 
-```sh
+```bash
 deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/catalog.json"
 ```
 
 3. `--apply` で移行する。アクティビティごとに画像情報を保存し、本文と版を含めて読み戻す。途中で失敗した場合は原因を直し、同じ控えから再実行する。確認モードを再度実行し、全件が検証されて `pending: 0` になったことを確認する。
 
-```sh
+```bash
 deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/catalog.json" --apply
 deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/catalog.json"
 ```
@@ -309,7 +309,7 @@ deploy/run-import-outline-course.sh --migrate-image-catalog "$migration_dir/cata
 
 新APIでの取り込みを始める前に旧版へ戻す場合は、保存した台帳でConfigMapを先に用意する。その後、旧版のイメージと配備設定へ戻す。台帳の控えを取った後に取り込んだ画像は、その控えに含まれないため、旧版での配信に必要な行を確認してから切り戻す。
 
-```sh
+```bash
 kubectl --context mbp16 -n learnhouse create configmap learnhouse-outline-image-catalog \
   --from-file=catalog.json="$migration_dir/catalog.json" --dry-run=client -o yaml |
   kubectl --context mbp16 -n learnhouse apply -f -
