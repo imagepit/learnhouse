@@ -148,7 +148,7 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 | 修了率、コースの状態 | 上流の`PathProgress`と`trailrun`。`paths.py`の`learner_path_progress`が、指定した受講者の結果を返す |
 | テキストの読了 | 分母は学習日程と同じ小見出しの取り出し。分子は`imagepit_study_record`の読了と、履修結果と同じ教材の完了 |
 | クイズと演習の合格 | `user_audit_event`の`assignment_graded`を試行ごとに読んだ結果と、現在の提出 |
-| 課題の状態 | 修了判定と同じ条件。`imagepit_completion.py`の`assignment_states`が、必須でない課題の分も返す |
+| 課題の状態 | 現在の試行の状態。合否の条件は修了判定と同じ。`imagepit_completion.py`の`assignment_states`が、必須でない課題の分も返す。修了判定と違い、再挑戦の前の合格（`imagepit_passed`）は含めない |
 
 本人用の`GET /reports/{path_uuid}`と、担当者・管理者用の`GET /learners/{user_id}/reports/{path_uuid}`は、同じ関数で受講者を基準に集計します。教材を開けるかどうかも受講者の権限で判定するので、だれが読んでも同じ数値になります。教材の本文は返しません。
 
