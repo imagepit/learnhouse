@@ -1,6 +1,7 @@
 // シェル実行系のfence言語。packages/md-react/src/exec-kind.ts の COMMAND_LANGUAGES と同じ集合。
+// "sh" は含めない。ファイルに書くシェルスクリプトとして、他の言語と同じ枠に色を付けて表示する。
 const COMMAND_LANGUAGES = new Set([
-  "bash", "sh", "shell", "shellscript", "zsh", "fish", "console", "terminal",
+  "bash", "shell", "shellscript", "zsh", "fish", "console", "terminal",
   "powershell", "pwsh", "ps1", "cmd", "bat", "batch",
 ]);
 
