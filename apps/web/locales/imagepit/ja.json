@@ -206,14 +206,18 @@
       "cancelled": "取消済み"
     },
     "learning": {
-      "plan": "学習計画と振り返り",
-      "report": "学習の成果",
+      "progress": "進捗状況",
+      "tabs": "ダッシュボードの表示",
+      "plan": "学習計画",
+      "report": "学習成果レポート",
       "schedule": "学習日程",
-      "record": "記録を開く",
-      "openNamed": "{{name}}の学習記録を開く",
-      "heading": "学習の記録",
-      "description": "学習日程、共有された計画と振り返り、学習の成果を確認できます。",
-      "grades": "成績表を開く",
+      "record": "学習記録",
+      "open": "開く",
+      "openNamed": "{{name}}さんの学習記録を開く",
+      "title": "{{name}}さんの学習記録",
+      "description": "学習の予定と履修結果、本人が共有した計画と振り返り、学習成果レポートを確認できます。",
+      "grades": "成績表",
+      "retry": "もう一度読み込む",
       "unavailable": "現在、学習運営サービスを利用できません。"
     }
   },

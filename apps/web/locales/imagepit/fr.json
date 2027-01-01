@@ -183,14 +183,18 @@
       }
     },
     "learning": {
-      "plan": "Plan et bilan",
+      "progress": "Progression",
+      "tabs": "Vues du tableau de bord",
+      "plan": "Plan d’études",
       "report": "Résultats",
       "schedule": "Calendrier",
-      "record": "Voir le suivi",
+      "record": "Suivi de la formation",
+      "open": "Ouvrir",
       "openNamed": "Voir le suivi de {{name}}",
-      "heading": "Suivi de la formation",
+      "title": "Suivi de {{name}}",
       "description": "Consultez le calendrier, les plans et bilans partagés ainsi que les résultats.",
-      "grades": "Ouvrir le relevé de notes",
+      "grades": "Relevé de notes",
+      "retry": "Réessayer",
       "unavailable": "Le service de suivi est momentanément indisponible."
     }
   },

@@ -37,6 +37,38 @@ test('a background enrollment lock replaces the teacher draft with saved require
   await expect(page.getByRole('checkbox', { name: 'Saved', exact: true })).toBeChecked()
 })
 
+test('a pending gradebook refresh is delivered once the frame is ready', { tag: '@imagepit' }, async ({ page }) => {
+  const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD)
+  const course = await createCourse(admin, await getOrg())
+  await page.route('**/courses/*/gradebook/completion', route => route.fulfill({ json: {
+    chapters: [],
+    assignments: [{ title: 'Quiz', assignment_uuid: 'quiz', chapter_id: null }],
+    locked: false,
+    eligible_assignment_uuids: ['quiz'],
+    required_assignment_uuids: route.request().method() === 'PUT' ? ['quiz'] : [],
+  } }))
+  await page.route('**/learning-ops/courses/**', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<output>0</output><script>
+      const output = document.querySelector('output')
+      addEventListener('message', ({origin, source, data}) => {
+        if (origin === location.origin && source === parent && data?.source === 'learnhouse' && data.type === 'refresh') {
+          output.textContent = String(Number(output.textContent) + 1)
+        }
+      })
+    </script>`,
+  }))
+  await page.goto('/dash/courses/course/' + course.course_uuid.replace(/^course_/, '') + '/gradebook')
+  const output = page.frameLocator('iframe[title="Gradebook"]').locator('output')
+  await expect(output).toHaveText('0')
+  await page.getByRole('checkbox', { name: 'Quiz', exact: true }).check()
+  await page.getByRole('button', { name: 'Save completion requirements' }).click()
+  await expect(page.getByText('Completion requirements saved.')).toBeVisible()
+  await expect(output).toHaveText('0')
+  await output.evaluate(() => parent.postMessage({ source: 'learning-ops', type: 'ready' }, location.origin))
+  await expect(output).toHaveText('1')
+})
+
 test.describe('learner completion status', () => {
   test.use({ storageState: STUDENT_STATE })
   const trailUrl = '**/trail/org/*/trail'
@@ -146,12 +178,26 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
 
   const first = await exercise('Automatic exercise', true)
   const last = await exercise('Instructor exercise', false)
+  await teacher.route('**/learning-ops/courses/**', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<output>Loaded</output><script>
+      addEventListener('message', ({origin, source, data}) => {
+        if (origin === location.origin && source === parent && data?.source === 'learnhouse' && data.type === 'refresh') {
+          document.querySelector('output').textContent = 'Refreshed'
+        }
+      })
+      parent.postMessage({ source: 'learning-ops', type: 'ready' }, location.origin)
+    </script>`,
+  }))
   await teacher.goto(gradebook)
+  const grades = teacher.locator('iframe[title="Gradebook"]')
+  await expect(grades.contentFrame().locator('output')).toHaveText('Loaded')
   const choice = teacher.getByRole('checkbox', { name: /Instructor exercise/ })
   await teacher.getByRole('checkbox', { name: /Automatic exercise/ }).check()
   await choice.check()
   await teacher.getByRole('button', { name: 'Save completion requirements' }).click()
   await expect(teacher.getByText('Completion requirements saved.')).toBeVisible()
+  await expect(grades.contentFrame().locator('output')).toHaveText('Refreshed')
   await enroll(token, uuid)
   // Different activities can finish in parallel in separate browser tabs.
   await Promise.all(lessons.slice(0, 2).map(lesson => completeActivity(token, lesson.activity_uuid)))
@@ -174,8 +220,8 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
   await checkRun('pending')
   await teacher.reload()
   await expect(choice).toBeDisabled()
-  const grades = teacher.getByRole('link', { name: 'Open gradebook' })
-  await expect(grades).toHaveAttribute('href', `/learning-ops/courses/${uuid}/gradebook`)
+  await expect(grades).toHaveAttribute('src', `/learning-ops/courses/${uuid}/gradebook?embed=1&lang=en-US`)
+  await expect(grades.contentFrame().locator('output')).toHaveText('Loaded')
   expect((await getUserSubmission(last.id, student.id, admin)).submission_status).toBe('SUBMITTED')
 
   const context = await browser.newContext({ storageState: STUDENT_STATE })

@@ -753,7 +753,7 @@
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/trail/trail.tsx",
       "feature": "必須課題とコースの修了 / 学習運営サービスとの連携",
       "category": "挙動の変更",
-      "reason": "一覧に戻ったときの受講履歴更新と取得失敗時の集計を修正。計画と成果のリンクを表示"
+      "reason": "一覧に戻ったときの受講履歴更新と取得失敗時の集計を修正。計画と成果をタブに表示"
     },
     {
       "path": "apps/web/components/Pages/Trail/MyCourses.tsx",
@@ -783,13 +783,13 @@
       "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/GroupDetail.tsx",
       "feature": "学習運営サービスとの連携",
       "category": "差し込み口",
-      "reason": "メンバーを管理できる人に学習日程へのリンクを表示"
+      "reason": "メンバーを管理できる人に学習日程のタブを表示"
     },
     {
       "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/tabs/ProgressTab.tsx",
       "feature": "学習運営サービスとの連携 / グループの進捗CSV",
       "category": "差し込み口",
-      "reason": "受講者の行に学習記録を開くリンクを追加。CSVを応答のヘッダーにある名前で保存"
+      "reason": "受講者の行に学習記録を開くボタンを追加。CSVを応答のヘッダーにある名前で保存"
     },
     {
       "path": "apps/api/src/routers/usergroups_manage.py",
@@ -807,7 +807,7 @@
       "path": "apps/web/components/Dashboard/Pages/Users/UserPanel/tabs/LearningTab.tsx",
       "feature": "学習運営サービスとの連携",
       "category": "差し込み口",
-      "reason": "メンバー詳細に学習記録を開くリンクを追加"
+      "reason": "メンバー詳細に学習記録を開くボタンを追加"
     },
     {
       "path": "apps/api/src/services/courses/activities/collab.py",
@@ -1603,6 +1603,14 @@
     },
     {
       "path": "apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/web/tests/imagepit-learning-frame.test.mjs",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/web/components/Objects/ImagepitLearningFrame.tsx",
       "feature": "学習運営サービスとの連携"
     },
     {

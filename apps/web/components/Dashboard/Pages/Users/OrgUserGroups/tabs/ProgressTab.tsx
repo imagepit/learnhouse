@@ -8,7 +8,7 @@ import { Button, Chip, EmptyState, SectionCard, StatCard } from '@components/Das
 import { getAPIUrl } from '@services/config/config'
 import { PersonCell, RowSkeleton } from '../../usersUi'
 import { formatDate, personName, ugKeys, useUG, type GroupDetail } from '../groupsApi'
-import { LearningOpsLink } from '@components/Objects/ImagepitLearningOps'
+import { LearnerStudyView } from '@components/Objects/ImagepitLearningOps'
 import { downloadName } from '@/lib/imagepitDownloadName'
 
 export default function ProgressTab({ group }: { group: GroupDetail }) {
@@ -147,7 +147,7 @@ export default function ProgressTab({ group }: { group: GroupDetail }) {
                 </span>
                 {m.at_risk ? <Chip tone="amber">{t('groups.progress.at_risk_chip')}</Chip> : <Chip tone="emerald">{t('groups.progress.on_track')}</Chip>}
                 {/* IMAGEPIT: 受講者の計画と、共有された振り返りを開く */}
-                <LearningOpsLink learnerId={m.id} name={personName(m)} compact />
+                <LearnerStudyView learnerId={m.id} name={personName(m)} compact />
               </li>
             ))}
           </ul>

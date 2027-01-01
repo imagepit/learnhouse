@@ -206,14 +206,18 @@
       "cancelled": "Cancelled"
     },
     "learning": {
-      "plan": "Study plan and reflection",
+      "progress": "Progress",
+      "tabs": "Dashboard views",
+      "plan": "Study plan",
       "report": "Learning results",
       "schedule": "Study schedule",
-      "record": "Open record",
+      "record": "Learning record",
+      "open": "Open",
       "openNamed": "Open the learning record of {{name}}",
-      "heading": "Learning record",
-      "description": "Review the schedule, shared plans and reflections, and learning results.",
-      "grades": "Open gradebook",
+      "title": "Learning record of {{name}}",
+      "description": "The study schedule and its results, the plans and reflections the learner has shared, and their learning results.",
+      "grades": "Gradebook",
+      "retry": "Reload",
       "unavailable": "The learning service is currently unavailable."
     }
   },

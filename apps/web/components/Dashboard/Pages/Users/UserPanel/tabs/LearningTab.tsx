@@ -19,7 +19,7 @@ import { getCourseThumbnailMediaDirectory } from '@services/media/media'
 import { unenrollMember, type MemberCourse, type MemberSummary } from '@services/organizations/memberPanel'
 import { ListSkeleton, P, PanelSection, ProgressBar, QuietEmpty, dateOnly } from '../panelUi'
 import { useInvalidateMember, usePanelAuth } from '../panelState'
-import { LearningOpsLink } from '@components/Objects/ImagepitLearningOps'
+import { LearnerStudyView } from '@components/Objects/ImagepitLearningOps'
 
 export default function LearningTab({
   userId,
@@ -58,8 +58,8 @@ export default function LearningTab({
       {/* IMAGEPIT: 受講者の計画と、共有された振り返りを開く */}
       {canManage && (
         <PanelSection
-          title={t('imagepit.learning.heading')}
-          end={<LearningOpsLink learnerId={userId} name={name} />}
+          title={t('imagepit.learning.record')}
+          end={<LearnerStudyView learnerId={userId} name={name} />}
         >
           <p className="text-sm text-neutral-500">{t('imagepit.learning.description')}</p>
         </PanelSection>
