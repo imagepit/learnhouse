@@ -70,6 +70,18 @@ bunx playwright test features/assignments         # one feature
 bunx playwright test 06-manual-grading            # one spec by name
 ```
 
+### 採点サービスを使った穴埋めの検証
+
+[隔離環境での検証](../../deploy/README.md#隔離環境での検証)に従って試験用の中継と証明書を用意します。ローカルにある採点サービスのイメージを `E2E_EXERCISE_GRADING_IMAGE` に指定します。
+
+```bash
+E2E_CODE_BLANKS_LIVE=1 E2E_EXERCISE_GRADING_IMAGE="$LOCAL_GRADING_IMAGE" \
+  E2E_CODE_BLANKS_BUNDLE="$TEST_BUNDLE" E2E_CODE_BLANKS_TUNNEL_PORT="$TEST_PORT" \
+  bash run-local-runtime.sh "$LOCAL_IMAGE" code-blanks.spec.ts
+```
+
+この試験ではLearnHouse、PostgreSQL、採点サービスを起動します。RedisとTCP中継はLearnHouseのコンテナ内で動きます。鍵は毎回生成し、証明書は採点サービスだけに渡します。試験中は採点サービスから中継への経路だけを切断し、採点待ち、復旧後の講師による確定、新しい提出の自動採点を確認します。
+
 ### Configuration (env)
 
 | Var | Default | Purpose |
