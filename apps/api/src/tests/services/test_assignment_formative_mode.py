@@ -242,10 +242,12 @@ class TestStudentMaySeeSolution:
         await db.commit()
         assert await _student_may_see_solution(regular_user, a, db) is True
 
-    async def test_graded_assignment_withholds_while_a_retry_remains(
-        self, db, org, course, chapter, activity, regular_user
+    @pytest.mark.parametrize("max_retries", [0, 2], ids=["unlimited", "1 of 2"])
+    @pytest.mark.parametrize("reveal", [SolutionRevealEnum.AFTER_GRADING, SolutionRevealEnum.ON_SUBMISSION])
+    async def test_each_graded_attempt_unlocks_while_retries_remain(
+        self, db, org, course, chapter, activity, regular_user, reveal, max_retries
     ):
-        """Reading the corrigé then retrying would be a free full mark."""
+        """Sealed until the grade, open after it, sealed again by the retry."""
         a = await _make_formative(
             db,
             org,
@@ -253,20 +255,21 @@ class TestStudentMaySeeSolution:
             chapter,
             activity,
             ungraded=False,
-            reveal=SolutionRevealEnum.AFTER_GRADING,
+            reveal=reveal,
             allow_retries=True,
-            max_retries=2,
+            max_retries=max_retries,
         )
         sub = await _make_submission(
-            db, a, regular_user, AssignmentUserSubmissionStatus.GRADED, attempt=1
+            db, a, regular_user, AssignmentUserSubmissionStatus.SUBMITTED, attempt=1
         )
-        assert await _student_may_see_solution(regular_user, a, db) is False
-
-        # Attempt cap reached: nothing left to game, so it unlocks.
-        sub.attempt_number = 2
-        db.add(sub)
-        await db.commit()
-        assert await _student_may_see_solution(regular_user, a, db) is True
+        for status, visible in [
+            (AssignmentUserSubmissionStatus.SUBMITTED, False),
+            (AssignmentUserSubmissionStatus.GRADED, True),
+            (AssignmentUserSubmissionStatus.PENDING, False),
+        ]:
+            sub.submission_status = status
+            await db.commit()
+            assert await _student_may_see_solution(regular_user, a, db) is visible
 
     async def test_formative_assignment_ignores_the_retry_guard(
         self, db, org, course, chapter, activity, regular_user

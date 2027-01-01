@@ -57,7 +57,7 @@
       "path": "apps/api/src/services/courses/certifications.py",
       "feature": "TypeScriptのコード穴埋め課題 / 必須課題とコースの修了",
       "category": "挙動の変更",
-      "reason": "版付き課題では確定時に保存した判定を修了条件に使う。修了状態を同期し、証明書の追加条件を維持"
+      "reason": "版付き課題では確定時に保存した判定を修了条件に使う。修了状態を同期し、証明書の追加条件を維持。再挑戦の前に合格した課題を合格として数える"
     },
     {
       "path": "apps/api/src/tests/services/test_audit_answers.py",
@@ -145,9 +145,9 @@
     },
     {
       "path": "apps/api/src/db/courses/assignments.py",
-      "feature": "教材向けリッチMarkdown / TypeScriptのコード穴埋め課題",
+      "feature": "教材向けリッチMarkdown / TypeScriptのコード穴埋め課題 / 必須課題とコースの修了",
       "category": "挙動の変更",
-      "reason": "課題のMarkdown形式と版付き提出の確定成績を保存する"
+      "reason": "課題のMarkdown形式、版付き提出の確定成績、再挑戦の前に合格したことを保存する"
     },
     {
       "path": "apps/api/src/router.py",
@@ -183,7 +183,7 @@
       "path": "apps/api/src/services/courses/activities/assignments.py",
       "feature": "確認クイズ / TypeScriptのコード穴埋め課題 / 必須課題とコースの修了 / 教材向けリッチMarkdown",
       "category": "挙動の変更",
-      "reason": "採点後の解説開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う。必須課題の保護と提出・採点・再挑戦時の再判定を接続"
+      "reason": "採点のたびの正解と解説の開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う。必須課題の保護と提出・採点・再挑戦時の再判定を接続。合格した課題の再挑戦では完了と修了証を残す"
     },
     {
       "path": "apps/api/src/services/courses/activities/versioning.py",
@@ -249,7 +249,19 @@
       "path": "apps/api/src/tests/services/test_assignment_formative_mode.py",
       "feature": "確認クイズ",
       "category": "挙動の変更",
-      "reason": "確認クイズ採点モードのテストを追加"
+      "reason": "採点のたびに解説を表示することを検証"
+    },
+    {
+      "path": "apps/api/src/tests/routers/test_assignments_retry.py",
+      "feature": "必須課題とコースの修了",
+      "category": "挙動の変更",
+      "reason": "完了と修了証の取り消しを、合格していない課題の再挑戦で検証"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_reveal_answer_key_edge.py",
+      "feature": "確認クイズ",
+      "category": "挙動の変更",
+      "reason": "再挑戦の回数が残っていても採点のたびに正解を表示することを検証"
     },
     {
       "path": "apps/api/uv.lock",
@@ -1572,6 +1584,10 @@
     {
       "path": "apps/api/src/db/imagepit_packages.py",
       "feature": "教材パッケージ"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_retry_keeps_pass.py",
+      "feature": "必須課題とコースの修了"
     },
     {
       "path": "apps/api/migrations/versions/imagepit_packages.py",

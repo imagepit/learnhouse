@@ -187,6 +187,18 @@ def _reason(assignment: Assignment, maximum: int, sub: Submission | None) -> Com
         return "unavailable"
 
 
+async def keep_pass(db: AsyncSession, assignment: Assignment, sub: Submission) -> bool:
+    """Call before an attempt is reset. Once passed, the assignment stays passed
+    however the later attempts end, until a teacher deletes the submission."""
+    if not sub.imagepit_passed and not assignment.ungraded:
+        maximum = (await db.execute(
+            select(func.coalesce(func.sum(AssignmentTask.max_grade_value), 0))
+            .where(AssignmentTask.assignment_id == assignment.id)
+        )).scalar_one()
+        sub.imagepit_passed = _reason(assignment, maximum, sub) is None
+    return sub.imagepit_passed
+
+
 async def _current_submissions(
     db: AsyncSession, assignment_ids: Iterable[int], user_ids: Iterable[int],
 ) -> dict[Pair, Submission]:
@@ -272,7 +284,8 @@ async def completion_results(db: AsyncSession, pairs: Iterable[Pair]) -> dict[Pa
             reason = "unavailable"
             if entry:
                 assignment, maximum = entry
-                reason = _reason(assignment, maximum, current.get((assignment.id, uid)))
+                sub = current.get((assignment.id, uid))
+                reason = None if sub and sub.imagepit_passed else _reason(assignment, maximum, sub)
             if reason and reason not in reasons:
                 reasons.append(reason)
         results[pair] = CompletionResult(completed=not reasons, reasons=reasons)

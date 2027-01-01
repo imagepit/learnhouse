@@ -262,14 +262,14 @@ def _passed(work: Work | None, submission, reason: str | None) -> tuple[bool, da
 
     The log tells how each attempt was last graded. The submission holds the
     latest attempt, graded or not: once graded, it speaks for that attempt, so
-    old work without a log counts too.
+    old work without a log counts too. It also remembers a pass before a retry.
     """
     attempts = {number: (item.passed, item.passed_on) for number, item in work.attempts.items()} if work else {}
     if reason in (None, "failed"):
         number = submission.attempt_number or 1
         attempts[number] = (reason is None, attempts.get(number, (False, None))[1])
     passes = [day for passed, day in attempts.values() if passed]
-    return bool(passes), min((day for day in passes if day), default=None)
+    return bool(passes) or bool(submission and submission.imagepit_passed), min((day for day in passes if day), default=None)
 
 
 async def _sections_read(db: AsyncSession, user_id: int, org_id: int) -> dict[tuple[str, str], date]:

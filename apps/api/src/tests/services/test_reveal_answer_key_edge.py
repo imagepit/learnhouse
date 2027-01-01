@@ -2,10 +2,9 @@
 Tests for ``_student_may_see_answer_key``, the gate that decides whether a
 student receives the correct-answer key in the task GET payload.
 
-Covers the base contract (opt-in + own submission GRADED + PublicUser) and the
-M5 fix: while the student can still RETRY, revealing the key is a trivial 100%
-bypass (read the answers, hit "Try again", resubmit for full marks). Reveal is
-therefore suppressed until no retry attempt remains.
+Covers the base contract (opt-in + own submission GRADED + PublicUser). Every
+graded attempt reveals the key, also while the student can still RETRY; starting
+the next attempt closes it again.
 """
 
 from datetime import datetime
@@ -105,21 +104,21 @@ class TestStudentMaySeeAnswerKey:
         assert await _student_may_see_answer_key(regular_user, a, db) is True
 
     @pytest.mark.asyncio
-    async def test_unlimited_retries_never_reveals(self, db, org, course, chapter, activity, regular_user):
-        # max_retries=0 with allow_retries means unlimited attempts → always
-        # another chance to resubmit → reveal must stay suppressed.
+    @pytest.mark.parametrize("max_retries", [0, 3], ids=["unlimited", "1 of 3"])
+    async def test_each_graded_attempt_reveals_while_retries_remain(
+        self, db, org, course, chapter, activity, regular_user, max_retries
+    ):
         a = await _make(
             db, org, course, chapter, activity, regular_user,
-            allow_retries=True, max_retries=0,
+            allow_retries=True, max_retries=max_retries,
         )
-        assert await _student_may_see_answer_key(regular_user, a, db) is False
+        assert await _student_may_see_answer_key(regular_user, a, db) is True
 
     @pytest.mark.asyncio
-    async def test_bounded_retries_remaining_does_not_reveal(self, db, org, course, chapter, activity, regular_user):
-        # attempt 1 of 3 → retries remain → suppressed.
+    async def test_a_started_retry_closes_the_key(self, db, org, course, chapter, activity, regular_user):
         a = await _make(
-            db, org, course, chapter, activity, regular_user,
-            allow_retries=True, max_retries=3, attempt_number=1,
+            db, org, course, chapter, activity, regular_user, allow_retries=True,
+            attempt_number=2, status=AssignmentUserSubmissionStatus.PENDING,
         )
         assert await _student_may_see_answer_key(regular_user, a, db) is False
 

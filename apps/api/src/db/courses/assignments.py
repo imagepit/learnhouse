@@ -1,7 +1,7 @@
 import json
 from typing import Optional, Dict, Literal
 from pydantic import field_validator
-from sqlalchemy import JSON, Column, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import JSON, Column, ForeignKey, Index, String, UniqueConstraint, false
 from sqlmodel import Field, SQLModel
 from enum import Enum
 
@@ -590,6 +590,8 @@ class AssignmentUserSubmission(AssignmentUserSubmissionBase, table=True):
     grade: int
     overall_feedback: Optional[str] = None
     grade_snapshot: Optional[Dict] = Field(default=None, sa_column=Column(JSON))
+    # Set when a passed attempt is taken again, so the pass outlives the reset.
+    imagepit_passed: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
     attempt_number: int = 1
     user_id: int = Field(
         sa_column=Column("user_id", ForeignKey("user.id", ondelete="CASCADE"))

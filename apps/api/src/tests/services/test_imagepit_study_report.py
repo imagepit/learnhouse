@@ -295,6 +295,12 @@ async def test_old_records_count_without_a_rise_in_the_chart(api, db, taking):  
     assert (growth(body, "sections"), growth(body, "quizzes")) == ({"before": 2}, {"before": 1})
     assert work(body)["理解度クイズ"] == ("quiz", "passed", True, None)
     assert {item["read_on"] for item in lessons(body)["計画の教材"]["sections"]} == {None}
+    # Taking it again leaves the submission as the only trace of the pass.
+    await db.execute(update(AssignmentUserSubmission).values(imagepit_passed=True))
+    await hand_in(db, 212, "PENDING", attempt=2)
+    body = await read_report(api)
+    assert (counts(body)[1], growth(body, "quizzes"), body["retaking"]) == ((1, 1), {"before": 1}, 1)
+    assert work(body)["理解度クイズ"] == ("quiz", "retrying", True, None)
 
 
 # ── the path ────────────────────────────────────────────────────────────
@@ -314,7 +320,7 @@ async def test_the_percentage_is_the_one_of_the_path(api, db, taking, people, mo
     await grade(db, 212, ago(1), 80)
     await grade(db, 213, ago(1), 80)
     assert await shown() == (50, "completed")
-    # A retry reopens the assignment, and with it the course.
+    # An assignment that is open again takes the course with it.
     await hand_in(db, 212, "PENDING", attempt=2)
     await db.execute(update(TrailStep).where(TrailStep.activity_id == 212).values(complete=False))
     await db.execute(update(TrailRun).where(TrailRun.course_id == 1).values(status=StatusEnum.STATUS_PAUSED))

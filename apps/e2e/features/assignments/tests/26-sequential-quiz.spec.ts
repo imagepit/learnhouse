@@ -1,5 +1,5 @@
 import { test, expect } from '../../../core/fixtures'
-import { req } from '../../../core/client'
+import { login, req } from '../../../core/client'
 import { STUDENT_STATE } from '../../../core/sharedAuth'
 import { setupScenario } from '../scenario'
 import { AssignmentPage } from '../pages/student'
@@ -149,6 +149,59 @@ test('reveals quiz navigation after answering, supports review, and grades once 
   await expect(page.getByText('Deadline passed', { exact: true }).first()).toBeVisible()
   await expect(next).toBeHidden()
   await expect(page.getByRole('radio', { name: /Option a/ })).toBeDisabled()
+})
+
+test('shows the answers after every attempt and keeps the pass through a failed retry', async ({ page }, info) => {
+  const s = await setupScenario('retry-after-pass', {
+    courseName: 'Retry after pass course',
+    assignmentTitle: 'Unlimited quiz',
+    autoGrading: true,
+    allowRetries: true,
+    maxRetries: 0,
+    solution: 'Why option a is right.',
+    solutionReveal: 'AFTER_GRADING',
+    tasks: [{
+      title: 'Quiz',
+      assignment_type: 'QUIZ',
+      contents: {
+        questions: [{
+          questionUUID: 'question-0',
+          questionText: 'Which option is right?',
+          response_type: 'single',
+          options: ['a', 'b'].map((optionUUID) => ({
+            optionUUID, text: `Option ${optionUUID}`, assigned_right_answer: optionUUID === 'a',
+          })),
+        }],
+      },
+    }],
+  })
+  const view = new AssignmentPage(page)
+  const correct = page.getByText('Correct', { exact: true })
+  const solution = page.getByText('Why option a is right.', { exact: true })
+  const status = async () => {
+    const trail = await req<any>(
+      'GET', `/trail/org/${s.org.id}/trail`, await login(s.student.email, s.student.password),
+    )
+    const run = trail.runs.find((item: any) => item.course.course_uuid === s.seeded.courseUuid)
+    return { status: run.status, done: run.steps.filter((step: any) => step.complete).length }
+  }
+  const finished = { status: 'STATUS_COMPLETED', done: 1 }
+
+  await view.open(s.bareCourseUuid, s.bareActivityUuid)
+  for (const [answer, grade] of [['A', 100], ['B', 0]] as const) {
+    await expect(correct).toHaveCount(0)
+    await expect(solution).toHaveCount(0)
+    await view.answerQuiz(answer)
+    await view.saveProgress()
+    await view.submitForGrading()
+    await view.expectGraded(grade)
+    await expect(correct.first()).toBeVisible()
+    await expect(solution).toBeVisible()
+    expect(await status()).toEqual(finished)
+    await info.attach(`graded-${grade}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+    await view.retry()
+    expect(await status()).toEqual(finished)
+  }
 })
 
 test('imports one confirmation quiz and unlocks feedback after each completed attempt', async ({ page }) => {

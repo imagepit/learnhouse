@@ -164,10 +164,6 @@ async def test_feedback_belongs_to_the_graded_attempt(db, course, regular_user, 
     await db.flush()
     assert await visible(regular_user) == (True, True)
     assert await visible(admin_user) == (False, False)
-    activity.extra_metadata = None
-    await db.flush()
-    assert await visible(regular_user) == (False, False)
-    activity.extra_metadata = binding
     submission.submission_status = AssignmentUserSubmissionStatus.PENDING
     await db.flush()
     assert await visible(regular_user) == (False, False)
