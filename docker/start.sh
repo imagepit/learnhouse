@@ -5,12 +5,14 @@ configure_learning_ops() {
     conf=/etc/nginx/learning-ops.conf
     : > "$conf" || return 1
     upstream=$LEARNHOUSE_LEARNING_OPS_UPSTREAM
+    unset NEXT_PUBLIC_LEARNING_OPS_ENABLED
     [ -n "$upstream" ] || return 0
     case "$upstream" in
         *[!a-zA-Z0-9.:-]*) return 1 ;;
     esac
     printf '%s\n' "$upstream" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9.-]*:[1-9][0-9]{0,4}$' || return 1
     [ "${upstream##*:}" -le 65535 ] || return 1
+    export NEXT_PUBLIC_LEARNING_OPS_ENABLED=true
     resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ {print $2; exit}
                     $1 == "nameserver" && $2 ~ /^[a-fA-F0-9:]+$/ {print "[" $2 "]"; exit}' /etc/resolv.conf)
     cat > "$conf" <<EOF
@@ -23,7 +25,7 @@ location ^~ /learning-ops/ {
     resolver_timeout 2s;
     set \$learning_ops $upstream;
     proxy_pass http://\$learning_ops;
-    proxy_set_header Host \$host;
+    proxy_set_header Host \$http_host;
     proxy_set_header X-Forwarded-Host \$lh_forwarded_host;
     proxy_set_header X-Real-IP \$remote_addr;
     proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;

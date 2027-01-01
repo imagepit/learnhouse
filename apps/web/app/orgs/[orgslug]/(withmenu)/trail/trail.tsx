@@ -119,32 +119,34 @@ function Trail(params: any) {
       <GeneralWrapperStyled>
         <ListShortcuts />
         <StudyTabs userId={user?.id}>
-          <div className="space-y-10 sm:space-y-14 pt-2 pb-16">
-            <TrailOverview firstName={user?.first_name || user?.username} stats={stats} />
+        {/* Compact first screen: greeting + numbers, then the courses,
+            then assignments beside the activity graph. */}
+        <div className="space-y-10 sm:space-y-14 pt-2 pb-16">
+          <TrailOverview firstName={user?.first_name || user?.username} stats={stats} />
 
-            <MyCourses
-              orgslug={orgslug}
-              orgId={orgID}
-              accessToken={access_token}
-              summaries={summaries}
-              nextByCourse={nextByCourse}
-              trailUnavailable={trailUnavailable}
-              onRefresh={() => void refetch()}
-              loading={!trail && !trailUnavailable}
-            />
+          <MyCourses
+            orgslug={orgslug}
+            orgId={orgID}
+            accessToken={access_token}
+            summaries={summaries}
+            nextByCourse={nextByCourse}
+            trailUnavailable={trailUnavailable}
+            onRefresh={() => void refetch()}
+            loading={!trail && !trailUnavailable}
+          />
 
-            {(showAssignments || (trail && summaries.length > 0)) && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-start">
-                {showAssignments && (
-                  <MyAssignments items={myAssignments} loading={assignmentsPending} orgslug={orgslug} />
-                )}
-                {trail && summaries.length > 0 && <ActivityHeatmap byDay={byDay} streak={streak} />}
-              </div>
-            )}
+          {(showAssignments || (trail && summaries.length > 0)) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-start">
+              {showAssignments && (
+                <MyAssignments items={myAssignments} loading={assignmentsPending} orgslug={orgslug} />
+              )}
+              {trail && summaries.length > 0 && <ActivityHeatmap byDay={byDay} streak={streak} />}
+            </div>
+          )}
 
-            <UserPaths orgslug={orgslug} />
-            <UserCertificates orgslug={orgslug} badges={badgeList} />
-          </div>
+          <UserPaths orgslug={orgslug} />
+          <UserCertificates orgslug={orgslug} badges={badgeList} />
+        </div>
         </StudyTabs>
       </GeneralWrapperStyled>
     </FeatureGate>

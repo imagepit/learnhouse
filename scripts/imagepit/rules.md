@@ -132,8 +132,9 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-177 | 読み取り用APIの小見出しの識別子は章リーダーと一致させる。 | docs/imagepit/spec.md § 学習運営サービスとの連携 | `apps/api/src/tests/services/test_imagepit_learning.py::test_section_ids_match_the_reader`<br>`apps/api/src/tests/services/test_imagepit_learning.py::test_postgres_reads_heading_nodes_only` |
 | LH-178 | 成績の読み取りでは最新の試行を使い、未採点と採点済みの0点を区別する。 | docs/imagepit/spec.md § 学習運営サービスとの連携 | `apps/api/src/tests/services/test_imagepit_learning.py::test_latest_grade_and_pending_work` |
 | LH-179 | 計画と成果は同じ枠で切り替え、進捗に戻っても入力を残す。タブや表示言語の変更前に保存し、失敗なら離れず、5秒間返事がなければ枠を残してタブだけを替える。 | docs/imagepit/spec.md § 学習運営サービスとの連携 | `apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts::one frame keeps notes, saves before leaving and follows the selected section`<br>`apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts::deep links respect availability and language changes save before reloading`<br>`apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts::a language change keeps the draft when the frame does not answer` |
-| LH-180 | 枠の高さを中身に合わせ、固定メニューとスクロール領域で隠れる部分を除いた範囲を伝える。同じオリジンの対象の枠とだけやり取りする。 | docs/imagepit/architecture.md § 学習運営サービスを表示する枠 | `apps/web/tests/imagepit-learning-frame.test.mjs::the visible range excludes navigation and every clipping ancestor`<br>`apps/web/tests/imagepit-learning-frame.test.mjs::a frame outside the scroll area has an empty range at its nearest edge`<br>`apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts::the frame tracks the visible area below the header and ignores unrelated messages` |
+| LH-180 | 枠の高さを中身に合わせ、固定メニューとスクロール領域で隠れる部分を除いた範囲と親の画面幅を伝える。同じオリジンの対象の枠とだけやり取りする。 | docs/imagepit/architecture.md § 学習運営サービスを表示する枠 | `apps/web/tests/imagepit-learning-frame.test.mjs::the visible range excludes navigation and every clipping ancestor`<br>`apps/web/tests/imagepit-learning-frame.test.mjs::a frame outside the scroll area has an empty range at its nearest edge`<br>`apps/web/tests/imagepit-learning-frame.test.mjs::the parent width can change while the visible vertical range stays the same`<br>`apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts::the frame tracks the visible area below the header and ignores unrelated messages` |
 | LH-181 | メンバーを管理できる人に学習日程のタブを表示し、切り替えても枠を残す。グループの進捗と受講者詳細から学習記録をダイアログで開く。 | docs/imagepit/spec.md § 学習運営サービスとの連携 | `apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts::the schedule stays mounted and the learning record opens in a full dialog` |
+| LH-182 | 学習運営と採点の接続先が未設定なら、学習運営の入口も通信もなく、受講・確認クイズ・講師による採点と修了・進捗の表示ができる。 | docs/imagepit/architecture.md § 学習運営と採点のサービスを使わない構成 | `apps/web/tests/imagepit-learning-frame.test.mjs::only the enabled runtime flag turns on learning operations`<br>`apps/e2e/features/assignments/tests/imagepit-standalone.spec.ts::without external services a learner completes a lesson, quiz and teacher-graded exercise without learning requests` |
 
 ## 試験とCIの対応
 
@@ -146,6 +147,7 @@ CIは `ci:ワークフローのパス::ジョブのID` で書く。フォルダ�
 | `apps/web/tests/` | `ci:.github/workflows/imagepit-ci.yml::web` |
 | `apps/e2e/features/assignments/tests/local-runtime.spec.ts` | `ci:.github/workflows/imagepit-ci.yml::local-runtime` |
 | `apps/e2e/features/assignments/tests/lesson-exec-pair.spec.ts` | `ci:.github/workflows/imagepit-ci.yml::local-runtime` |
+| `apps/e2e/features/assignments/tests/imagepit-standalone.spec.ts` | `ci:.github/workflows/imagepit-ci.yml::local-runtime` |
 | `apps/e2e/features/assignments/tests/code-blanks.spec.ts` | `ci:.github/workflows/imagepit-ci.yml::local-runtime` |
 
 次の試験は、このリポジトリのコードを確かめるCIがないので、対応を書かない。

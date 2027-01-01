@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarBlank, ChartBar, ChartLineUp, NotePencil } from '@phosphor-icons/react'
 import { Button, Modal, SubTabs, useSubTab } from '@/design'
-import { studyTabs, type StudySection } from '@services/imagepitStudy'
+import { learningOpsEnabled, studyTabs, type StudySection } from '@services/imagepitStudy'
 import ImagepitLearningFrame, { type LearningFrameHandle } from './ImagepitLearningFrame'
 
 type Tab = 'progress' | StudySection
@@ -16,7 +16,7 @@ export function StudyTabs({ userId, children }: { userId?: number; children: Rea
   const { data } = useQuery({
     queryKey: ['learning-ops', userId],
     queryFn: studyTabs,
-    enabled: !!userId,
+    enabled: !!userId && learningOpsEnabled(),
     retry: false,
     gcTime: 0,
     staleTime: 30_000,
@@ -76,7 +76,6 @@ export function StudyTabs({ userId, children }: { userId?: number; children: Rea
 export function LearnerStudyView({ learnerId, name, compact }: { learnerId: number; name: string; compact?: boolean }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  // 大画面では左右の余白を含め、記録を2列で表示できる幅を確保する。
   const title = t('imagepit.learning.title', { name })
   return (
     <>
@@ -90,7 +89,6 @@ export function LearnerStudyView({ learnerId, name, compact }: { learnerId: numb
         isDialogOpen={open}
         onOpenChange={setOpen}
         size="full"
-        customWidth="lg:min-w-[min(90vw,66.5rem)]"
         icon={<NotePencil size={16} />}
         dialogTitle={title}
         dialogDescription={t('imagepit.learning.description')}

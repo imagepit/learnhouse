@@ -1,3 +1,9 @@
+import { getConfig } from './config/config'
+
+export function learningOpsEnabled() {
+  return getConfig('NEXT_PUBLIC_LEARNING_OPS_ENABLED') === 'true'
+}
+
 export type StudySection = 'plan' | 'report'
 export type StudyDestination =
   | { section: StudySection }
@@ -18,7 +24,7 @@ export function studyFrameUrl(destination: StudyDestination, language: string) {
 type Bounds = { top: number; bottom: number }
 
 // ウィンドウとスクロール領域の共通部分を、枠の上端からの距離に直す。
-export function studyViewport(frame: Bounds, clips: Bounds[]) {
+export function studyViewport(frame: Bounds, clips: Bounds[], width: number) {
   let top = frame.top
   let bottom = frame.bottom
   for (const clip of clips) {
@@ -26,7 +32,7 @@ export function studyViewport(frame: Bounds, clips: Bounds[]) {
     bottom = Math.min(bottom, clip.bottom)
   }
   top = Math.min(top, frame.bottom)
-  return { top: top - frame.top, bottom: Math.max(top, bottom) - frame.top }
+  return { top: top - frame.top, bottom: Math.max(top, bottom) - frame.top, width }
 }
 
 const api = '/learning-ops/api/'
@@ -50,6 +56,7 @@ export async function studyTabs() {
 }
 
 export async function recordStudySection(visit: { activity_uuid: string; section_id: string; finished: boolean }) {
+  if (!learningOpsEnabled()) return
   await fetch(api + 'sections', {
     method: 'POST',
     credentials: 'same-origin',

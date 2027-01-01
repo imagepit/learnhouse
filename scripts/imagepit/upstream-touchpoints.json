@@ -1029,7 +1029,7 @@
       "path": "docker/start.sh",
       "feature": "配備・バックアップ",
       "category": "挙動の変更",
-      "reason": "学習運営サービスの転送先が設定されたときだけNginxの経路を作る"
+      "reason": "学習運営の転送先があればポート番号を保つ経路を作り、画面には設定の有無だけを渡す"
     }
   ],
   "added": [
@@ -1300,6 +1300,14 @@
     {
       "path": "docs/imagepit/lh44-verification/",
       "feature": "レッスンの実行例"
+    },
+    {
+      "path": "apps/e2e/core/learningOps.ts",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/imagepit-standalone.spec.ts",
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/e2e/features/assignments/tests/local-runtime.spec.ts",

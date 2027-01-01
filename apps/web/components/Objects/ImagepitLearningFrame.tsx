@@ -21,7 +21,7 @@ type Request =
   | { type: 'leave'; id: number }
   | { type: 'refresh' }
   | { type: 'section'; section: StudySection }
-  | { type: 'viewport'; top: number; bottom: number }
+  | { type: 'viewport'; top: number; bottom: number; width: number }
 
 function viewport(frame: HTMLIFrameElement) {
   const clips = [{ top: 0, bottom: window.innerHeight }]
@@ -36,7 +36,7 @@ function viewport(frame: HTMLIFrameElement) {
     const top = node.getBoundingClientRect().top + node.clientTop
     clips.push({ top, bottom: top + node.clientHeight })
   }
-  return studyViewport(frame.getBoundingClientRect(), clips)
+  return studyViewport(frame.getBoundingClientRect(), clips, window.innerWidth)
 }
 
 export default function ImagepitLearningFrame(props: Props) {

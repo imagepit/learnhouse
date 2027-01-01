@@ -45,7 +45,14 @@ LearnHouseは所属と権限、教材、受講、完了・提出・採点の記�
 
 APIの入口は `apps/api/src/routers/imagepit_learning.py`、読み取り処理は `apps/api/src/services/imagepit_learning/`、契約の試験は `apps/api/src/tests/services/test_imagepit_learning.py` にあります。鍵は任意のSecret `learning-ops-link` の `service-keys` を1行に1つ記載します。既定のファイルは `/run/secrets/learning-ops-link/service-keys` です。`LEARNHOUSE_LEARNING_OPS_KEY_FILE` で変更できます。要求ごとに読み直すため、切り替え中は新旧の鍵を併記できます。読めないときは401を返します。
 
-`docker/start.sh` は `LEARNHOUSE_LEARNING_OPS_UPSTREAM` にホスト名とポートがあるときだけ、Nginxに `/learning-ops/` の転送を設定します。Kubernetesでは `learning-ops.learning-ops.svc.cluster.local:80` に同じパスで渡します。外からの `X-Learning-Ops-Key` は渡しません。名前を解決するのは要求時です。転送先がなくても、ほかの経路と起動確認は引き続き使えます。
+`docker/start.sh` は `LEARNHOUSE_LEARNING_OPS_UPSTREAM` にホスト名とポートがあるときだけ、Nginxに `/learning-ops/` の転送を設定します。画面には接続先を渡さず、利用できる設定かどうかだけを渡します。名前の解決は要求時に行い、外からの `X-Learning-Ops-Key` は転送しません。
+
+### 学習運営と採点のサービスを使わない構成
+
+`LEARNHOUSE_LEARNING_OPS_UPSTREAM` と `LEARNHOUSE_EXERCISE_GRADING_URL` を設定せずに、通常どおりLearnHouseのイメージを起動します。画面用の設定は不要です。
+
+- 学習運営を使わない場合、学習計画、振り返り、成果レポート、学習日程、学習記録、成績表と帳票の出力は利用できません。小見出しの閲覧記録も送りません。受講、進捗、修了条件の設定は使えます。
+- 採点サービスを使わない場合、JavaのZIPと実行が必要なコード穴埋めは提出後に採点待ちになり、講師が採点します。確認クイズや文字の一致で決まる問題はLearnHouseが自動採点します。
 
 ## 技術スタック・コンポーネント
 
@@ -108,7 +115,7 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 
 [受講者と担当者の入口](spec.md#学習運営サービスとの連携)は、同じオリジンの `/learning-ops/` 以下をタブやダイアログの中に表示します。`ImagepitLearningFrame.tsx` が初回に `embed=1` と画面言語の `lang`、本人の画面では `section` も渡します。計画と成果の切り替え、保存の依頼、成績表の更新には [学習運営サービスとの取り決め](https://github.com/imagepit/learning-ops/blob/main/docs/embedding.md) に沿って `postMessage` を使います。送信先を同じオリジンに限定し、受信時はオリジン、送信元の枠、データの形式を確認します。
 
-枠は通知された中身の高さに合わせます。準備完了時とスクロール・サイズ変更時に、固定メニューや途中のスクロール領域で隠れる部分を除き、見える範囲を枠の上端からの距離で伝えます。
+枠は通知された中身の高さに合わせます。準備完了時とスクロール・サイズ変更時に、固定メニューや途中のスクロール領域で隠れる部分を除き、見える範囲を枠の上端からの距離で伝えます。列数を画面全体の幅に合わせるため、同じ通知で親の `window.innerWidth` も送ります。
 
 章リーダーは小見出しの表示と移動を `POST /learning-ops/api/sections` で直接通知します。サービスが停止している間、この記録は残りません。教材の完了・提出・採点・修了判定はLearnHouseだけで処理します。
 

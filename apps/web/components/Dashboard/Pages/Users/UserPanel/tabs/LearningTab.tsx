@@ -19,6 +19,7 @@ import { getCourseThumbnailMediaDirectory } from '@services/media/media'
 import { unenrollMember, type MemberCourse, type MemberSummary } from '@services/organizations/memberPanel'
 import { ListSkeleton, P, PanelSection, ProgressBar, QuietEmpty, dateOnly } from '../panelUi'
 import { useInvalidateMember, usePanelAuth } from '../panelState'
+import { learningOpsEnabled } from '@services/imagepitStudy'
 import { LearnerStudyView } from '@components/Objects/ImagepitLearningOps'
 
 export default function LearningTab({
@@ -56,7 +57,7 @@ export default function LearningTab({
   return (
     <div className="flex flex-col gap-5">
       {/* IMAGEPIT: 受講者の計画と、共有された振り返りを開く */}
-      {canManage && (
+      {canManage && learningOpsEnabled() && (
         <PanelSection
           title={t('imagepit.learning.record')}
           end={<LearnerStudyView learnerId={userId} name={name} />}

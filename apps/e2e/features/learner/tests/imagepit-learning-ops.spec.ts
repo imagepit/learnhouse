@@ -1,8 +1,11 @@
+import { enableLearningOps } from '../../../core/learningOps'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { ADMIN_EMAIL, ADMIN_PASSWORD } from '../../../core/instance'
 import { ADMIN_STATE, STUDENT_STATE, sharedStudent } from '../../../core/sharedAuth'
 import * as api from '../api'
+
+test.beforeEach(async ({ page }) => enableLearningOps(page))
 
 // 計画の入力と枠の受け渡しだけを再現する。
 const embedded = `<!doctype html><meta charset="utf-8">
@@ -26,6 +29,7 @@ const embedded = `<!doctype html><meta charset="utf-8">
       if (data.type === 'viewport') {
         output.dataset.top = data.top
         output.dataset.bottom = data.bottom
+        output.dataset.width = data.width
       }
       if (data.type === 'leave') {
         output.dataset.leave = data.id
@@ -168,6 +172,7 @@ test.describe('study tabs', () => {
     const output = frame.contentFrame().locator('output')
     await expect(frame).toHaveCSS('height', '1600px')
     await expect(output).toHaveAttribute('data-top', '0')
+    await expect(output).toHaveAttribute('data-width', String(await page.evaluate(() => innerWidth)))
     await frame.evaluate(el => {
       const source = (el as HTMLIFrameElement).contentWindow!
       const data = { source: 'learning-ops', type: 'height', height: 300 }
@@ -181,11 +186,13 @@ test.describe('study tabs', () => {
       const rect = el.getBoundingClientRect()
       const header = document.querySelector('.lh-header-inner')!.getBoundingClientRect()
       const footer = document.querySelector('nav.lh-bottom-bleed')?.getBoundingClientRect()
-      return [header.bottom - rect.top, (footer?.height ? footer.top : innerHeight) - rect.top]
+      return [header.bottom - rect.top, (footer?.height ? footer.top : innerHeight) - rect.top, innerWidth]
     })
-    const received = () => output.evaluate(el => [Number(el.dataset.top), Number(el.dataset.bottom)])
+    const received = () => output.evaluate(el => [Number(el.dataset.top), Number(el.dataset.bottom), Number(el.dataset.width)])
     await expect.poll(received).toEqual(await visible())
     await page.setViewportSize({ width: 1100, height: 620 })
+    await expect.poll(received).toEqual(await visible())
+    await page.setViewportSize({ width: 1150, height: 620 })
     await expect.poll(received).toEqual(await visible())
     await expect(frame).toHaveCSS('height', '1600px')
   })

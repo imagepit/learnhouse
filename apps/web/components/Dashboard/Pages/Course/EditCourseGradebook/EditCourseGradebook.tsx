@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
 import { useLHSession } from '@components/Contexts/LHSessionContext'
+import { learningOpsEnabled } from '@services/imagepitStudy'
 import ImagepitLearningFrame, { type LearningFrameHandle } from '@components/Objects/ImagepitLearningFrame'
 import { getCompletionPolicy, updateCompletionPolicy } from '@services/courses/courseGradebook'
 import CompletionSettings from './CompletionSettings'
@@ -37,7 +38,9 @@ export default function EditCourseGradebook({ courseUuid }: { courseUuid: string
   return (
     <section className="space-y-4 p-4 sm:p-8">
       <CompletionSettings key={courseUuid} policy={data} onSave={saveCompletionPolicy} />
-      <ImagepitLearningFrame ref={frame} destination={{ courseUuid }} title={t('imagepit.learning.grades')} />
+      {learningOpsEnabled() && (
+        <ImagepitLearningFrame ref={frame} destination={{ courseUuid }} title={t('imagepit.learning.grades')} />
+      )}
     </section>
   )
 }

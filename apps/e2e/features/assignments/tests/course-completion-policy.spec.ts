@@ -1,3 +1,4 @@
+import { enableLearningOps } from '../../../core/learningOps'
 import { expect, test } from '../../../core/fixtures'
 import { ADMIN_STATE, STUDENT_STATE, sharedStudent } from '../../../core/sharedAuth'
 import { ADMIN_EMAIL, ADMIN_PASSWORD } from '../../../core/instance'
@@ -47,6 +48,7 @@ test('a pending gradebook refresh is delivered once the frame is ready', { tag: 
     eligible_assignment_uuids: ['quiz'],
     required_assignment_uuids: route.request().method() === 'PUT' ? ['quiz'] : [],
   } }))
+  await enableLearningOps(page)
   await page.route('**/learning-ops/courses/**', route => route.fulfill({
     contentType: 'text/html',
     body: `<output>0</output><script>
@@ -178,6 +180,7 @@ test('required work gates completion at 26 of 26 across grading, retry and a new
 
   const first = await exercise('Automatic exercise', true)
   const last = await exercise('Instructor exercise', false)
+  await enableLearningOps(teacher)
   await teacher.route('**/learning-ops/courses/**', route => route.fulfill({
     contentType: 'text/html',
     body: `<output>Loaded</output><script>

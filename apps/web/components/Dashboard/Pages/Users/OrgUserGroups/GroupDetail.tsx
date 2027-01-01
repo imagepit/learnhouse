@@ -25,6 +25,7 @@ import { RowSkeleton } from '../usersUi'
 import AccessTab from './tabs/AccessTab'
 import HistoryTab from './tabs/HistoryTab'
 // IMAGEPIT: グループ詳細に学習日程のタブを追加
+import { learningOpsEnabled } from '@services/imagepitStudy'
 import ImagepitLearningFrame from '@components/Objects/ImagepitLearningFrame'
 import MembersTab from './tabs/MembersTab'
 import ProgressTab from './tabs/ProgressTab'
@@ -67,11 +68,12 @@ export default function GroupDetailView({ id, onBack, backLabel }: { id: number;
   }
   const caps = group.capabilities
   const admin = caps.admin
+  const schedule = caps.members && learningOpsEnabled()
   const items = [
     { key: 'members' as const, label: t('groups.tabs.members'), icon: <UsersThree size={15} className="text-sky-600" />, badge: <span className="text-xs text-neutral-400 tabular-nums">{group.member_count}</span> },
     { key: 'access' as const, label: t('groups.tabs.access'), icon: <Key size={15} className="text-emerald-600" />, hidden: !admin },
     { key: 'progress' as const, label: t('groups.tabs.progress'), icon: <ChartLineUp size={15} className="text-violet-600" />, hidden: !caps.progress },
-    { key: 'study-plan' as const, label: t('imagepit.learning.schedule'), icon: <CalendarBlank size={15} className="text-teal-600" />, hidden: !caps.members },
+    { key: 'study-plan' as const, label: t('imagepit.learning.schedule'), icon: <CalendarBlank size={15} className="text-teal-600" />, hidden: !schedule },
     { key: 'rules' as const, label: t('groups.tabs.rules'), icon: <Lightning size={15} className="text-amber-600" />, hidden: !admin },
     { key: 'settings' as const, label: t('groups.tabs.settings'), icon: <GearSix size={15} className="text-neutral-600" />, hidden: !admin },
     { key: 'history' as const, label: t('groups.tabs.history'), icon: <ClockCounterClockwise size={15} className="text-rose-600" /> },
@@ -116,7 +118,7 @@ export default function GroupDetailView({ id, onBack, backLabel }: { id: number;
         </div>
       </div>
 
-      <SubTabs items={items} value={section} onChange={setSection} ariaLabel={t('groups.detail.sections')}>
+      <SubTabs items={items} value={section === 'study-plan' && !schedule ? 'members' : section} onChange={setSection} ariaLabel={t('groups.detail.sections')}>
         <SubTabPanel tab="members">
           <MembersTab group={group} />
         </SubTabPanel>
@@ -130,7 +132,7 @@ export default function GroupDetailView({ id, onBack, backLabel }: { id: number;
             <ProgressTab group={group} />
           </SubTabPanel>
         )}
-        {caps.members && (
+        {schedule && (
           <SubTabPanel tab="study-plan">
             <ImagepitLearningFrame destination={{ groupId: group.id }} title={t('imagepit.learning.schedule')} />
           </SubTabPanel>
