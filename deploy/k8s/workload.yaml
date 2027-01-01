@@ -105,6 +105,9 @@ spec:
                   key: secret-access-key
                   optional: true
           volumeMounts:
+            - name: learning-ops-link
+              mountPath: /run/secrets/learning-ops-link
+              readOnly: true
             - name: content
               mountPath: /app/api/content
             - name: code-blanks
@@ -134,6 +137,10 @@ spec:
             limits:
               memory: 2Gi
       volumes:
+        - name: learning-ops-link
+          secret:
+            secretName: learning-ops-link
+            optional: true
         - name: content
           persistentVolumeClaim:
             claimName: learnhouse-content

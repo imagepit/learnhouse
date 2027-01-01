@@ -18,6 +18,8 @@ flowchart TD
         Collab --> API
     end
     Ingress --> Nginx
+    Nginx -.->|設定時のみ /learning-ops/| Ops["学習運営サービス"]
+    Ops -->|読み取り専用API| API
     API --> PG["PostgreSQL 16 / pgvector / PVC"]
     API --> Redis["Redis / PVC"]
     Collab --> Redis
@@ -36,6 +38,14 @@ flowchart TD
 ```
 
 画像URLはLearnHouse APIの閲覧権限検査後に発行します。R2とWorkerへの画像リクエストはブラウザーが送信します。取り込みスクリプトはOutlineの公開済み文書と添付メタデータを取得します。
+
+## 学習運営サービスとの分担
+
+LearnHouseは所属と権限、教材、受講、完了・提出・採点の記録を[読み取り専用API](learning-api.md)で返します。学習運営サービスはこのAPIを使い、計画、振り返り、成果の集計、帳票を扱います。LearnHouseのDBには接続しません。画面の切り替えまでは、既存の機能もLearnHouseで動きます。
+
+APIの入口は `apps/api/src/routers/imagepit_learning.py`、読み取り処理は `apps/api/src/services/imagepit_learning/`、契約の試験は `apps/api/src/tests/services/test_imagepit_learning.py` にあります。鍵は任意のSecret `learning-ops-link` の `service-keys` を1行に1つ記載します。既定のファイルは `/run/secrets/learning-ops-link/service-keys` です。`LEARNHOUSE_LEARNING_OPS_KEY_FILE` で変更できます。要求ごとに読み直すため、切り替え中は新旧の鍵を併記できます。読めないときは401を返します。
+
+`docker/start.sh` は `LEARNHOUSE_LEARNING_OPS_UPSTREAM` にホスト名とポートがあるときだけ、Nginxに `/learning-ops/` の転送を設定します。Kubernetesでは `learning-ops.learning-ops.svc.cluster.local:80` に同じパスで渡します。外からの `X-Learning-Ops-Key` は渡しません。名前を解決するのは要求時です。転送先がなくても、ほかの経路と起動確認は引き続き使えます。
 
 ## 技術スタック・コンポーネント
 

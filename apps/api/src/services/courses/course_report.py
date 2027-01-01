@@ -12,21 +12,20 @@ from fastapi import HTTPException
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 from pydantic import BaseModel, Field
-from sqlalchemy import func
-from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.courses.assignments import AssignmentUserSubmissionStatus
-from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.courses import Course
-from src.db.trail_runs import StatusEnum, TrailRun
-from src.db.trail_steps import TrailStep
-from src.db.user_organizations import UserOrganization
-from src.db.usergroup_resources import UserGroupResource
-from src.db.usergroup_user import UserGroupUser
-from src.db.usergroups import UserGroup
-from src.db.users import User
-from src.services.courses.course_gradebook import CourseGradebook, GradebookLearner, read_course_gradebook
+from src.services.courses.course_gradebook import (
+    CourseGradebook,
+    GradebookLearner,
+    read_course_gradebook,
+)
+from src.services.imagepit_learning.gradebook import (
+    linked_groups,
+    report_members,
+    report_progress,
+)
 
 
 class CourseReportCohort(BaseModel):
@@ -47,15 +46,7 @@ class CourseReport:
 
 
 async def _linked_cohorts(course: Course, db: AsyncSession) -> list[CourseReportCohort]:
-    linked_groups = select(UserGroupResource.usergroup_id).where(
-        UserGroupResource.org_id == course.org_id,
-        UserGroupResource.resource_uuid == course.course_uuid,
-    )
-    groups = (await db.exec(
-        select(UserGroup.id, UserGroup.name)
-        .where(UserGroup.org_id == course.org_id, col(UserGroup.id).in_(linked_groups))
-        .order_by(UserGroup.name, UserGroup.id)
-    )).all()
+    groups = await linked_groups(course, db)
     cohorts = []
     for group_id, name in groups:
         parts = [part.strip() for part in name.split(" / ")]
@@ -78,22 +69,7 @@ async def prepare_course_report(course: Course, selection: CourseReportCohort, d
     if selection not in _unique_cohorts(cohorts):
         raise HTTPException(status_code=404, detail="Report cohort not found")
 
-    members = select(UserOrganization.user_id).where(UserOrganization.org_id == course.org_id)
-    active_runs = select(TrailRun.id, TrailRun.user_id).where(
-        TrailRun.course_id == course.id,
-        TrailRun.org_id == course.org_id,
-        TrailRun.status != StatusEnum.STATUS_CANCELLED,
-        col(TrailRun.user_id).in_(members),
-    ).subquery()
-    # Read membership for all report cohorts in one query. A learner in more
-    # than one cannot be attributed to a single company or run on this course.
-    membership = (await db.exec(
-        select(UserGroupUser.user_id, UserGroupUser.usergroup_id).where(
-            UserGroupUser.org_id == course.org_id,
-            col(UserGroupUser.usergroup_id).in_([cohort.group_id for cohort in cohorts]),
-            col(UserGroupUser.user_id).in_(select(active_runs.c.user_id)),
-        ).distinct()
-    )).all()
+    membership = await report_members(course, db, [cohort.group_id for cohort in cohorts])
     selected_ids = {user_id for user_id, cohort_id in membership if cohort_id == selection.group_id}
     if any(user_id in selected_ids and cohort_id != selection.group_id for user_id, cohort_id in membership):
         raise HTTPException(status_code=409, detail="Report cohort membership overlaps")
@@ -103,26 +79,7 @@ async def prepare_course_report(course: Course, selection: CourseReportCohort, d
     gradebook = await read_course_gradebook(course, db, user_ids=selected_ids)
     if not gradebook.learners:
         raise HTTPException(status_code=409, detail="No enrolled learners in report cohort")
-    course_activities = select(ChapterActivity.activity_id).where(
-        ChapterActivity.course_id == course.id,
-        ChapterActivity.org_id == course.org_id,
-    ).distinct()
-    total = (await db.exec(select(func.count()).select_from(course_activities.subquery()))).one()
-    completed = dict((await db.exec(
-        select(TrailStep.user_id, func.count(col(TrailStep.activity_id).distinct()))
-        .where(
-            TrailStep.course_id == course.id,
-            TrailStep.org_id == course.org_id,
-            col(TrailStep.complete).is_(True),
-            col(TrailStep.trailrun_id).in_(select(active_runs.c.id)),
-            col(TrailStep.user_id).in_([learner.user_id for learner in gradebook.learners]),
-            col(TrailStep.activity_id).in_(course_activities),
-        )
-        .group_by(col(TrailStep.user_id))
-    )).all())
-    names = (await db.exec(
-        select(User.id, User.first_name, User.last_name).where(col(User.id).in_(selected_ids))
-    )).all()
+    total, completed, names = await report_progress(course, db, selected_ids)
     return CourseReport(course.name, selection, gradebook, completed, total, {
         user_id: full_name for user_id, first, last in names if (full_name := _full_name(first, last))
     })

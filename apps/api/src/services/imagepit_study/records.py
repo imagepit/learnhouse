@@ -5,29 +5,28 @@ grades come from the audit log, which keeps each of them with its time.
 Nothing here writes to progress, submissions or grades.
 """
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
 from typing import Optional
 
 from fastapi import HTTPException, Request
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import col, func, select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.db.courses.activities import Activity, ActivityTypeEnum
-from src.db.courses.assignments import Assignment, AssignmentTask, AssignmentTaskTypeEnum
+from src.db.courses.activities import Activity
 from src.db.courses.chapter_activities import ChapterActivity
-from src.db.courses.chapters import Chapter
-from src.db.courses.course_chapters import CourseChapter
-from src.db.courses.courses import Course
-from src.db.imagepit_study import StudyDay, StudyRecord, StudyResult, StudySection, StudySectionVisit
-from src.db.trail_runs import TrailRun
-from src.db.trail_steps import TrailStep
-from src.db.user_audit_events import UserAuditEvent, UserAuditEventType as Event
-from src.services.courses.activities.access import verify_activity_reader_access
+from src.db.imagepit_study import (
+    StudyDay,
+    StudyRecord,
+    StudyResult,
+    StudySectionVisit,
+)
+from src.services.imagepit_learning.activity import history, places, work_kinds
+from src.services.imagepit_learning.lessons import reader
+from src.services.imagepit_learning.models import Graded, Place, Section
 from src.services.imagepit_study.access import study_date, study_today
-from src.services.imagepit_study.lessons import chapter_sections
 from src.services.usergroups.common import require_person
 
 # ── recording ───────────────────────────────────────────────────────────
@@ -39,38 +38,24 @@ async def record_section(request: Request, db: AsyncSession, user, data: StudySe
     Someone who has not enrolled is previewing: that is no study to record.
     """
     user_id = require_person(user)
-    row = (await db.execute(
-        select(Activity, Course, Chapter)
-        .join(Course, col(Course.id) == Activity.course_id)
-        .join(ChapterActivity, col(ChapterActivity.activity_id) == Activity.id)
-        .join(Chapter, col(Chapter.id) == ChapterActivity.chapter_id)
-        .where(Activity.activity_uuid == data.activity_uuid)
-    )).first()
-    if row is None:
-        raise HTTPException(404, "Activity not found")
-    activity, course, chapter = row
-    enrolled = select(TrailRun.id).where(TrailRun.course_id == course.id, TrailRun.user_id == user_id)
-    if not (activity.published and course.published) or (await db.execute(enrolled)).first() is None:
+    lesson = await reader(request, db, user, data.activity_uuid, check_org=False)
+    if not lesson.recordable:
         return
-    await verify_activity_reader_access(request, activity, course, user, db, parent_chapter=chapter)
-    title = next((
-        item.title for item in (await chapter_sections(db, [chapter.id]))[chapter.id]
-        if (item.activity_uuid, item.section_id) == (activity.activity_uuid, data.section_id) and item.section_id
-    ), None)
+    title = next((item.title for item in lesson.sections if item.section_id and item.section_id == data.section_id), None)
     if title is None:
         raise HTTPException(404, "Section not found")
 
     names = {
-        "course_name": course.name, "chapter_name": chapter.name, "activity_name": activity.name, "title": title,
+        "course_name": lesson.course_name, "chapter_name": lesson.chapter_name, "activity_name": lesson.name, "title": title,
     }
     key = {
-        "user_id": user_id, "activity_uuid": activity.activity_uuid,
+        "user_id": user_id, "activity_uuid": data.activity_uuid,
         "section_id": data.section_id, "study_date": study_today(),
     }
     saved = select(StudyRecord).filter_by(**key)
     record = (await db.execute(saved)).scalars().first()
     if record is None:
-        record = StudyRecord(org_id=course.org_id, finished=data.finished, **key, **names)
+        record = StudyRecord(org_id=lesson.org_id, finished=data.finished, **key, **names)
         try:
             async with db.begin_nested():
                 db.add(record)
@@ -83,16 +68,6 @@ async def record_section(request: Request, db: AsyncSession, user, data: StudySe
 
 
 # ── reading ─────────────────────────────────────────────────────────────
-
-
-@dataclass
-class _Place:
-    """Where a lesson stands in its course right now."""
-
-    activity: Activity
-    chapter: Optional[Chapter]
-    course: Course
-    order: tuple
 
 
 @dataclass
@@ -114,97 +89,26 @@ class Work:
     course_name: str = ""
 
 
-async def _places(db: AsyncSession, activity_uuids: Iterable[str]) -> dict[str, _Place]:
-    rows = (await db.execute(
-        select(Activity, Course, Chapter, CourseChapter.order, ChapterActivity.order)
-        .join(Course, col(Course.id) == Activity.course_id)
-        .outerjoin(ChapterActivity, col(ChapterActivity.activity_id) == Activity.id)
-        .outerjoin(Chapter, col(Chapter.id) == ChapterActivity.chapter_id)
-        .outerjoin(CourseChapter, col(CourseChapter.chapter_id) == Chapter.id)
-        .where(col(Activity.activity_uuid).in_(set(activity_uuids)))
-    )).all()
-    return {
-        activity.activity_uuid: _Place(
-            activity, chapter, course, (course.id, chapter_order or 0, order or 0, activity.id),
-        )
-        for activity, course, chapter, chapter_order, order in rows
-    }
-
-
-def _passed(grade: dict) -> bool:
-    """The rule of course completion: points to win, points won, and a pass."""
-    return (grade.get("max_grade") or 0) > 0 and (grade.get("grade") or 0) > 0 and grade.get("passed") is True
-
-
 async def study_events(
     db: AsyncSession, user_id: int, org_id: int,
 ) -> tuple[dict[str, date], dict[str, str], dict[str, Work]]:
-    """The last day each lesson was finished, its course, and all work handed in."""
-    finished: dict[str, date] = {}
-    courses: dict[str, str] = {}
+    log = await history(db, user_id, org_id)
+    finished = {e.activity_uuid: study_date(e.completed_at) if e.completed_at else date.min for e in log.completed}
+    courses = {e.activity_uuid: e.course_name for e in log.completed}
     work: dict[str, Work] = defaultdict(Work)
-    for event_type, target, metadata, created_at in (await db.execute(
-        select(UserAuditEvent.event_type, UserAuditEvent.target_uuid, UserAuditEvent.audit_metadata,
-               UserAuditEvent.created_at)
-        .where(
-            UserAuditEvent.user_id == user_id, UserAuditEvent.org_id == org_id,
-            col(UserAuditEvent.event_type).in_(
-                (Event.ACTIVITY_COMPLETED, Event.ASSIGNMENT_SUBMITTED, Event.ASSIGNMENT_GRADED)
-            ),
-        )
-        .order_by(UserAuditEvent.created_at, UserAuditEvent.id)
-    )).all():
-        day, metadata = study_date(created_at), metadata or {}
-        if event_type == Event.ACTIVITY_COMPLETED:
-            finished[target] = day
-            courses[target] = metadata.get("course_name") or ""
-            continue
-        item = work[target]
-        item.course_name = metadata.get("course_name") or item.course_name
-        if event_type == Event.ASSIGNMENT_SUBMITTED:
-            item.submitted.add(day)
-        else:
-            item.passed[day] = passed = _passed(metadata)
-            attempt = item.attempts[metadata.get("attempt_number") or 1]
-            attempt.passed = passed
-            if passed:
+    for event in sorted([*log.submitted, *log.graded], key=lambda e: e.at):
+        day = study_date(event.at)
+        item = work[event.assignment_uuid]
+        item.course_name = event.course_name or item.course_name
+        if isinstance(event, Graded):
+            item.passed[day] = event.passed
+            attempt = item.attempts[event.attempt_number]
+            attempt.passed = event.passed
+            if event.passed:
                 attempt.passed_on = attempt.passed_on or day
+        else:
+            item.submitted.add(day)
     return finished, courses, work
-
-
-def _step_date(created: str) -> date:
-    """``TrailStep`` keeps server time, which is UTC, as text without a zone."""
-    try:
-        return study_date(datetime.fromisoformat(created))
-    except ValueError:
-        # Unknown: before anything that has a date.
-        return date.min
-
-
-async def completion_days(
-    db: AsyncSession, user_id: int, org_id: int, logged: Mapping[str, date],
-) -> dict[str, date]:
-    """Lessons that count as finished now, by the day that happened.
-
-    Undoing a completion removes its step, so the log alone is not enough. A
-    lesson that no longer exists has no step either; there the log decides.
-    """
-    done = {
-        uuid: logged.get(uuid) or _step_date(created)
-        for uuid, created in (await db.execute(
-            select(Activity.activity_uuid, TrailStep.creation_date)
-            .join(TrailStep, col(TrailStep.activity_id) == Activity.id)
-            .where(
-                TrailStep.user_id == user_id, TrailStep.org_id == org_id,
-                TrailStep.complete == True,  # noqa: E712
-                Activity.activity_type != ActivityTypeEnum.TYPE_ASSIGNMENT,
-            )
-        )).all()
-    }
-    kept = set((await db.execute(
-        select(Activity.activity_uuid).where(col(Activity.activity_uuid).in_(logged.keys() - done.keys()))
-    )).scalars().all())
-    return {**{uuid: day for uuid, day in logged.items() if uuid not in kept}, **done}
 
 
 async def planned_lessons(db: AsyncSession, plan_id: int, start: date, end: date) -> dict[date, set[str]]:
@@ -227,21 +131,6 @@ async def planned_lessons(db: AsyncSession, plan_id: int, start: date, end: date
     return planned
 
 
-async def work_kinds(db: AsyncSession, assignment_uuids: Iterable[str]) -> dict[str, tuple[str, str]]:
-    """Each assignment's lesson, and "quiz" when all its tasks are multiple choice."""
-    quiz = func.count(AssignmentTask.id).filter(AssignmentTask.assignment_type == AssignmentTaskTypeEnum.QUIZ)
-    return {
-        assignment_uuid: (activity_uuid, "quiz" if tasks and tasks == quizzes else "exercise")
-        for assignment_uuid, activity_uuid, tasks, quizzes in (await db.execute(
-            select(Assignment.assignment_uuid, Activity.activity_uuid, func.count(AssignmentTask.id), quiz)
-            .join(Activity, col(Activity.id) == Assignment.activity_id)
-            .outerjoin(AssignmentTask, col(AssignmentTask.assignment_id) == Assignment.id)
-            .where(col(Assignment.assignment_uuid).in_(set(assignment_uuids)))
-            .group_by(Assignment.id, Assignment.assignment_uuid, Activity.activity_uuid)
-        )).all()
-    }
-
-
 @dataclass
 class _Log:
     """Results between two days, each with its place in the course."""
@@ -249,7 +138,7 @@ class _Log:
     start: date
     end: date
     planned: Mapping[date, set[str]] | None
-    places: dict[str, _Place]
+    places: dict[str, Place]
     days: dict[date, list[tuple[tuple, StudyResult]]] = field(default_factory=lambda: defaultdict(list))
 
     def covers(self, day: date) -> bool:
@@ -263,9 +152,9 @@ class _Log:
         if place is None or self.planned is None or uuid in self.planned.get(day, ()):
             off_plan = None
         names = {
-            "course_name": place.course.name, "course_uuid": place.course.course_uuid,
-            "chapter_name": place.chapter.name if place.chapter else "",
-            "activity_name": place.activity.name, "activity_uuid": uuid,
+            "course_name": place.course_name, "course_uuid": place.course_uuid,
+            "chapter_name": place.chapter_name or "",
+            "activity_name": place.name, "activity_uuid": uuid,
         } if place else {"course_uuid": None, "activity_uuid": None}
         result = StudyResult(**{"chapter_name": "", "activity_name": "", **fields, **names}, off_plan=off_plan)
         # Deleted lessons go last.
@@ -274,7 +163,7 @@ class _Log:
 
 
 def _add_lesson(
-    log: _Log, uuid: str, rows: list[StudyRecord], sections: list[StudySection], done: date | None, course_name: str,
+    log: _Log, uuid: str, rows: list[StudyRecord], sections: list[Section], done: date | None, course_name: str,
 ) -> None:
     moved_on: dict[str, date] = {}
     for row in rows:
@@ -337,25 +226,18 @@ async def day_results(
         .order_by(StudyRecord.study_date, StudyRecord.id)
     )).scalars():
         records[record.activity_uuid].append(record)
-    logged, course_names, work = await study_events(db, user_id, org_id)
-    completed = await completion_days(db, user_id, org_id, logged)
+    completed, course_names, work = await study_events(db, user_id, org_id)
 
     log = _Log(start, end, planned, {})
     finished = {uuid for uuid, day in completed.items() if log.covers(day)}
     opened = {uuid for uuid, rows in records.items() if rows[-1].study_date >= start}
     work = {uuid: item for uuid, item in work.items() if any(map(log.covers, item.submitted | item.passed.keys()))}
-    kinds = await work_kinds(db, work)
-    log.places = await _places(db, [*finished, *opened, *(uuid for uuid, _ in kinds.values())])
-
-    sections: dict[str, list[StudySection]] = defaultdict(list)
-    chapters = {log.places[uuid].chapter.id for uuid in finished if uuid in log.places and log.places[uuid].chapter}
-    for items in (await chapter_sections(db, chapters)).values():
-        for item in items:
-            if item.section_id:
-                sections[item.activity_uuid].append(item)
+    kinds = await work_kinds(db, work, org_id)
+    log.places = await places(db, org_id, [*finished, *opened, *(uuid for uuid, _ in kinds.values())])
 
     for uuid in finished | opened:
-        _add_lesson(log, uuid, records.get(uuid, []), sections[uuid], completed.get(uuid), course_names.get(uuid, ""))
+        sections = [s for s in log.places[uuid].sections if s.section_id] if uuid in finished and uuid in log.places else []
+        _add_lesson(log, uuid, records.get(uuid, []), sections, completed.get(uuid), course_names.get(uuid, ""))
     for assignment_uuid, item in work.items():
         uuid, kind = kinds.get(assignment_uuid, (assignment_uuid, "assignment"))
         _add_work(log, uuid, kind, item)
