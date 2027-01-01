@@ -189,21 +189,27 @@ class _Collector:
             ("image", image.object_key), f"image.{_IMAGE_EXTENSION[image.content_type]}",
             lambda: read_outline_image(metadata, attachment, maximum=MAX_FILE_BYTES))
 
-    def markdown(self, text, metadata, root):
+    def markdown(self, text, metadata, root, *, assignment=False):
         parts = root.split("/")
         prefix = f"/api/v1/courses/{parts[4]}/activities/{parts[6]}/outline-images/"
         local = f"/{root}/dynamic/blocks/imageBlock/"
-        # A task may show a diagram that was uploaded to any lesson of the same course.
-        diagram = re.compile(rf"/{re.escape('/'.join(parts[:5]))}/activities/([^/]+)"
-                             r"/dynamic/blocks/imageBlock/(block_[0-9a-f-]+)/([^/]+)")
+        # An assignment has no images of its own, so it may show a diagram or an image
+        # that was uploaded to any lesson of the same course.
+        uploaded = re.compile(rf"/{re.escape('/'.join(parts[:5]))}/activities/([^/]+)"
+                              r"/dynamic/blocks/imageBlock/(block_[0-9a-f-]+)/([^/]+)")
         for url in set(markdown_images(text)):
+            found = uploaded.fullmatch(url)
+            image = _STEP_IMAGE.fullmatch(found[3]) if found and assignment else None
             if url.startswith(prefix):
                 reference = self.image(metadata, component(url.removeprefix(prefix)))
-            elif (found := diagram.fullmatch(url)) and DIAGRAM_NAME.fullmatch(found[3]):
+            elif found and (image or DIAGRAM_NAME.fullmatch(found[3])):
                 if found[1] not in self.activities:
                     raise PackageError("external_asset")
                 path = url.removeprefix("/")
-                reference = self.add(("file", path), found[3], lambda path=path: _read_file(path))
+                name = component(found[3])
+                if image:
+                    name = f"image.{image[1].replace('jpeg', 'jpg')}"
+                reference = self.add(("file", path), name, lambda path=path: _read_file(path))
             elif url.startswith(local):
                 folder, _, name = url.removeprefix(local).partition("/")
                 path = f"{root}/dynamic/blocks/imageBlock/{folder}/{component(name)}"
@@ -292,7 +298,7 @@ def collect_assets(course: dict, *, org_uuid: str, metadata: dict[str, dict]) ->
                 for doc in (activity, translations.get(uuid)):
                     collector.rewrite(doc, blocks, metadata.get(uuid, {}), root)
                 for row, field in assignment_texts(activity.get("assignment"), translations.get(uuid)):
-                    row[field] = collector.markdown(row[field], metadata.get(uuid, {}), root)
+                    row[field] = collector.markdown(row[field], metadata.get(uuid, {}), root, assignment=True)
             except PackageError as exc:
                 raise PackageError(exc.code, f"chapters[{index}].activities[{number}]") from None
     check_embedded(course)
