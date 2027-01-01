@@ -226,7 +226,8 @@ export default function ExecutableExample({ example, title }: { example: Example
     </> : <>
       {source === example.source
         ? <OriginalText label={t('lesson_example.source')} text={source} language={example.language} />
-        : <AnnotatedCode source={example.source} language={example.language} copy />}
+        // `bash` frames a terminal command. An example is a script, framed like other program code.
+        : <AnnotatedCode source={example.source} language={example.language === 'bash' ? 'sh' : example.language} copy />}
       {example.stdin !== '' && <OriginalText label={t('lesson_example.stdin')} text={example.stdin} />}
     </>}
     <div className="lh-exec-actions">
