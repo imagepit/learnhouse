@@ -137,11 +137,20 @@ test('shows terminal commands in the command frame and program code in the plain
     document.body.innerHTML = renderToStaticMarkup(createElement(RichMarkdown, { source: '```' + language + '\ncd ~/work\n```', format: 'markdown' }))
     return document.querySelector('.ui-code-block')
   }
-  for (const language of ['bash', 'sh', 'cmd', 'powershell']) {
+  for (const language of ['bash', 'cmd', 'powershell']) {
     expect(frame(language).classList.contains('ui-code-block--command')).toBe(true)
     expect(frame(language).querySelector('.ui-code-block__filename').textContent).toBe('COMMAND')
   }
-  for (const language of ['java', 'text']) expect(frame(language).classList.contains('ui-code-block--command')).toBe(false)
+  // A shell script saved in a file is program code. Only what is typed in a terminal is a command.
+  for (const language of ['java', 'text', 'sh']) expect(frame(language).classList.contains('ui-code-block--command')).toBe(false)
+  expect(frame('sh').querySelector('.ui-code-block__filename').textContent).toBe('SH')
+})
+
+test('colors a shell script like other program code', async () => {
+  const { code, tree } = await highlightAnnotated('#!/usr/bin/env bash\necho "hi" # <--[説明]', 'sh', { callouts: true, turnCallouts: true })
+  expect(code).toBe('#!/usr/bin/env bash\necho "hi"')
+  expect(JSON.stringify(tree)).toContain('--shiki-token-string')
+  expect(JSON.stringify(tree)).toContain('説明')
 })
 
 test('joins a command and the output right after it into one frame, also inside steps and lists', () => {
