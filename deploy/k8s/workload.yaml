@@ -105,10 +105,13 @@ spec:
                   key: secret-access-key
                   optional: true
           volumeMounts:
+            - name: learning-ops-link
+              mountPath: /run/secrets/learning-ops-link
+              readOnly: true
             - name: content
               mountPath: /app/api/content
-            - name: code-blanks
-              mountPath: /run/secrets/learnhouse-code-blanks
+            - name: exercise-grading-client
+              mountPath: /run/secrets/exercise-grading-client
               readOnly: true
           startupProbe:
             httpGet:
@@ -134,11 +137,15 @@ spec:
             limits:
               memory: 2Gi
       volumes:
+        - name: learning-ops-link
+          secret:
+            secretName: learning-ops-link
+            optional: true
         - name: content
           persistentVolumeClaim:
             claimName: learnhouse-content
-        - name: code-blanks
+        - name: exercise-grading-client
           secret:
-            secretName: learnhouse-code-blanks
+            secretName: exercise-grading-client
             optional: true
             defaultMode: 0400
