@@ -6,15 +6,15 @@ Apple SiliconのMacで、Python・TypeScript・Java・Go・Rust・C#をChromeか
 
 ## 初めて導入するときと更新するとき
 
-受講者はターミナルで次のコマンドを実行します。導入に使うファイルは、公開リポジトリの `scripts/local-judge0/` から取得します。GitHubやLearnHouseへのログインは必要ありません。
+受講者はターミナルで次のコマンドを実行します。導入に使うファイルは、公開リポジトリの [imagepit/local-judge0](https://github.com/imagepit/local-judge0) から取得します。GitHubやLearnHouseへのログインは必要ありません。
 
 ```bash
-asset_url='https://raw.githubusercontent.com/imagepit/learnhouse/d9ee4dfb581819654ab09d2b892b6452774b37d8/scripts/local-judge0'
+asset_url='https://raw.githubusercontent.com/imagepit/local-judge0/a537f9c38c77282dcc283b10c52979f0f9fa60ee'
 curl -fsS "${asset_url}/setup.sh" -o setup.sh
 bash setup.sh "$asset_url"
 ```
 
-URLの英数字40桁はコミットSHAで、案内した後にファイルの内容が変わらないように固定しています。`scripts/local-judge0/` を更新したら、mergeした後のコミットSHAに書き換え、受講者に新しいURLを案内します。
+URLの英数字40桁はコミットSHAで、案内した後にファイルの内容が変わらないように固定しています。`scripts/local-judge0/` を更新したら、同じファイルを `imagepit/local-judge0` にもコミットします。上のURLをそのコミットSHAに書き換え、受講者に新しいURLを案内します。
 
 初回はJudge0 1.13.1を取得し、ARM64のisolate 2.4と下表の実行環境を含むワーカーをビルドします。6言語の出力が `42` になり、Python以外の5言語で型の不一致を検出でき、JavaからH2に接続できると、`Judge0 is ready` とローカル実行キーが表示されます。キーは接続時に使います。ログやスクリーンショットには残さないでください。
 
