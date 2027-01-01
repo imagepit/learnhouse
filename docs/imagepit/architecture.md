@@ -41,7 +41,7 @@ flowchart TD
 
 ## 学習運営サービスとの分担
 
-LearnHouseは所属と権限、教材、受講、完了・提出・採点の記録を[読み取り専用API](learning-api.md)で返します。学習運営サービスはこのAPIを使い、計画、振り返り、成果の集計、帳票を扱います。LearnHouseのDBには接続しません。画面の切り替えまでは、既存の機能もLearnHouseで動きます。
+LearnHouseは所属と権限、教材、受講、完了・提出・採点の記録を[読み取り専用API](learning-api.md)で返します。学習運営サービスはこのAPIを使い、計画、振り返り、成果の集計、帳票を扱います。LearnHouseのDBには接続しません。退会・匿名化後の記録の整理も学習運営サービスが行います。
 
 APIの入口は `apps/api/src/routers/imagepit_learning.py`、読み取り処理は `apps/api/src/services/imagepit_learning/`、契約の試験は `apps/api/src/tests/services/test_imagepit_learning.py` にあります。鍵は任意のSecret `learning-ops-link` の `service-keys` を1行に1つ記載します。既定のファイルは `/run/secrets/learning-ops-link/service-keys` です。`LEARNHOUSE_LEARNING_OPS_KEY_FILE` で変更できます。要求ごとに読み直すため、切り替え中は新旧の鍵を併記できます。読めないときは401を返します。
 
@@ -88,11 +88,11 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 
 ブラウザーは同一オリジンのWebとAPIを通じて、閲覧可能なコースとアクティビティを取得します。APIは認証・権限を検査し、PostgreSQLの教材本文や教材ストレージを返します。レッスン本文はTiptapの構造を使い、IMAGEPIT向けのMarkdownブロックや章リーダーで表示できます。
 
-解答の保存・提出・採点結果と学習進捗はAPI経由でDBに保存します。成績表はDBから受講者と課題・提出状況を集計し、企業・開催回を絞ったPDF・CSVを生成します。詳細は[成績表の仕様](spec.md)を参照してください。
+解答の保存・提出・採点結果と学習進捗はAPI経由でDBに保存します。学習運営サービスが成績表を表示し、企業・開催回別のPDF・CSVを生成します。
 
 ### 必須課題による修了判定
 
-講師の成績表と `/courses/{course_uuid}/gradebook/completion` は同じ権限を検査します。設定と初回登録・提出はコース行のロックで順序を決めます。`imagepit_course_completion` は必須課題のUUIDと固定日時を保持します。課題だけを削除しても設定が消えないように、課題への連鎖削除は設定しません。必須課題を無効にする編集は保存前に409で拒否します。
+成績の読み取りと修了条件の設定は、どちらもコースの更新権限と採点権限を検査します。設定と初回登録・提出はコース行のロックで順序を決めます。`imagepit_course_completion` は必須課題のUUIDと固定日時を保持します。課題だけを削除しても設定が消えないように、課題への連鎖削除は設定しません。必須課題を無効にする編集は保存前に409で拒否します。
 
 旧版で登録済みのコースは履歴を削除する前に同じトランザクションで固定日時を記録します。本人の退会、管理者による登録解除、提出の差し戻しで最後の履歴が消えても固定は残ります。
 
@@ -104,65 +104,11 @@ IMAGEPITのworkflowは`LEARNHOUSE_PUBLIC=true`でCommunity版をビルドしま�
 
 必須課題の参照が壊れた場合は、講師が成績表の「要確認」を確認し、運用担当者が対象コースと元の課題UUIDを照合します。復旧記録を残してバックアップから元の課題と紐付けを復元し、再判定します。条件の解除や別課題への差し替えは行いません。
 
-### 学習計画
+### 学習運営サービスを開く画面
 
-担当者がグループ詳細で保存した日程を、受講者のダッシュボードがAPIから月単位で取得します。操作と表示の仕様は[学習計画と学習日程](spec.md#学習計画と学習日程)を参照してください。
+[受講者と担当者の入口](spec.md#学習運営サービスとの連携)は同じオリジンの `/learning-ops/` を開きます。章リーダーは小見出しの表示と移動を `POST /learning-ops/api/sections` で直接通知します。サービスが停止している間、この記録は残りません。教材の完了・提出・採点・修了判定はLearnHouseだけで処理します。
 
-| 表 | 保存する内容 |
-| --- | --- |
-| `imagepit_study_plan` | 組織、グループ、学習パス、名称、休講日、版番号。グループと学習パスの組は一意。グループか学習パスを削除すると日程も削除 |
-| `imagepit_study_day` | 日程、学習日、並び順、コース、章、テーマ、小見出し。コースと章の外部キーは削除時に`NULL`になり、保存時の名称が残る |
-
-保存では版番号を条件にした`UPDATE`が成功したときだけ、翌日以降の行を入れ替えます。同時に保存した場合は先に確定した1件だけが成功します。当日までの行は変更しません。
-
-既存のコードには次の箇所で接続します。
-
-- 権限は上流の`require_group_access`、有効な所属は`ugu_current`、学習パスと受講できるコースの判定は`get_path`を使います。
-- 小見出しのIDは章リーダーの[lessonSections.ts](../../apps/web/components/Objects/Activities/DynamicCanva/lessonSections.ts)と同じ規則でAPIが作ります。[共用の期待値](../../apps/api/src/tests/fixtures/imagepit_lesson_sections.json)をAPIとWebの両方のテストで照合します。片方の規則を変えるときは、もう片方と期待値も変更してください。PostgreSQLでは見出しのノードだけをSQLで取り出し、本文全体は読み込みません。
-- `router.py`はAPIの登録、`trail.tsx`は受講者のタブ、`GroupDetail.tsx`は担当者のタブを接続します。
-
-### 学習の記録と振り返り
-
-画面とAPIの仕様は[計画と振り返り](spec.md#計画と振り返り)を参照してください。
-
-| 表 | 保存する内容 |
-| --- | --- |
-| `imagepit_study_record` | 受講者、教材、小見出し、学習日ごとに1行。先へ進んだかどうかと、コース・章・教材・小見出しの名称。日程とは結び付けない |
-| `imagepit_study_journal` | 受講者、日程、学習日ごとに1行。下書き（`draft`）、共有した時点の内容（`shared`）、版番号。日程の外部キーは削除時に`NULL`になり、`plan_ref`と`plan_name`に番号と名称が残る |
-| `imagepit_study_comment` | 振り返りへのコメント、投稿者、日時。投稿者のアカウントを削除しても本文は残る |
-
-1日の履修結果は、読み取るときに次の記録から組み立てます。結果を別の表に書き写さないので、完了の取り消しや再採点はそのまま表示に反映されます。
-
-| 履修結果 | 発生元 |
-| --- | --- |
-| 小見出しの学習と読了 | 章リーダーが`POST /api/v1/imagepit/study/sections`で通知し、`imagepit_study_record`に保存 |
-| 教材の完了 | `user_audit_event`の`activity_completed`と、現在の`trailstep`。監査の記録がない古い完了は`trailstep`の作成日時をUTCとして読む |
-| 課題の提出と採点 | `user_audit_event`の`assignment_submitted`と`assignment_graded` |
-
-修了判定、受講履歴、提出、採点のデータは読み取るだけで、変更しません。
-
-本人用の`GET /plans/{plan_id}/days`と、担当者・管理者用の`GET /learners/{user_id}/plans/{plan_id}/days`は、応答の型も分けています。担当者用の型には下書きの項目がなく、取得するSQLも共有済みの行に限ります。
-
-既存のコードには次の箇所で接続します。
-
-- `DynamicCanva.tsx`は、元の言語の教材だけ章リーダーに教材の識別子を渡します。
-- `ProgressTab.tsx`と`LearningTab.tsx`は、受講者1人の画面を開くボタンを追加します。
-- `orgs/users.py`と`admin/admin.py`は、除籍と匿名化のときに本人の記録を削除します。
-
-### 学習成果レポートの集計
-
-レポートは表に保存せず、開くたびに集計します。教材の追加、完了の取り消し、再採点は、次に開いたときの数値に反映されます。件数の定義は[件数の数え方](spec.md#件数の数え方)を参照してください。
-
-| 数値 | 集計元 |
-| --- | --- |
-| 修了率、コースの状態 | 上流の`PathProgress`と`trailrun`。`paths.py`の`learner_path_progress`が、指定した受講者の結果を返す |
-| テキストの読了 | 分母は学習日程と同じ小見出しの取り出し。分子は`imagepit_study_record`の読了と、履修結果と同じ教材の完了 |
-| クイズと演習の合格 | `user_audit_event`の`assignment_graded`を試行ごとに読んだ結果と、現在の提出 |
-| 課題の状態 | 現在の試行の状態。合否の条件は修了判定と同じ。`imagepit_completion.py`の`assignment_states`が、必須でない課題の分も返す。修了判定と違い、再挑戦の前の合格（`imagepit_passed`）は含めない |
-
-本人用の`GET /reports/{path_uuid}`と、担当者・管理者用の`GET /learners/{user_id}/reports/{path_uuid}`は、同じ関数で受講者を基準に集計します。教材を開けるかどうかも受講者の権限で判定するので、だれが読んでも同じ数値になります。教材の本文は返しません。
-
-コース、章、教材、記録は学習パス全体をまとめて読み、コースの数が増えても問い合わせの回数は増えません。例外は公開日を設定したコースで、章が開いているかどうかを上流の関数がコースごとに調べます。
+移行前の計画・日程・学習の記録・振り返り・コメントは[5表の定義](../../apps/api/src/db/imagepit_study.py)と移行履歴を残します。[切り替えの前後](../../IMAGEPIT.md#学習運営サービスへの切り替え)に学習運営サービスと照合します。
 
 ### Outline連携
 

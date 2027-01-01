@@ -333,3 +333,85 @@ async def test_unavailable_and_grade_display(call, db, activity, assignment, ass
     assignment.ungraded = True
     await db.commit()
     assert (await call(BOOK, "admin")).json()["learners"][0]["results"][0]["display_grade"] is None
+
+
+@pytest.mark.parametrize("case", json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "imagepit_lesson_sections.json").read_text()
+), ids=lambda case: case["name"])
+def test_section_ids_match_the_reader(case):
+    from src.services.imagepit_learning.lessons import lesson_sections
+
+    assert [
+        {"id": key, "title": title} for key, title in lesson_sections(case["document"]["content"])
+    ] == case["sections"]
+
+
+async def test_postgres_reads_heading_nodes_only():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy.dialects import postgresql
+    from src.services.imagepit_learning import lessons
+
+    result = SimpleNamespace(all=lambda: [(1, {"type": "heading"}), (2, {"type": "heading"})])
+    session = SimpleNamespace(
+        get_bind=lambda: SimpleNamespace(dialect=postgresql.dialect()), execute=AsyncMock(return_value=result),
+    )
+    blocks = await lessons._blocks(session, [1, 2])
+    assert dict(blocks) == {1: [{"type": "heading"}], 2: [{"type": "heading"}]}
+    statement, params = session.execute.await_args.args
+    assert params == {"ids": [1, 2]}
+    assert list(statement.selected_columns.keys()) == ["activity_id", "node"]
+
+
+async def test_disabled_paths_and_course_states(call, db, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+    from src.services.imagepit_learning import outline
+
+    await db.execute(delete(TrailRun))
+    await db.commit()
+    assert (await call(STATUS)).json()["courses"][0]["state"] == "not_started"
+    assert (await call(BOOK, "admin")).json()["learners"] == []
+    monkeypatch.setattr(outline, "check_org_plan", AsyncMock(side_effect=HTTPException(403)))
+    assert (await call("learners/2/paths?org_id=1")).json() == []
+    assert (await call(STATUS)).status_code == 404
+
+
+async def test_unknown_completion_time_and_deleted_activity(call, db):
+    db.add(TrailStep(trailrun_id=1, trail_id=1, activity_id=1, course_id=1, org_id=1, user_id=2,
+                     complete=True, teacher_verified=False, grade="", creation_date="", update_date=""))
+    db.add(UserAuditEvent(user_id=2, org_id=1, event_type=Event.ACTIVITY_COMPLETED, target_uuid="removed",
+                          created_at=datetime(2027, 1, 1, tzinfo=timezone.utc), audit_metadata={"course_name": "研修"}))
+    await db.commit()
+    rows = (await call(EVENTS, body=dict(org_id=1))).json()["completed"]
+    assert {row["activity_uuid"]: row["completed_at"] for row in rows} == {
+        "activity_test": None, "removed": "2027-01-01T00:00:00Z",
+    }
+    assert (await call(STATUS)).json()["courses"][0]["state"] == "completed"
+
+
+async def test_latest_grade_and_pending_work(call, db, assignment_task, user_submission):
+    from sqlalchemy import text
+    from src.db.courses.assignments import AssignmentUserSubmission, AssignmentUserSubmissionStatus
+
+    assert (await call(BOOK, "admin")).json()["learners"][0]["results"][0]["display_grade"] is None
+    await db.execute(text("CREATE TEMP TABLE assignmentusersubmission AS SELECT * FROM main.assignmentusersubmission"))
+    for row_id, attempt, grade in ((31, 2, 0), (32, 1, 90)):
+        db.add(AssignmentUserSubmission.model_validate(user_submission, update={
+            "id": row_id, "attempt_number": attempt, "grade": grade,
+            "submission_status": AssignmentUserSubmissionStatus.GRADED,
+            "assignmentusersubmission_uuid": f"aus_legacy_{row_id}",
+        }))
+    await db.commit()
+    grades = (await call(BOOK, "admin")).json()["learners"][0]["results"]
+    assert [result["display_grade"] for result in grades] == ["0/100"]
+
+
+async def test_admin_as_learner_can_open_restricted_lessons(call, db, activity, admin_user):
+    activity.lock_type = "restricted"
+    db.add(PathEnrollment(path_id=1, user_id=admin_user.id))
+    await db.commit()
+    status = (await call(f"learners/{admin_user.id}/paths/path_test?org_id=1", "admin")).json()
+    assert status["courses"][0]["chapters"][0]["lessons"][0]["locked"] is False

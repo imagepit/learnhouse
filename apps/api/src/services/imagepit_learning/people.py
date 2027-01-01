@@ -24,10 +24,6 @@ def membership(user_id: int):
     return select(UserGroupUser.usergroup_id).where(UserGroupUser.user_id == user_id, ugu_current())
 
 
-async def is_member(db: AsyncSession, user_id: int, group_id: int) -> bool:
-    return (await db.execute(membership(user_id).where(UserGroupUser.usergroup_id == group_id))).first() is not None
-
-
 async def _in_org(db: AsyncSession, user_id: int, org_id: int) -> bool:
     return (await db.execute(select(UserOrganization.id).where(
         UserOrganization.user_id == user_id, UserOrganization.org_id == org_id,

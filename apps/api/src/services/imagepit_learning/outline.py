@@ -51,9 +51,9 @@ async def assigned_groups(db: AsyncSession, path_ids: Collection[int], groups: C
     }
 
 
-async def enrolled_paths(db: AsyncSession, user_id: int, org_id: int, check_plan=check_org_plan) -> list[Path]:
+async def enrolled_paths(db: AsyncSession, user_id: int, org_id: int) -> list[Path]:
     try:
-        await check_plan(org_id, "pro", "Paths", db, feature="paths")
+        await check_org_plan(org_id, "pro", "Paths", db, feature="paths")
     except HTTPException:
         return []
     return list((await db.execute(
@@ -160,9 +160,9 @@ def _state(course_id: int, completed: Collection[int], runs: dict[int, StatusEnu
     return "paused" if paused else "in_progress"
 
 
-async def path_status(db: AsyncSession, path: Path, user_id: int, progress_reader=learner_path_progress) -> m.PathStatus:
+async def path_status(db: AsyncSession, path: Path, user_id: int) -> m.PathStatus:
     org_id = path.org_id
-    rows, completed, progress = await progress_reader(db, path, user_id)
+    rows, completed, progress = await learner_path_progress(db, path, user_id)
     runs = dict((await db.execute(
         select(TrailRun.course_id, TrailRun.status)
         .where(TrailRun.user_id == user_id, col(TrailRun.course_id).in_([course.id for _, course in rows]))

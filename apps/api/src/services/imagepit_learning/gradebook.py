@@ -3,7 +3,6 @@
 from collections.abc import Collection
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel
 from sqlalchemy import func
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -18,7 +17,6 @@ from src.db.courses.chapter_activities import ChapterActivity
 from src.db.courses.chapters import Chapter
 from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.courses import Course
-from src.db.courses.imagepit_completion import CompletionPolicy, CompletionResult
 from src.db.trail_runs import StatusEnum, TrailRun
 from src.db.trail_steps import TrailStep
 from src.db.user_organizations import UserOrganization
@@ -37,42 +35,12 @@ from src.services.courses.imagepit_completion import (
 from src.services.imagepit_learning import models as m
 
 
-class GradebookChapter(BaseModel):
-    id: int
-    name: str
-
-
-class GradebookAssignment(BaseModel):
-    assignment_uuid: str
-    title: str
-    chapter_id: int | None
-    max_grade: int
-    ungraded: bool
-
-
-class GradebookResult(BaseModel):
-    assignment_uuid: str
-    status: AssignmentUserSubmissionStatus
-    display_grade: str | None = None
-
-
-class GradebookLearner(BaseModel):
-    user_id: int
-    username: str
-    results: list[GradebookResult]
-    completion: CompletionResult | None = None
-
-
-class CourseGradebook(BaseModel):
-    chapters: list[GradebookChapter]
-    assignments: list[GradebookAssignment]
-    learners: list[GradebookLearner]
-    completion_policy: CompletionPolicy
-
-
 async def require_grading(
     request: Request, course_uuid: str, current_user: PublicUser, db: AsyncSession
-) -> None:
+) -> Course:
+    course = (await db.exec(select(Course).where(Course.course_uuid == course_uuid))).first()
+    if course is None:
+        raise HTTPException(404, "Course not found")
     if not isinstance(current_user, PublicUser) or current_user.id <= 0:
         raise HTTPException(status_code=403, detail="Grading access required")
 
@@ -80,40 +48,10 @@ async def require_grading(
     rights = await get_course_user_rights(request, course_uuid, current_user, db)
     if not rights["permissions"]["grade_assignments"]:
         raise HTTPException(status_code=403, detail="Grading access required")
+    return course
 
 
-async def read_course_gradebook(
-    course: Course, db: AsyncSession, *, user_ids: Collection[int] | None = None,
-) -> CourseGradebook:
-    active_runs = _active_runs(course)
-    enrolled = select(active_runs.c.user_id)
-    if user_ids is not None:
-        enrolled = enrolled.where(active_runs.c.user_id.in_(user_ids))
-    users = (await db.exec(
-        select(User.id, User.username)
-        .where(col(User.id).in_(enrolled))
-        .order_by(User.username, User.id)
-    )).all()
-    policy = await get_policy(db, course)
-    completions = (
-        await completion_results(db, ((course.id, user_id) for user_id, _ in users))
-        if policy.required_assignment_uuids else {}
-    )
-    learners = {
-        user_id: GradebookLearner(
-            user_id=user_id, username=username, results=[],
-            completion=completions.get((course.id, user_id)),
-        )
-        for user_id, username in users
-    }
-
-    assignments = (await db.exec(
-        select(Assignment)
-        .where(Assignment.course_id == course.id, Assignment.org_id == course.org_id)
-        .order_by(Assignment.id)
-    )).all()
-    by_id = {assignment.id: assignment for assignment in assignments}
-
+async def course_chapters(course: Course, db: AsyncSession) -> tuple[dict[int, m.Named], dict[int, int]]:
     chapter_rows = (await db.exec(
         select(Chapter.id, Chapter.name, ChapterActivity.activity_id)
         .join_from(CourseChapter, Chapter, col(Chapter.id) == col(CourseChapter.chapter_id))
@@ -130,13 +68,51 @@ async def read_course_gradebook(
         )
         .order_by(col(CourseChapter.order), col(Chapter.id))
     )).all()
-    chapters: dict[int, GradebookChapter] = {}
+    chapters: dict[int, m.Named] = {}
     chapter_by_activity: dict[int, int] = {}
     for chapter_id, name, activity_id in chapter_rows:
-        chapters.setdefault(chapter_id, GradebookChapter(id=chapter_id, name=name))
+        chapters.setdefault(chapter_id, m.Named(id=chapter_id, name=name))
         if activity_id is not None:
             chapter_by_activity.setdefault(activity_id, chapter_id)
 
+    return chapters, chapter_by_activity
+
+
+async def read_course_gradebook(course: Course, db: AsyncSession) -> m.Gradebook:
+    enrolled = select(_active_runs(course).c.user_id)
+    users = (await db.exec(
+        select(User.id, User.username, User.first_name, User.last_name)
+        .where(col(User.id).in_(enrolled))
+        .order_by(User.username, User.id)
+    )).all()
+    policy = await get_policy(db, course)
+    completions = (
+        await completion_results(db, ((course.id, user_id) for user_id, *_ in users))
+        if policy.required_assignment_uuids else {}
+    )
+    ids = {row.id for row in users}
+    total, completed = await report_progress(course, db, ids)
+    groups = {key: m.Cohort(id=key, name=name, user_ids=[]) for key, name in await linked_groups(course, db)}
+    for user_id, group_id in await report_members(course, db, list(groups)):
+        if user_id in ids:
+            groups[group_id].user_ids.append(user_id)
+    learners = {
+        user_id: m.Grades(
+            user_id=user_id, username=username, first_name=first, last_name=last,
+            completed_activities=completed.get(user_id, 0), results=[],
+            completion=completions.get((course.id, user_id)),
+        )
+        for user_id, username, first, last in users
+    }
+
+    assignments = (await db.exec(
+        select(Assignment)
+        .where(Assignment.course_id == course.id, Assignment.org_id == course.org_id)
+        .order_by(Assignment.id)
+    )).all()
+    by_id = {assignment.id: assignment for assignment in assignments}
+
+    chapters, chapter_by_activity = await course_chapters(course, db)
     maxima = dict((await db.exec(
         select(AssignmentTask.assignment_id, func.sum(AssignmentTask.max_grade_value))
         .where(col(AssignmentTask.assignment_id).in_(by_id))
@@ -166,16 +142,18 @@ async def read_course_gradebook(
                 points if grade["grading_type"] == "NUMERIC"
                 else f"{grade['display_grade']} ({points})"
             )
-        learners[submission.user_id].results.append(GradebookResult(
+        learners[submission.user_id].results.append(m.Result(
             assignment_uuid=assignment.assignment_uuid,
             status=submission.submission_status,
             display_grade=display_grade,
         ))
 
-    return CourseGradebook(
+    return m.Gradebook(
+        org_id=course.org_id, course_uuid=course.course_uuid, name=course.name,
+        total_activities=total, groups=list(groups.values()),
         chapters=list(chapters.values()),
         assignments=[
-            GradebookAssignment(
+            m.GradebookAssignment(
                 assignment_uuid=assignment.assignment_uuid,
                 title=assignment.title,
                 chapter_id=chapter_by_activity.get(
@@ -188,7 +166,7 @@ async def read_course_gradebook(
             for assignment in assignments
         ],
         learners=list(learners.values()),
-        completion_policy=policy,
+        required_assignment_uuids=policy.required_assignment_uuids,
     )
 
 
@@ -245,33 +223,9 @@ async def report_progress(course: Course, db: AsyncSession, selected_ids: Collec
         )
         .group_by(col(TrailStep.user_id))
     )).all())
-    names = (await db.exec(
-        select(User.id, User.first_name, User.last_name).where(col(User.id).in_(selected_ids))
-    )).all()
-    return total, completed, names
+    return total, completed
 
 
 async def gradebook(request: Request, course_uuid: str, user: PublicUser, db: AsyncSession) -> m.Gradebook:
-    course = (await db.exec(select(Course).where(Course.course_uuid == course_uuid))).first()
-    if course is None:
-        raise HTTPException(404, "Course not found")
-    await require_grading(request, course_uuid, user, db)
-    book = await read_course_gradebook(course, db)
-    ids = {learner.user_id for learner in book.learners}
-    total, completed, names = await report_progress(course, db, ids)
-    by_id = {user_id: (first, last) for user_id, first, last in names}
-    groups = {key: m.Cohort(id=key, name=name, user_ids=[]) for key, name in await linked_groups(course, db)}
-    for user_id, group_id in await report_members(course, db, list(groups)):
-        if user_id in ids:
-            groups[group_id].user_ids.append(user_id)
-    return m.Gradebook(
-        org_id=course.org_id, course_uuid=course.course_uuid, name=course.name, chapters=book.chapters,
-        assignments=book.assignments, required_assignment_uuids=book.completion_policy.required_assignment_uuids,
-        total_activities=total, groups=list(groups.values()),
-        learners=[
-            m.Grades(user_id=item.user_id, username=item.username, first_name=by_id[item.user_id][0],
-                     last_name=by_id[item.user_id][1], completed_activities=completed.get(item.user_id, 0),
-                     results=item.results, completion=item.completion)
-            for item in book.learners
-        ],
-    )
+    course = await require_grading(request, course_uuid, user, db)
+    return await read_course_gradebook(course, db)
