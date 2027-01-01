@@ -227,3 +227,35 @@ async def test_deleting_the_path_deletes_its_video(client, db, path, org, tmp_pa
     assert (await client.delete(API)).status_code == 200
     assert _stored(tmp_path, org) == []
     assert (await db.execute(select(Path))).first() is None
+
+
+def _run_before(monkeypatch, name, other_request):
+    """Let another request finish just before this one writes its file."""
+    store = getattr(svc, name)
+
+    async def raced(*args, **kwargs):
+        assert (await other_request()).status_code == 200
+        return await store(*args, **kwargs)
+
+    monkeypatch.setattr(svc, name, raced)
+
+
+async def test_a_path_deleted_during_the_upload_leaves_no_file(client, db, path, org, tmp_path, monkeypatch):
+    _run_before(monkeypatch, "upload_file", lambda: client.delete(API))
+    res = await client.put(f"{API}/intro-video", files={**_video(), **_captions()})
+    assert res.status_code == 404 and res.json()["detail"] == "Path not found"
+    assert _stored(tmp_path, org) == []
+    assert (await db.execute(select(Path))).first() is None
+
+
+async def test_captions_for_a_video_removed_meanwhile_are_refused_and_cleaned_up(
+    client, path, org, tmp_path, monkeypatch
+):
+    assert (await client.put(f"{API}/intro-video", files=_video())).status_code == 200
+    _run_before(monkeypatch, "upload_content", lambda: client.delete(f"{API}/intro-video"))
+    res = await client.put(f"{API}/intro-video", files=_captions())
+    assert res.status_code == 409 and "before its captions" in res.json()["detail"]
+    assert _stored(tmp_path, org) == []
+    after = (await client.get(API)).json()
+    assert not after["intro_video"] and not after["intro_video_captions"]
+    assert after["thumbnail_image"] == "cover.png"
