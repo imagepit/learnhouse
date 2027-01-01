@@ -141,7 +141,7 @@
       "path": "apps/api/src/router.py",
       "feature": "Outline画像 / 成績表・レポート / 学習計画",
       "category": "差し込み口",
-      "reason": "external_activity_images、imagepit_gradebook、imagepit_studyの各ルーターをv1_routerへ登録"
+      "reason": "external_activity_images、imagepit_gradebook、imagepit_study、imagepit_learningの各ルーターをv1_routerへ登録"
     },
     {
       "path": "apps/api/src/routers/courses/activities/activities.py",
@@ -507,7 +507,7 @@
       "path": "docker/nginx.conf",
       "feature": "配備・バックアップ",
       "category": "挙動の変更",
-      "reason": "IPv4で待ち受けるWeb・API・共同編集への転送先を127.0.0.1に固定し、起動直後の502を防ぐ"
+      "reason": "IPv4で待ち受けるWeb・API・共同編集への転送先を127.0.0.1に固定し、起動直後の502を防ぐ。学習運営サービスの経路設定を読み込む"
     },
     {
       "path": "packages/bun.lock",
@@ -1024,6 +1024,12 @@
       "feature": "CIと回帰テスト",
       "category": "挙動の変更",
       "reason": "一覧ファイルの読み取りと、測れないときの失敗を確かめる"
+    },
+    {
+      "path": "docker/start.sh",
+      "feature": "配備・バックアップ",
+      "category": "挙動の変更",
+      "reason": "学習運営サービスの転送先が設定されたときだけNginxの経路を作る"
     }
   ],
   "added": [
@@ -1690,6 +1696,42 @@
     {
       "path": "apps/web/tests/imagepit-course-outline.test.mjs",
       "feature": "コースの目次"
+    },
+    {
+      "path": "apps/api/src/routers/imagepit_learning.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/__init__.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/activity.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/gradebook.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/lessons.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/models.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/outline.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/people.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_learning.py",
+      "feature": "学習計画 / 計画と振り返り / 学習成果レポート / 成績表・レポート"
     }
   ]
 }
