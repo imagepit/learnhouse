@@ -23,10 +23,14 @@ env:
   IMAGE: docker.io/imagepit/learnhouse
   RELEASE_BRANCH: learnhouse-release
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   preflight:
     if: github.repository == 'imagepit/learnhouse' && github.ref == 'refs/heads/imagepit-main'
-    runs-on: ubuntu-latest
+    runs-on: &mac [self-hosted, macOS, ARM64, mac-studio, learnhouse]
     environment: presenton-dockerhub
     outputs:
       # imagepitを含む値はDOCKER_USERNAMEのシークレットと一致し、ジョブ出力から捨てられるため部品で渡す。
@@ -38,6 +42,24 @@ jobs:
       amd64_status: ${{ steps.registry.outputs.amd64_status }}
       arm64_status: ${{ steps.registry.outputs.arm64_status }}
     steps:
+      - &docker
+        name: ジョブ専用のDocker設定を作り、必要なコマンドを確認する
+        run: |
+          umask 077
+          export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONTEXT=
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/learnhouse-deploy-XXXXXXXX")"
+          export DOCKER_CONFIG
+          {
+            echo "DOCKER_CONFIG=$DOCKER_CONFIG"
+            echo "DOCKER_HOST=$DOCKER_HOST"
+            echo "DOCKER_CONTEXT="
+          } >> "$GITHUB_ENV"
+          # Docker Hubの匿名エントリを置き、認証情報はこの設定にだけ保存する。
+          echo '{"auths":{"https://index.docker.io/v1/":{}},"cliPluginsExtraDirs":["/Applications/Docker.app/Contents/Resources/cli-plugins"]}' > "$DOCKER_CONFIG/config.json"
+          docker buildx version
+          command -v jq
+          command -v python3
+
       - name: Select source ref
         id: ref
         env:
@@ -127,10 +149,13 @@ jobs:
           PYTHON
 
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+        env: &credentials
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: &login |
+          printf '%s' "$DOCKER_PASSWORD" | docker login docker.io --username "$DOCKER_USERNAME" --password-stdin >/dev/null
+          jq -e '((.credsStore or .credHelpers) | not) and any(.auths[]; (.auth // "") != "")' \
+            "$DOCKER_CONFIG/config.json" >/dev/null
 
       - name: Inspect the final and platform tags
         id: registry
@@ -216,6 +241,12 @@ jobs:
                       print(f"digest={digest}", file=output)
           PYTHON
 
+      - &cleanup
+        name: Docker設定を削除する
+        if: always()
+        run: |
+          case "${DOCKER_CONFIG:-}" in "$RUNNER_TEMP"/learnhouse-deploy-*) rm -rf -- "$DOCKER_CONFIG" ;; esac
+
   build:
     needs: preflight
     if: needs.preflight.outputs.status == 'new'
@@ -224,12 +255,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+        arch: [amd64, arm64]
+    runs-on: *mac
     timeout-minutes: 45
     environment: presenton-dockerhub
     env:
@@ -238,11 +265,18 @@ jobs:
       SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
       TAG: ${{ needs.preflight.outputs.tag_prefix }}-imagepit-${{ needs.preflight.outputs.short_sha }}
     steps:
+      - *docker
       - name: Select the platform image tag
         id: source
         run: |
           case "$PLATFORM_STATUS" in
-            new) echo "ref=$IMAGE:$TAG-$ARCH" >> "$GITHUB_OUTPUT" ;;
+            new)
+              ref="$IMAGE:$TAG-$ARCH"
+              if docker image inspect "$ref" >/dev/null 2>&1; then
+                echo "同名のイメージがすでにあります。 $ref" >&2
+                exit 1
+              fi
+              echo "ref=$ref" >> "$GITHUB_OUTPUT" ;;
             reuse) echo "Reusing $IMAGE:$TAG-$ARCH." ;;
             *) echo "Unexpected preflight status for $ARCH." >&2; exit 1 ;;
           esac
@@ -276,10 +310,8 @@ jobs:
 
       - name: Log in to Docker Hub
         if: steps.source.outputs.ref != ''
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+        env: *credentials
+        run: *login
 
       - name: Push the verified platform image
         if: steps.source.outputs.ref != ''
@@ -287,23 +319,36 @@ jobs:
           IMAGE_REF: ${{ steps.source.outputs.ref }}
         run: docker push "$IMAGE_REF"
 
+      - name: ビルドしたイメージを削除する
+        if: always()
+        env:
+          IMAGE_REF: ${{ steps.source.outputs.ref }}
+        run: |
+          if [[ -n "$IMAGE_REF" ]] && docker image inspect "$IMAGE_REF" >/dev/null 2>&1; then
+            docker image rm "$IMAGE_REF"
+          fi
+      - *cleanup
+
   publish:
     needs: [preflight, build]
     if: >-
       !cancelled() && needs.preflight.result == 'success' &&
       (needs.build.result == 'success' ||
        (needs.build.result == 'skipped' && needs.preflight.outputs.status == 'reuse'))
-    runs-on: ubuntu-latest
+    runs-on: *mac
     environment: presenton-dockerhub
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
       source_sha: ${{ steps.publish.outputs.source_sha }}
     steps:
+      - *docker
+      - name: ログイン前の設定を匿名での検査用に残す
+        run: |
+          mkdir "$DOCKER_CONFIG/anonymous"
+          cp "$DOCKER_CONFIG/config.json" "$DOCKER_CONFIG/anonymous/"
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+        env: *credentials
+        run: *login
 
       - name: Publish and verify the multi-platform image
         id: publish
@@ -324,10 +369,6 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker buildx imagetools inspect --raw "$IMAGE@$digest" |
             jq -e '[.manifests[].platform | select(.os == "linux") | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]'
-          if DOCKER_CONFIG="$(mktemp -d)" docker buildx imagetools inspect "$IMAGE@$digest" >/dev/null 2>&1; then
-            echo 'Docker Hub returned the private image without credentials.' >&2
-            exit 1
-          fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           if [[ "$STATUS" == reuse ]]; then
@@ -335,22 +376,45 @@ jobs:
           fi
           echo "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: 匿名の取得が認証エラーになることを確認する
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          export DOCKER_CONFIG="$DOCKER_CONFIG/anonymous"
+          docker buildx version
+          if error="$(docker buildx imagetools inspect "$IMAGE@$DIGEST" 2>&1 >/dev/null)"; then
+            echo '認証なしでイメージを取得できました。' >&2
+            exit 1
+          fi
+          case "$error" in
+            *insufficient_scope*|*"401 Unauthorized"*|*"authentication required"*) ;;
+            *) echo "$error" >&2; exit 1 ;;
+          esac
+      - *cleanup
+
   promote:
     needs: publish
     # 既存イメージの再利用で build を省略しても、検証済みの publish から配備できるようにする。
     if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.promote }}
-    runs-on: ubuntu-latest
+    runs-on: *mac
     permissions:
       contents: write
     steps:
+      - name: 配備に必要なコマンドを確認する
+        run: |
+          command -v kubectl
+          command -v python3
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Update the Argo CD release branch
+        id: release
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
           SOURCE_SHA: ${{ needs.publish.outputs.source_sha }}
         run: |
-          git fetch --depth=1 origin "refs/heads/$RELEASE_BRANCH"
+          git -c credential.helper= fetch --depth=1 origin "refs/heads/$RELEASE_BRANCH"
           git switch --detach FETCH_HEAD
           git restore --source="$GITHUB_SHA" --staged --worktree -- deploy/k8s
 
@@ -378,4 +442,14 @@ jobs:
           git -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "Deploy LearnHouse $SOURCE_SHA" -m "$IMAGE@$DIGEST"
-          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: 配備ブランチを更新する
+        if: steps.release.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64)"
+          echo "::add-mask::$auth"
+          GIT_AUTH_HEADER="AUTHORIZATION: basic $auth" \
+            git --config-env=http.https://github.com/.extraheader=GIT_AUTH_HEADER push origin "HEAD:refs/heads/$RELEASE_BRANCH"

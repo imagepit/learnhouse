@@ -96,18 +96,6 @@
       "reason": "採点保留中に確定済みの合否を表示せず、穴埋めを含む課題では個別AI採点を表示しない"
     },
     {
-      "path": ".github/workflows/api-tests.yaml",
-      "feature": "CIと回帰テスト",
-      "category": "挙動の変更",
-      "reason": "テスト実行からCodecovの送信を分離し、送信ジョブだけでOIDCを利用"
-    },
-    {
-      "path": ".github/workflows/notify-infra.yaml",
-      "feature": "CIと回帰テスト",
-      "category": "挙動の変更",
-      "reason": "通知先のINFRA_REPOが未設定のときは通知ジョブを実行しない。設定済みの場合は上流の通知条件を維持する"
-    },
-    {
       "path": ".gitignore",
       "feature": "上流差分の台帳",
       "category": "挙動の変更",
@@ -586,12 +574,6 @@
       "feature": "SDKの同期",
       "category": "挙動の変更",
       "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
-    },
-    {
-      "path": ".github/workflows/e2e.yaml",
-      "feature": "ローカルJudge0 / レッスンの実行例 / TypeScriptのコード穴埋め課題",
-      "category": "挙動の変更",
-      "reason": "フォークの検証イメージでローカル実行・教材実行例・コード穴埋めの各テストを実行し、受講者画面の証跡を保存する"
     },
     {
       "path": "apps/e2e/features/assignments/api.ts",
@@ -1124,6 +1106,10 @@
     {
       "path": ".claude/settings.json",
       "feature": "上流差分の台帳"
+    },
+    {
+      "path": ".github/workflows/imagepit-ci.yml",
+      "feature": "CIと回帰テスト"
     },
     {
       "path": ".github/workflows/imagepit-deploy.yml",

@@ -67,7 +67,7 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | `apps/outline-image-worker` | Cloudflare WorkerによるOutline画像のWebP変換 |
 | `packages/sdk`、`packages/react`、`packages/vue` | API SDKと外部アプリ向けの教材表示部品 |
 | `deploy` | Kubernetes、Argo CD、起動検証、Outline教材の取り込み、バックアップ運用 |
-| `.github/workflows` | 上流CIとIMAGEPITの配備workflow |
+| `.github/workflows` | IMAGEPITの試験・配備と上流のワークフロー |
 | `docker` | 統合イメージ内のNginx設定とサービス起動スクリプト |
 | `scripts/local-judge0` | 受講者PC用Judge0の構築・起動資材 |
 | `docs` | 上流のNext.jsドキュメントサイト。`content/`がサイト記事、`imagepit/`がこのフォークの日本語文書 |
@@ -139,7 +139,22 @@ APIの公開仕様を変えた場合は `packages` で `bun install --frozen-loc
 
 `IMAGEPIT upstream touchpoints`の`upstream-touchpoints`ジョブは、Mac Studioの`/Users/imagepit/github-runners/learnhouse`にある専用runner（`self-hosted, macOS, ARM64, mac-studio, learnhouse`）で動きます。状態はGitHubのSettings → Actions → Runnersと`gh api repos/imagepit/learnhouse/actions/runners --jq '.runners[] | {name, status, busy}'`で確認できます。ホストでは`cd /Users/imagepit/github-runners/learnhouse && ./svc.sh status`、runnerの実行ユーザーでは`command -v python3`を確認します。実行結果はActionsの同名workflowで確認してください。
 
-ジョブは`imagepit/learnhouse`自身のpush・手動実行と同一リポジトリからのPRだけを対象にします。self-hosted runnerを守る境界はforkからのPRのworkflow実行承認設定です。条件式だけを防御とせず、workflowを変更するforkのPRは実行承認しません。上流のAPI・Webなどのテストは従来のGitHub側runnerで動かします。
+このジョブは`imagepit/learnhouse`自身のpush・手動実行と同一リポジトリからのPRだけを対象にします。
+
+## Mac Studioでの試験と配備
+
+[IMAGEPIT CI](.github/workflows/imagepit-ci.yml)は、同じリポジトリから`imagepit-main`へのPRで変更箇所に応じて試験を選びます。手動実行と、このワークフロー自体を変えたPRでは7つすべてを実行します。
+
+| Mac Studioのランナー | 担当 |
+| --- | --- |
+| Linux（`learnhouse-ci`） | 差分判定、APIとSDKの照合、Webの検査とビルド、パッケージの検査、ロックファイルの照合 |
+| macOS（`learnhouse`） | DB移行、受講画面の試験、上流差分の検査、[手動の配備](deploy/README.md#フォークから更新する) |
+
+上流のワークフローはファイルを残し、フォークのActionsで次の16件を停止します。
+
+- IMAGEPIT CIで検査するものは、API Lint、API Migrations、API Tests、Web Lint、Web Tests、Packages Tests、SDK Schema、Lockfilesです。
+- E2Eは上流の公開イメージを試験するため停止します。
+- 上流の配布や文書に使うCLI Tests、Docs、Notify Infrastructure、Build Community Images、Release、Publish CLI to npm、Publish packages to npmも停止します。
 
 ## 上流との関係・変更方針・ブランチ運用
 
@@ -148,5 +163,7 @@ APIの公開仕様を変えた場合は `packages` で `bun install --frozen-loc
 アプリと運用資材の変更は作業ブランチから`imagepit-main`向けのPRで確認します（`main`は上流の写しのまま維持）。`learnhouse-release`は配備結果を記録するブランチで、[配備workflow](.github/workflows/imagepit-deploy.yml)が更新します。マージ後の配備は同workflowの手動実行で行い、PRのマージだけでは配備されません。
 
 上流の新しい版へ追従するときは、Mac Studioで`git fetch upstream --tags`の後に`/Users/imagepit/github-runners/_tools/spec-harness/v0.4.0/bin/spec-harness eval fork-touchpoints trial-merge <新しいタグ>`で衝突を確認し、`imagepit-main`から切った作業ブランチで`git merge <新しいタグ>`します。競合を解消したら、`scripts/imagepit/upstream-touchpoints.json`の`base.tag`・`base.commit`を新しい基点へ更新してコミットし、`CI=true scripts/imagepit/harness.sh`（およびCIの`IMAGEPIT upstream touchpoints`）で台帳とルールの整合性を確認します。上流タグを取り込むPRは、上流コミットを`imagepit-main`の祖先として残すため必ず **Create a merge commit** でマージします（squash・rebaseは不可）。
+
+上流の新しい版を取り込んだら、`gh workflow list --all` で一覧を確認します。増えた上流のワークフローは `gh workflow disable <ファイル名>` で停止し、上の一覧にも追加します。
 
 IMAGEPITのUIは[フォークの改変方針](IMAGEPIT-FORK-POLICY.md)に従い、必要な部品と依存をコピーして管理します。取り込み元の変更は必要なものを選び、LearnHouseの画面で確認します。公開・配布時の権利確認と対応ソースの扱いは同方針、[取り込み元の記録](apps/web/components/Objects/RichMarkdown/vendor/SOURCE.md)、[LICENSE](LICENSE)を参照してください。
