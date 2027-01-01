@@ -1586,6 +1586,10 @@
       "feature": "教材パッケージ"
     },
     {
+      "path": "apps/api/migrations/versions/imagepit_retry_keeps_pass.py",
+      "feature": "必須課題とコースの修了"
+    },
+    {
       "path": "apps/api/migrations/versions/imagepit_packages.py",
       "feature": "教材パッケージ"
     },
