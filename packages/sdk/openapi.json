@@ -29956,6 +29956,150 @@
         }
       }
     },
+    "/api/v1/paths/{path_uuid}/intro-video": {
+      "put": {
+        "tags": [
+          "paths"
+        ],
+        "summary": "Set path introduction video",
+        "description": "Register or replace the introduction video (MP4, up to 100 MB) and its optional Japanese captions (WebVTT). A new video without captions drops the previous captions; captions alone keep the video.",
+        "operationId": "api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put",
+        "parameters": [
+          {
+            "name": "path_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Captions sent for a path without a video"
+          },
+          "413": {
+            "description": "File too large"
+          },
+          "415": {
+            "description": "Not an MP4 video or a WebVTT file"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "paths"
+        ],
+        "summary": "Remove path introduction video",
+        "description": "Remove the introduction video and its captions. The thumbnail image stays.",
+        "operationId": "api_remove_path_intro_video_api_v1_paths__path_uuid__intro_video_delete",
+        "parameters": [
+          {
+            "name": "path_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paths/{path_uuid}/intro-video/captions": {
+      "delete": {
+        "tags": [
+          "paths"
+        ],
+        "summary": "Remove path introduction captions",
+        "operationId": "api_remove_path_intro_captions_api_v1_paths__path_uuid__intro_video_captions_delete",
+        "parameters": [
+          {
+            "name": "path_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/paths/{path_uuid}/enroll": {
       "post": {
         "tags": [
@@ -56062,6 +56206,38 @@
         "type": "object",
         "title": "Body_api_put_assignment_task_sub_file_api_v1_assignments__assignment_uuid__tasks__assignment_task_uuid__sub_file_post"
       },
+      "Body_api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put": {
+        "properties": {
+          "video": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "binary",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video"
+          },
+          "captions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "binary",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions"
+          }
+        },
+        "type": "object",
+        "title": "Body_api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put"
+      },
       "Body_api_set_video_thumbnail_api_v1_activities_video__activity_uuid__thumbnail_put": {
         "properties": {
           "thumbnail": {
@@ -73406,6 +73582,28 @@
               }
             ],
             "title": "Seo"
+          },
+          "intro_video": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro Video"
+          },
+          "intro_video_captions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro Video Captions"
           },
           "certificate_config": {
             "additionalProperties": true,

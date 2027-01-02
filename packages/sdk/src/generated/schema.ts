@@ -8733,6 +8733,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/paths/{path_uuid}/intro-video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set path introduction video
+         * @description Register or replace the introduction video (MP4, up to 100 MB) and its optional Japanese captions (WebVTT). A new video without captions drops the previous captions; captions alone keep the video.
+         */
+        put: operations["api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put"];
+        post?: never;
+        /**
+         * Remove path introduction video
+         * @description Remove the introduction video and its captions. The thumbnail image stays.
+         */
+        delete: operations["api_remove_path_intro_video_api_v1_paths__path_uuid__intro_video_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paths/{path_uuid}/intro-video/captions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove path introduction captions */
+        delete: operations["api_remove_path_intro_captions_api_v1_paths__path_uuid__intro_video_captions_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/paths/{path_uuid}/enroll": {
         parameters: {
             query?: never;
@@ -17549,6 +17590,13 @@ export interface components {
             /** Sub File */
             sub_file?: string | null;
         };
+        /** Body_api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put */
+        Body_api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put: {
+            /** Video */
+            video?: string | null;
+            /** Captions */
+            captions?: string | null;
+        };
         /** Body_api_set_video_thumbnail_api_v1_activities_video__activity_uuid__thumbnail_put */
         Body_api_set_video_thumbnail_api_v1_activities_video__activity_uuid__thumbnail_put: {
             /**
@@ -24755,6 +24803,10 @@ export interface components {
             seo?: {
                 [key: string]: unknown;
             } | null;
+            /** Intro Video */
+            intro_video?: string | null;
+            /** Intro Video Captions */
+            intro_video_captions?: string | null;
             /**
              * Certificate Config
              * @default {}
@@ -53074,6 +53126,124 @@ export interface operations {
                 "multipart/form-data": components["schemas"]["Body_api_upload_path_thumbnail_api_v1_paths__path_uuid__thumbnail_put"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_api_set_path_intro_video_api_v1_paths__path_uuid__intro_video_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathRead"];
+                };
+            };
+            /** @description Captions sent for a path without a video */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description File too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not an MP4 video or a WebVTT file */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_remove_path_intro_video_api_v1_paths__path_uuid__intro_video_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_remove_path_intro_captions_api_v1_paths__path_uuid__intro_video_captions_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

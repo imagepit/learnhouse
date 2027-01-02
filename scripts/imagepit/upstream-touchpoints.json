@@ -637,9 +637,9 @@
     },
     {
       "path": "apps/api/src/services/paths/paths.py",
-      "feature": "必須課題とコースの修了 / 学習運営サービスとの連携",
+      "feature": "必須課題とコースの修了 / 学習運営サービスとの連携 / 学習パスの紹介動画",
       "category": "挙動の変更",
-      "reason": "学習パスが必須課題の未達を見落とさないようにする。受講者を指定して進捗を返す関数を加え、レポートと数値をそろえる"
+      "reason": "学習パスが必須課題の未達を見落とさないようにする。受講者を指定して進捗を返す関数を加え、レポートと数値をそろえる。学習パスを削除したら紹介動画のファイルも消す"
     },
     {
       "path": "apps/api/src/services/orgs/member_enrollments.py",
@@ -961,9 +961,9 @@
     },
     {
       "path": "apps/api/src/routers/local_content.py",
-      "feature": "教材のSVG図",
+      "feature": "教材のSVG図 / 学習パスの紹介動画",
       "category": "挙動の変更",
-      "reason": "教材の画像ブロックに保存したSVGを、閲覧権限の確認後にSVG用のヘッダー付きで配信する"
+      "reason": "教材の画像ブロックに保存したSVGを、閲覧権限の確認後にSVG用のヘッダー付きで配信する。紹介動画と字幕を、学習パスの閲覧権限を確かめてから配信する"
     },
     {
       "path": "apps/api/src/services/blocks/block_types/imageBlock/imageBlock.py",
@@ -1012,6 +1012,54 @@
       "feature": "教材のSVG図",
       "category": "挙動の変更",
       "reason": "画像ブロックでSVGの形式と容量を検査するテストを追加する"
+    },
+    {
+      "path": "apps/api/src/db/paths.py",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "学習パスに紹介動画と字幕のファイル名を持たせる"
+    },
+    {
+      "path": "apps/api/src/routers/paths/paths.py",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "紹介動画と字幕の登録・差し替え・解除のAPIを加える"
+    },
+    {
+      "path": "apps/api/src/routers/content_files.py",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "紹介動画と字幕を、学習パスの閲覧権限を確かめてから配信する"
+    },
+    {
+      "path": "apps/api/src/security/submission_file_access.py",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "大文字と小文字を変えたパスで、紹介動画の権限の確認を避けられないようにする"
+    },
+    {
+      "path": "apps/web/app/orgs/[orgslug]/(withmenu)/path/[pathuuid]/path.tsx",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "紹介動画があるとき、カバー画像の代わりに再生できる動画を表示する。横にしたスマートフォンで動画を隠さないよう、配置を変えるためのクラスを付ける"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Path/EditPathGeneral.tsx",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "紹介動画と字幕の登録欄を置く"
+    },
+    {
+      "path": "apps/web/services/media/media.ts",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "紹介動画と字幕の配信URLを加える"
+    },
+    {
+      "path": "apps/web/services/paths/paths.ts",
+      "feature": "学習パスの紹介動画",
+      "category": "挙動の変更",
+      "reason": "紹介動画と字幕の型とAPIの呼び出しを加える"
     },
     {
       "path": "apps/web/scripts/check-js-budget.mjs",
@@ -1203,7 +1251,7 @@
     },
     {
       "path": "apps/web/locales/imagepit/",
-      "feature": "受講画面の言語 / 教材のSVG図"
+      "feature": "受講画面の言語 / 教材のSVG図 / 学習パスの紹介動画"
     },
     {
       "path": "apps/web/lib/imagepitLegal.ts",
@@ -1572,6 +1620,42 @@
     {
       "path": "apps/web/tests/imagepit-course-outline.test.mjs",
       "feature": "コースの目次"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_path_intro_video.py",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/api/src/services/paths/imagepit_intro_video.py",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/api/src/tests/routers/test_imagepit_path_intro_video.py",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/e2e/features/learner/tests/imagepit-path-intro-video.spec.ts",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Path/ImagepitPathIntroVideoCard.tsx",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/web/components/Objects/Paths/ImagepitPathIntroVideo.tsx",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/web/components/Objects/Paths/imagepit-path-intro-video.css",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/web/lib/paths/imagepitIntroVideo.ts",
+      "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/web/tests/imagepit-path-intro-video.test.mjs",
+      "feature": "学習パスの紹介動画"
     },
     {
       "path": "apps/api/src/routers/imagepit_learning.py",

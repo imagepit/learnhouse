@@ -182,6 +182,11 @@ export function getPathThumbnailMediaDirectory(
   return `${getMediaUrl()}content/orgs/${orgUUID}/paths/${pathUUID}/thumbnails/${fileId}`
 }
 
+/** IMAGEPIT: a path's introduction video or its captions, served only to people who can read the path. */
+export function getPathIntroVideoMediaDirectory(orgUUID: string, pathUUID: string, fileId: string) {
+  return `${getMediaUrl()}content/orgs/${orgUUID}/paths/${pathUUID}/intro_video/${fileId}`
+}
+
 export function getBoardThumbnailMediaDirectory(
   orgUUID: string,
   boardUUID: string,

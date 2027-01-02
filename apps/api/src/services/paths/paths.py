@@ -591,8 +591,11 @@ async def delete_path(
                 "Unpublish the path instead, or revoke the certificates first."
             ),
         )
+    org_id = path.org_id
     await db_session.delete(path)
     await db_session.commit()
+    from src.services.paths.imagepit_intro_video import delete_path_intro_files
+    await delete_path_intro_files(org_id, path_uuid, db_session)
     return {"detail": "Path deleted"}
 
 

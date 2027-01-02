@@ -13,6 +13,7 @@ from src.db.paths import (
 from src.db.users import PublicUser
 from src.security.api_token_utils import get_authenticated_non_api_token_user
 from src.security.auth import get_current_user
+from src.services.paths.imagepit_intro_video import remove_path_intro_video, set_path_intro_video
 from src.services.paths.paths import (
     create_path,
     delete_path,
@@ -145,6 +146,57 @@ async def api_upload_path_thumbnail(
     db_session: AsyncSession = Depends(get_db_session),
 ) -> PathRead:
     return await upload_path_thumbnail(request, path_uuid, thumbnail, current_user, db_session)
+
+
+@router.put(
+    "/{path_uuid}/intro-video",
+    response_model=PathRead,
+    summary="Set path introduction video",
+    description=(
+        "Register or replace the introduction video (MP4, up to 100 MB) and its optional Japanese captions "
+        "(WebVTT). A new video without captions drops the previous captions; captions alone keep the video."
+    ),
+    responses={
+        409: {"description": "Captions sent for a path without a video"},
+        413: {"description": "File too large"},
+        415: {"description": "Not an MP4 video or a WebVTT file"},
+    },
+)
+async def api_set_path_intro_video(
+    path_uuid: str,
+    video: UploadFile | None = File(default=None),
+    captions: UploadFile | None = File(default=None),
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> PathRead:
+    return await set_path_intro_video(path_uuid, video, captions, current_user, db_session)
+
+
+@router.delete(
+    "/{path_uuid}/intro-video",
+    response_model=PathRead,
+    summary="Remove path introduction video",
+    description="Remove the introduction video and its captions. The thumbnail image stays.",
+)
+async def api_remove_path_intro_video(
+    path_uuid: str,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> PathRead:
+    return await remove_path_intro_video(path_uuid, current_user, db_session)
+
+
+@router.delete(
+    "/{path_uuid}/intro-video/captions",
+    response_model=PathRead,
+    summary="Remove path introduction captions",
+)
+async def api_remove_path_intro_captions(
+    path_uuid: str,
+    current_user: PublicUser = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+) -> PathRead:
+    return await remove_path_intro_video(path_uuid, current_user, db_session, captions_only=True)
 
 
 @router.delete("/{path_uuid}", summary="Delete path")

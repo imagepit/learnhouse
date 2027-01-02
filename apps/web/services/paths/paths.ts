@@ -74,6 +74,9 @@ export interface Path {
   description: string
   about: string
   thumbnail_image: string
+  /** IMAGEPIT: file names of the introduction video and its captions; empty or null when unset. */
+  intro_video?: string | null
+  intro_video_captions?: string | null
   level: PathLevel
   public: boolean
   published: boolean
@@ -204,6 +207,38 @@ export async function updatePathThumbnail(pathUuid: string, file: File, accessTo
   const res = await fetch(
     `${getAPIUrl()}paths/${pathUuid}/thumbnail`,
     RequestBodyFormWithAuthHeader('PUT', formData, null, accessToken)
+  )
+  return errorHandling(res)
+}
+
+/** IMAGEPIT: a new video drops the previous captions; captions alone keep the video. */
+export async function setPathIntroVideo(
+  pathUuid: string,
+  files: { video?: File; captions?: File },
+  accessToken: string
+): Promise<Path> {
+  const formData = new FormData()
+  if (files.video) formData.append('video', files.video)
+  if (files.captions) formData.append('captions', files.captions)
+  const res = await fetch(
+    `${getAPIUrl()}paths/${pathUuid}/intro-video`,
+    RequestBodyFormWithAuthHeader('PUT', formData, null, accessToken)
+  )
+  return errorHandling(res)
+}
+
+export async function removePathIntroVideo(pathUuid: string, accessToken: string): Promise<Path> {
+  const res = await fetch(
+    `${getAPIUrl()}paths/${pathUuid}/intro-video`,
+    RequestBodyWithAuthHeader('DELETE', null, null, accessToken)
+  )
+  return errorHandling(res)
+}
+
+export async function removePathIntroCaptions(pathUuid: string, accessToken: string): Promise<Path> {
+  const res = await fetch(
+    `${getAPIUrl()}paths/${pathUuid}/intro-video/captions`,
+    RequestBodyWithAuthHeader('DELETE', null, null, accessToken)
   )
   return errorHandling(res)
 }
