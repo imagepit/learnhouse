@@ -237,6 +237,8 @@ MCPの `create_path` と `set_path_courses` では、各コースの `chapters` 
 
 Outline から取り込んだ確認クイズは自動採点し、本人の提出が `GRADED` になったら正解と解説を表示します。再挑戦の回数は無制限です。複数選択は選んだ選択肢が正解の組み合わせと一致した場合に得点します。公開された確認クイズは標準のコース修了と認定の条件に含まれます。
 
+提出時の自動採点は、設問のコメントを書きません。保存済みの点数を直したときは、コメントも空にします。受講者は点数と合否の印で結果を確かめ、コメント欄には講師やAI採点の講評を表示します。確認クイズ、フォーム、コード、短い記述、数値の5つの形式で同じです。講師が付けた点数とコメントは変えません。根拠は[採点の確定](../../apps/api/src/services/courses/activities/assignments.py)です。
+
 根拠は[対象クイズの判定](../../apps/web/components/Objects/Activities/Assignment/assignmentUI.ts)、[クイズ表示](../../apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx)、[課題表示](../../apps/web/components/Objects/Activities/Assignment/AssignmentStudentActivity.tsx)です。
 
 ## 記述式の複数行回答

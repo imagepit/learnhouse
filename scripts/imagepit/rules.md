@@ -159,6 +159,7 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-212 | MCPは番号とUUIDで章を選び、使う章と使わない章を読み戻せる。並べ替えても選択を残し、公開中の変更には承認を求める。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/ai_tools/test_paths.py::test_path_chapters_by_number_and_uuid` |
 | LH-213 | 予定案と成果はパスで選んだ章だけを使う。登録済みの日程からは外した章の名前も引ける。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_learning.py::test_selected_chapters_in_outline_and_status` |
 | LH-214 | 章を外しても目次、進捗バーと節の見出しには章名の番号を使う。番号がなければ直前の続きとし、残した章の中の位置は別に示す。 | docs/imagepit/spec.md § コースの目次 | `apps/web/tests/imagepit-course-outline.test.mjs::章を外しても章名の番号を使い、番号のない章は直前の続きにする`<br>`apps/e2e/features/learner/tests/imagepit-path-chapters.spec.ts::第3章の次は第5章になり、選んだ章と全章のコースを終えると学習パスだけの修了証が出る` |
+| LH-215 | 提出時の自動採点は設問のコメントを書かず、点数を直したときは空にする。講師が付けた点数とコメントは残す。 | docs/imagepit/spec.md § 章リーダーと確認クイズ | `apps/api/src/tests/services/test_assignments_service.py::TestAutomaticGradingLeavesNoFeedback::test_failed_quiz_with_partial_score`<br>`apps/api/src/tests/services/test_assignments_service.py::TestManuallyGradedSkipsVerification::test_non_manual_wrong_answer_is_overwritten`<br>`apps/api/src/tests/services/test_assignments_service.py::TestManuallyGradedSkipsVerification::test_manual_grade_survives_wrong_answer` |
 
 ## 試験とCIの対応
 
