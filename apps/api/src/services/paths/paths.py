@@ -195,7 +195,7 @@ async def _earned_legacy_ids(db_session: AsyncSession, path_id: int, user_id: in
 
 
 async def _completed_course_ids(
-    path_id: int,
+    path_id: int | None,
     user_id: int,
     courses: List[Course],
     db_session: AsyncSession,
@@ -207,13 +207,14 @@ async def _completed_course_ids(
     """Courses this user has fully completed AND passed every graded
     assignment in: the bar a course certificate uses, so a path certificate
     never certifies more than its courses would."""
-    from src.services.courses.certifications import are_course_assignments_passed
+    from src.services.courses.certifications import courses_with_passed_assignments
 
     if earned is None:
-        earned = await _earned_legacy_ids(db_session, path_id, user_id) if results else set()
+        earned = await _earned_legacy_ids(db_session, path_id, user_id) if results and path_id is not None else set()
     if progress is None:
         legacy = [c.id for c in courses if (c.id, user_id) not in results and c.id not in earned]
         progress = await _course_activity_progress(user_id, legacy, db_session)
+    candidates = set()
     completed = set()
     for course in courses:
         result = results.get((course.id, user_id))
@@ -227,9 +228,9 @@ async def _completed_course_ids(
         else:
             done, total = progress.get(course.id, (0, 0))
             course_complete = bool(total and done >= total)
-        if course_complete and await are_course_assignments_passed(user_id, course.id, db_session):
-            completed.add(course.id)
-    return completed
+        if course_complete:
+            candidates.add(course.id)
+    return completed | await courses_with_passed_assignments(user_id, candidates, db_session)
 
 
 async def _load_path_courses(
@@ -297,6 +298,24 @@ async def _counts(db_session: AsyncSession, path_ids: List[int]) -> tuple[dict, 
     return course_counts, enrollment_counts
 
 
+async def _load_paths_courses(
+    db_session: AsyncSession, path_ids: List[int]
+) -> dict[int, list[tuple[PathCourse, Course]]]:
+    """``_load_path_courses`` for several paths in one query: {path_id: rows}."""
+    rows = (
+        await db_session.execute(
+            select(PathCourse, Course)
+            .join(Course, Course.id == PathCourse.course_id)
+            .where(PathCourse.path_id.in_(path_ids))
+            .order_by(PathCourse.position.asc(), PathCourse.id.asc())
+        )
+    ).all()
+    by_path: dict[int, list[tuple[PathCourse, Course]]] = {path_id: [] for path_id in path_ids}
+    for pc, course in rows:
+        by_path[pc.path_id].append((pc, course))
+    return by_path
+
+
 async def _viewer_progress(
     db_session: AsyncSession,
     path: Path,
@@ -324,6 +343,17 @@ async def _viewer_progress(
         results = await completion_results(db_session, ((c.id, user_id) for c in courses))
         completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results)
         has_policy = bool(results)
+    return _build_progress(path, rows, completed_ids, enrollment, certificate, has_policy)
+
+
+def _build_progress(
+    path: Path,
+    rows: list[tuple[PathCourse, Course]],
+    completed_ids: set[int],
+    enrollment: Optional[PathEnrollment],
+    certificate: Optional[PathCertificate],
+    has_policy: bool,
+) -> PathProgress:
     summary = _summarize(path, rows, completed_ids)
     requirements_lost = has_policy and not summary["complete"]
     completed_at = enrollment.completed_at if enrollment and not requirements_lost else None
@@ -362,7 +392,6 @@ async def _path_to_read(
     path: Path,
     current_user,
     can_manage: bool,
-    with_courses: bool = True,
 ) -> PathRead:
     course_counts, enrollment_counts = await _counts(db_session, [path.id])
     read = PathRead(
@@ -382,9 +411,6 @@ async def _path_to_read(
         results = await completion_results(db_session, ((c.id, viewer_id) for c in courses))
         completed_ids = await _completed_course_ids(path.id, viewer_id, courses, db_session, results, progress_by_course)
         read.progress = await _viewer_progress(db_session, path, rows, viewer_id, completed_ids, bool(results))
-
-    if not with_courses:
-        return read
 
     hidden: set[str] = set()
     if not can_manage:
@@ -427,6 +453,78 @@ async def _path_to_read(
             blocked = True
     read.courses = items
     return read
+
+
+async def _paths_to_read_list(
+    db_session: AsyncSession,
+    paths: List[Path],
+    current_user,
+    can_manage: bool,
+) -> List[PathRead]:
+    """``_path_to_read`` without the course cards, for a whole listing: one
+    grouped query per kind for every path instead of a round per path."""
+    if not paths:
+        return []
+    path_ids = [path.id for path in paths]
+    course_counts, enrollment_counts = await _counts(db_session, path_ids)
+    reads = [
+        PathRead(
+            **path.model_dump(exclude={"certificate_config"}),
+            certificate_config=path.certificate_config or {},
+            course_count=course_counts.get(path.id, 0),
+            enrollment_count=enrollment_counts.get(path.id, 0),
+        )
+        for path in paths
+    ]
+    viewer_id = 0 if _is_anonymous(current_user) else resolve_acting_user_id(current_user)
+    if not viewer_id or isinstance(current_user, APITokenUser):
+        return reads
+
+    rows_by_path = await _load_paths_courses(db_session, path_ids)
+    # A course shared by several paths is checked once.
+    courses = list({c.id: c for rows in rows_by_path.values() for _, c in rows}.values())
+    # IMAGEPIT: evaluate shared courses once. Earned credit belongs to one path only.
+    results = await completion_results(db_session, ((c.id, viewer_id) for c in courses))
+    completed_ids = await _completed_course_ids(None, viewer_id, courses, db_session, results)
+    earned_by_path: dict[int, set[int]] = {}
+    if results:
+        credits = await db_session.execute(
+            select(PathLegacyCredit.path_id, PathLegacyCredit.course_id).where(
+                PathLegacyCredit.path_id.in_(path_ids), PathLegacyCredit.user_id == viewer_id
+            )
+        )
+        for path_id, course_id in credits:
+            if (course_id, viewer_id) not in results:
+                earned_by_path.setdefault(path_id, set()).add(course_id)
+    enrollments = {
+        e.path_id: e
+        for e in (
+            await db_session.execute(
+                select(PathEnrollment).where(
+                    PathEnrollment.path_id.in_(path_ids), PathEnrollment.user_id == viewer_id
+                )
+            )
+        ).scalars().all()
+    }
+    certificates = {
+        c.path_id: c
+        for c in (
+            await db_session.execute(
+                select(PathCertificate).where(
+                    PathCertificate.path_id.in_(path_ids), PathCertificate.user_id == viewer_id
+                )
+            )
+        ).scalars().all()
+    }
+    for read, path in zip(reads, paths):
+        rows = rows_by_path[path.id]
+        has_policy = any((course.id, viewer_id) in results for _, course in rows)
+        credited = earned_by_path.get(path.id) if has_policy else None
+        read.progress = _build_progress(
+            path, rows, completed_ids | credited if credited else completed_ids,
+            enrollments.get(path.id), certificates.get(path.id), has_policy,
+        )
+    return reads
 
 
 # ----------------------------------------------------------------------------
@@ -614,10 +712,7 @@ async def list_org_paths(
     paths = (
         await db_session.execute(statement.order_by(Path.creation_date.desc()))
     ).scalars().all()
-    return [
-        await _path_to_read(db_session, path, current_user, can_manage, with_courses=False)
-        for path in paths
-    ]
+    return await _paths_to_read_list(db_session, list(paths), current_user, can_manage)
 
 
 async def set_path_courses(
@@ -699,11 +794,8 @@ async def get_paths_for_course(
     if not paths:
         return []
     member = await _is_member(current_user, course.org_id, db_session)
-    return [
-        await _path_to_read(db_session, path, current_user, can_manage=False, with_courses=False)
-        for path in paths
-        if path.public or member
-    ]
+    visible = [path for path in paths if path.public or member]
+    return await _paths_to_read_list(db_session, visible, current_user, can_manage=False)
 
 
 # ----------------------------------------------------------------------------
@@ -817,10 +909,7 @@ async def get_my_paths(
             .order_by(PathEnrollment.enrolled_at.desc())
         )
     ).scalars().all()
-    return [
-        await _path_to_read(db_session, path, current_user, can_manage=False, with_courses=False)
-        for path in paths
-    ]
+    return await _paths_to_read_list(db_session, list(paths), current_user, can_manage=False)
 
 
 async def get_path_learners(

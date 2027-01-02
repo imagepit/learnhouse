@@ -337,9 +337,11 @@ const CourseClient = (props: any) => {
   // Thumbnail, or the course video when that is what the teacher set. "Both"
   // keeps the image / video switch.
   const renderMedia = () => {
-    // Keep the same 16:9 frame when switching between the poster and the video.
+    // IMAGEPIT: Keep the same 16:9 frame when switching between the poster and the video.
     const hasVideo = !!course.thumbnail_video && (course.thumbnail_type === 'video' || course.thumbnail_type === 'both')
     const showVideo = hasVideo && (course.thumbnail_type === 'video' || activeThumbnailType === 'video')
+    const imageSrc = getCourseThumbnailMediaDirectory(org?.org_uuid, course.course_uuid, course.thumbnail_image)
+    const videoSrc = showVideo && getCourseThumbnailMediaDirectory(org?.org_uuid, course.course_uuid, course.thumbnail_video)
     const toggle =
       course.thumbnail_type === 'both' ? (
         <div className="absolute top-2 end-2 z-10 flex gap-1 rounded-lg bg-black/25 backdrop-blur-sm p-1">
@@ -364,11 +366,11 @@ const CourseClient = (props: any) => {
         'relative w-full aspect-video overflow-hidden rounded-2xl bg-neutral-100 nice-shadow max-sm:-mx-4 max-sm:w-auto max-sm:rounded-none',
         !hasVideo && 'md:aspect-auto md:h-[400px]'
       )}>
-        {showVideo ? (
+        {videoSrc ? (
           <video
-            src={getCourseThumbnailMediaDirectory(org?.org_uuid, course?.course_uuid, course?.thumbnail_video) ?? undefined}
+            src={videoSrc}
             // The course image shows while the video loads, and where autoplay is blocked.
-            poster={course.thumbnail_image ? getCourseThumbnailMediaDirectory(org?.org_uuid, course?.course_uuid, course?.thumbnail_image) : undefined}
+            poster={imageSrc || undefined}
             className="absolute inset-0 w-full h-full bg-black object-contain"
             controls
             autoPlay
@@ -378,7 +380,7 @@ const CourseClient = (props: any) => {
           />
         ) : (
           <ThumbnailImage
-            src={course.thumbnail_image ? getCourseThumbnailMediaDirectory(org?.org_uuid, course?.course_uuid, course?.thumbnail_image) : null}
+            src={imageSrc}
             fetchPriority="high"
             loading="eager"
             alt=""

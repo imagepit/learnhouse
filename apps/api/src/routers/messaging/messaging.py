@@ -11,7 +11,6 @@ from src.services.messaging import agents as agents_service
 from src.services.messaging import messaging as service
 from src.services.messaging import realtime
 from src.services.messaging import reminders as reminders_service
-from src.services.usergroups.imagepit_visibility import visible_people_ids
 
 router = APIRouter()
 
@@ -39,10 +38,9 @@ async def api_stream(
     await service.require_messaging(org_id, current_user.id, db_session)
     me = await service.get_my_status(org_id, current_user, db_session, gated=True)
     online = await service.visible_online_ids(org_id, db_session)
-    # IMAGEPIT: None for staff; otherwise presence stays within the people they may see.
-    visible_ids = await visible_people_ids(db_session, current_user.id, org_id)
-    if visible_ids is not None:
-        online &= visible_ids
+    # IMAGEPIT: use the same audience for the initial list and later presence events.
+    visible_ids = await service.visible_presence_ids(db_session, current_user.id, org_id)
+    online &= visible_ids
     hello = {
         "type": "hello",
         "user_id": current_user.id,

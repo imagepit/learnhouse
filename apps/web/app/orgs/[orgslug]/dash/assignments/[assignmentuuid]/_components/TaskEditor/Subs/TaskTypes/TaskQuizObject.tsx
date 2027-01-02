@@ -6,6 +6,7 @@ import { useAssignmentSubmission, useAssignmentTaskSubmissions } from '@componen
 import { useAssignmentsTask, useAssignmentsTaskDispatch } from '@components/Contexts/Assignments/AssignmentsTaskContext';
 import { useLHSession } from '@components/Contexts/LHSessionContext';
 import AssignmentBoxUI from '@components/Objects/Activities/Assignment/AssignmentBoxUI';
+import { TEXTAREA } from '@components/Dashboard/Shared/DashKit/DashKit';
 import { getAssignmentTask, getAssignmentTaskSubmissionsUser, handleAssignmentTaskSubmission, updateAssignmentTask } from '@services/courses/assignments';
 import { Warning, Check, RadioButton, Info, ListChecks, Minus, Plus, PlusCircle, X } from '@phosphor-icons/react'
 import React, { useEffect, useMemo, useState } from 'react';
@@ -32,6 +33,7 @@ type QuizSchema = {
     questionText: string;
     questionTextFormat?: TextFormat;
     questionUUID?: string;
+    explanation?: string;
     // 'single' = pick one, 'multiple' = select all that apply. Absent on
     // questions authored before the mode existed, so always read it through
     // `questionResponseType`, never directly.
@@ -129,10 +131,8 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
         ));
     };
 
-    const handleQuestionChange = (index: number, value: string) => {
-        const updatedQuestions = [...questions];
-        updatedQuestions[index].questionText = value;
-        setQuestions(updatedQuestions);
+    const handleQuestionChange = (index: number, patch: Partial<Pick<QuizSchema, 'questionText' | 'explanation'>>) => {
+        setQuestions((prev) => prev.map((question, i) => i === index ? { ...question, ...patch } : question));
     };
 
     const handleOptionChange = (qIndex: number, oIndex: number, value: string) => {
@@ -776,7 +776,7 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
                                             placeholder={t('dashboard.assignments.editor.task_editor.quiz.question')}
                                             value={question.questionText}
                                             format={textFormat(question.questionTextFormat)}
-                                            onChange={value => handleQuestionChange(qIndex, value)}
+                                            onChange={value => handleQuestionChange(qIndex, { questionText: value })}
                                             onFormatChange={format => handleQuestionFormatChange(qIndex, format)}
                                         />
                                     </div>
@@ -949,6 +949,24 @@ function TaskQuizObject({ view, assignmentTaskUUID, user_id, onGraded, sequentia
                                     </div>
                                 ))}
                             </div>
+                            {view === 'teacher' ? (
+                                <label className="flex flex-col gap-1 text-xs text-neutral-600">
+                                    {t('editor.blocks_v2.quiz.explanation')}
+                                    <textarea
+                                        className={TEXTAREA}
+                                        rows={2}
+                                        maxLength={2000}
+                                        value={question.explanation ?? ''}
+                                        onChange={(e) => handleQuestionChange(qIndex, { explanation: e.target.value })}
+                                        placeholder={t('dashboard.assignments.editor.task_editor.short_answer.explanation_placeholder')}
+                                    />
+                                </label>
+                            ) : revealAnswerKey && question.explanation ? (
+                                <div className="rounded-xl bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
+                                    <p className="text-xs font-semibold">{t('editor.blocks_v2.quiz.explanation')}</p>
+                                    <p dir="auto" className="whitespace-pre-wrap break-words">{question.explanation}</p>
+                                </div>
+                            ) : null}
                         </div>
                         );
                     })}
