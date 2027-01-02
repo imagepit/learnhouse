@@ -13,14 +13,16 @@ import { getUriWithOrg } from '@services/config/config'
 import { Path, PathCourseCard, removePathPrefix, setPathCourses, updatePath } from '@services/paths/paths'
 import { getErrorMessage } from '@services/utils/ts/errorMessage'
 import { usePathCache } from './usePathSave'
+import ImagepitPathChapters from './ImagepitPathChapters'
 import PathCoursePicker, { PathCourseThumb } from './PathCoursePicker'
 
-type Row = { course_uuid: string; required: boolean; course: PathCourseCard }
+type Row = { chapter_uuids?: string[] | null; course_uuid: string; required: boolean; course: PathCourseCard }
 
 function rowsFrom(path: Path): Row[] {
   return path.courses.map((item) => ({
     course_uuid: item.course_uuid,
     required: item.required,
+    chapter_uuids: item.chapter_uuids,
     course: item.course,
   }))
 }
@@ -80,20 +82,26 @@ function EditPathCourses({ path, orgslug }: { path: Path; orgslug: string }) {
     setRows(rowsFrom(path))
   }
 
-  const persist = async (next: Row[]) => {
+  const persist = async (next: Row[], changedCourse?: string) => {
     const previous = rows
     setRows(next)
     setSaving(true)
     try {
       const updated = await setPathCourses(
         path.path_uuid,
-        next.map((r) => ({ course_uuid: r.course_uuid, required: r.required })),
+        next.map((r) => ({
+          course_uuid: r.course_uuid,
+          required: r.required,
+          chapter_uuids: r.course_uuid === changedCourse ? r.chapter_uuids : undefined,
+        })),
         accessToken
       )
       store(updated)
+      return true
     } catch (error: any) {
       setRows(previous)
       toast.error(getErrorMessage(error?.detail, t('paths.toasts.save_error')))
+      return false
     } finally {
       setSaving(false)
     }
@@ -229,13 +237,22 @@ function EditPathCourses({ path, orgslug }: { path: Path; orgslug: string }) {
                             <DotsSixVertical size={18} />
                           </span>
                           <PathCourseThumb course={row.course} orgUuid={org?.org_uuid} />
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 basis-28 sm:basis-0">
                             <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
                               {t('paths.dashboard.journey.step', { n: index + 1 })}
                             </div>
                             <div className="font-semibold text-sm text-neutral-900 truncate" dir="auto">
                               {row.course.name}
                             </div>
+                            <ImagepitPathChapters
+                              course={row.course}
+                              selection={row.chapter_uuids ?? null}
+                              saving={saving}
+                              onSave={(chapter_uuids) => persist(
+                                rows.map((r, i) => i === index ? { ...r, chapter_uuids } : r),
+                                row.course_uuid
+                              )}
+                            />
                             {row.course.published === false && (
                               <span className="text-[11px] font-medium text-amber-600">
                                 {t('paths.dashboard.courses.unpublished_hint')}

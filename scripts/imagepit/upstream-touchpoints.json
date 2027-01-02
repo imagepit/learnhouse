@@ -55,9 +55,9 @@
     },
     {
       "path": "apps/api/src/services/courses/certifications.py",
-      "feature": "TypeScriptのコード穴埋め課題 / 必須課題とコースの修了",
+      "feature": "TypeScriptのコード穴埋め課題 / 必須課題とコースの修了 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "版付き課題では確定時に保存した判定を修了条件に使う。修了状態を同期し、証明書の追加条件を維持。再挑戦の前に合格した課題を合格として数える。学習パスの複数コースをまとめて判定する"
+      "reason": "版付き課題では確定時に保存した判定を修了条件に使う。修了状態を同期し、証明書の追加条件を維持。再挑戦の前に合格した課題を合格として数える。学習パスの複数コースをまとめて判定する。範囲内の課題の合格を調べ、コースの途中でも学習パスを判定する"
     },
     {
       "path": "apps/api/src/tests/services/test_audit_answers.py",
@@ -157,9 +157,9 @@
     },
     {
       "path": "apps/api/src/services/courses/activities/assignments.py",
-      "feature": "確認クイズ / TypeScriptのコード穴埋め課題 / 必須課題とコースの修了 / 教材向けリッチMarkdown",
+      "feature": "確認クイズ / TypeScriptのコード穴埋め課題 / 必須課題とコースの修了 / 教材向けリッチMarkdown / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "採点のたびの正解と解説の開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う。必須課題の保護と提出・採点・再挑戦時の再判定を接続。合格した課題の再挑戦では完了と修了証を残す。提出時の自動採点は設問のコメントを書かない"
+      "reason": "採点のたびの正解と解説の開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う。必須課題の保護と提出・採点・再挑戦時の再判定を接続。合格した課題の再挑戦では完了と修了証を残す。必須課題が未設定でも点数の修正後に章を選んだ学習パスを判定する。提出時の自動採点は設問のコメントを書かない"
     },
     {
       "path": "apps/api/src/services/courses/activities/versioning.py",
@@ -169,9 +169,9 @@
     },
     {
       "path": "apps/api/src/services/courses/chapters.py",
-      "feature": "Outline画像 / 必須課題とコースの修了",
+      "feature": "Outline画像 / 必須課題とコースの修了 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "閲覧制限中の画像登録情報をコース構成の応答から除外。必須課題が章削除や移動でコースから外れるのを防ぐ"
+      "reason": "閲覧制限中の画像登録情報をコース構成の応答から除外。必須課題が章削除や移動でコースから外れるのを防ぐ。受講者の目次を受講中の学習パスで使う章に絞る"
     },
     {
       "path": "apps/api/src/services/courses/courses.py",
@@ -265,9 +265,9 @@
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
-      "feature": "章リーダー / レッスンの実行例 / 必須課題とコースの修了 / コースの目次",
+      "feature": "章リーダー / レッスンの実行例 / 必須課題とコースの修了 / コースの目次 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "アクティビティ画面で章リーダー表示へ接続。受講レッスンの実行例を有効化。結果画面への移動を保ち、修了イベントの先行送信をやめる。本文の取得中も両表示で目次を残すため、読み込み表示を含む本文の分岐を独自部品で包む"
+      "reason": "アクティビティ画面で章リーダー表示へ接続。受講レッスンの実行例を有効化。結果画面への移動を保ち、修了イベントの先行送信をやめる。本文の取得中も両表示で目次を残すため、読み込み表示を含む本文の分岐を独自部品で包む。節に分けて読むページの見出しに元の章番号を表示する"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskInlineDetails.tsx",
@@ -523,9 +523,9 @@
     },
     {
       "path": "packages/sdk/openapi.json",
-      "feature": "SDKの同期",
+      "feature": "SDKの同期 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。公開API定義を再生成"
+      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。公開API定義を再生成。学習パスで使う章の入出力を反映する"
     },
     {
       "path": "packages/sdk/package.json",
@@ -541,9 +541,9 @@
     },
     {
       "path": "packages/sdk/src/generated/schema.ts",
-      "feature": "SDKの同期",
+      "feature": "SDKの同期 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。公開APIの型を再生成"
+      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。公開APIの型を再生成。学習パスで使う章の型を反映する"
     },
     {
       "path": "packages/sdk/src/version.ts",
@@ -607,9 +607,9 @@
     },
     {
       "path": "apps/api/src/services/trail/trail.py",
-      "feature": "必須課題とコースの修了",
+      "feature": "必須課題とコースの修了 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "受講登録、教材完了、履歴の一括取得を共通処理に接続"
+      "reason": "受講登録、教材完了、履歴の一括取得を共通処理に接続。受講者の進捗を選んだ章で数え、レッスンの完了時に学習パスを判定する"
     },
     {
       "path": "apps/api/src/services/admin/admin.py",
@@ -619,9 +619,9 @@
     },
     {
       "path": "apps/api/src/services/paths/paths.py",
-      "feature": "必須課題とコースの修了 / 学習運営サービスとの連携 / 学習パスの紹介動画",
+      "feature": "必須課題とコースの修了 / 学習運営サービスとの連携 / 学習パスの紹介動画 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "一覧と詳細で必須課題、パス別の履修実績、修了日と修了証の判定を共用する。レポートに本人と同じ進捗を返し、パス削除時に紹介動画も消す"
+      "reason": "一覧と詳細で必須課題、パス別の履修実績、修了日と修了証の判定を共用する。レポートに本人と同じ進捗を返し、パス削除時に紹介動画も消す。選択した章を保存し、進捗と修了、修了証に反映する"
     },
     {
       "path": "apps/api/src/services/orgs/member_enrollments.py",
@@ -685,9 +685,9 @@
     },
     {
       "path": "apps/web/components/Pages/Courses/courseProgress.ts",
-      "feature": "必須課題とコースの修了",
+      "feature": "必須課題とコースの修了 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "教材内の修了バッジに確定状態を渡す"
+      "reason": "教材内の修了バッジに確定状態を渡す。章名の番号と順序を区別し、目次と進捗バーに渡す"
     },
     {
       "path": "apps/web/components/Objects/Courses/CourseActions/CoursesActions.tsx",
@@ -745,9 +745,9 @@
     },
     {
       "path": "apps/web/components/Pages/Courses/ActivityIndicators.tsx",
-      "feature": "必須課題とコースの修了",
+      "feature": "必須課題とコースの修了 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "設定コースの修了バッジから証明書取得の断定を外す"
+      "reason": "設定コースの修了バッジから証明書取得の断定を外す。進捗バーの丸と吹き出し、読み上げを章名の番号にそろえる"
     },
     {
       "path": "apps/api/src/db/notifications.py",
@@ -811,9 +811,9 @@
     },
     {
       "path": "apps/api/src/services/ai/tools/__init__.py",
-      "feature": "教材パッケージ",
+      "feature": "教材パッケージ / 学習運営サービスとの連携",
       "category": "差し込み口",
-      "reason": "管理操作をMCP専用のツールとして登録"
+      "reason": "教材パッケージの管理とグループの学習日程をMCP専用のツールとして登録"
     },
     {
       "path": "apps/api/src/services/ai/tools/registry.py",
@@ -997,9 +997,9 @@
     },
     {
       "path": "apps/api/src/db/paths.py",
-      "feature": "学習パスの紹介動画",
+      "feature": "学習パスの紹介動画 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "学習パスに紹介動画と字幕のファイル名を持たせる"
+      "reason": "学習パスに紹介動画と字幕のファイル名を持たせる。コースごとの章の選択を保存し、入出力に含める"
     },
     {
       "path": "apps/api/src/routers/paths/paths.py",
@@ -1039,9 +1039,9 @@
     },
     {
       "path": "apps/web/services/paths/paths.ts",
-      "feature": "学習パスの紹介動画",
+      "feature": "学習パスの紹介動画 / 学習パスで使う章",
       "category": "挙動の変更",
-      "reason": "紹介動画と字幕の型とAPIの呼び出しを加える"
+      "reason": "紹介動画と字幕の型とAPIの呼び出しを加える。コースごとの章の選択を読み書きする"
     },
     {
       "path": "apps/web/scripts/check-js-budget.mjs",
@@ -1078,6 +1078,36 @@
       "feature": "CIと回帰テスト",
       "category": "挙動の変更",
       "reason": "タグ更新前後の判定をNext.jsと同じ時計で検証する"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/paths.py",
+      "feature": "学習パスで使う章",
+      "category": "挙動の変更",
+      "reason": "MCPで章番号とUUIDを受け付け、使う章と外した章を返す"
+    },
+    {
+      "path": "apps/api/src/services/courses/drip.py",
+      "feature": "学習パスで使う章",
+      "category": "挙動の変更",
+      "reason": "章を選んだ学習パスのコースに章の完了を公開条件として付ける操作を断る"
+    },
+    {
+      "path": "apps/api/src/tests/services/ai_tools/test_paths.py",
+      "feature": "学習パスで使う章",
+      "category": "挙動の変更",
+      "reason": "MCPで章を選び、選択を維持して並べ替え、全章に戻す操作を確かめる"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Path/EditPathCourses.tsx",
+      "feature": "学習パスで使う章",
+      "category": "挙動の変更",
+      "reason": "コースごとに章の選択画面を開き、変更したコースの章だけを送る"
+    },
+    {
+      "path": "apps/web/components/Pages/Courses/CourseOutlineList.tsx",
+      "feature": "学習パスで使う章",
+      "category": "挙動の変更",
+      "reason": "スマートフォンとすべてのチャプターの目次に章名の番号を表示する"
     }
   ],
   "added": [
@@ -1251,7 +1281,7 @@
     },
     {
       "path": "apps/web/locales/imagepit/",
-      "feature": "受講画面の言語 / 教材のSVG図 / 学習パスの紹介動画"
+      "feature": "受講画面の言語 / 教材のSVG図 / 学習パスの紹介動画 / 学習パスで使う章"
     },
     {
       "path": "apps/web/lib/imagepitLegal.ts",
@@ -1607,7 +1637,7 @@
     },
     {
       "path": "apps/web/components/Pages/Activity/ImagepitCourseOutlineFrame.tsx",
-      "feature": "コースの目次"
+      "feature": "コースの目次 / 学習パスで使う章"
     },
     {
       "path": "apps/web/components/Pages/Activity/imagepitCourseOutline.css",
@@ -1615,11 +1645,11 @@
     },
     {
       "path": "apps/web/components/Pages/Activity/imagepitCourseOutline.ts",
-      "feature": "コースの目次"
+      "feature": "コースの目次 / 学習パスで使う章"
     },
     {
       "path": "apps/web/tests/imagepit-course-outline.test.mjs",
-      "feature": "コースの目次"
+      "feature": "コースの目次 / 学習パスで使う章"
     },
     {
       "path": "apps/api/migrations/versions/imagepit_path_intro_video.py",
@@ -1683,15 +1713,27 @@
     },
     {
       "path": "apps/api/src/services/imagepit_learning/outline.py",
-      "feature": "学習運営サービスとの連携"
+      "feature": "学習運営サービスとの連携 / 学習パスで使う章"
     },
     {
       "path": "apps/api/src/services/imagepit_learning/people.py",
       "feature": "学習運営サービスとの連携"
     },
     {
-      "path": "apps/api/src/tests/services/test_imagepit_learning.py",
+      "path": "apps/api/src/services/ai/tools/imagepit_study_plans.py",
       "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/schedules.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_mcp_study_plans.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_learning.py",
+      "feature": "学習運営サービスとの連携 / 学習パスで使う章"
     },
     {
       "path": "apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts",
@@ -1712,6 +1754,26 @@
     {
       "path": "apps/api/migrations/versions/imagepit_merge_lh201.py",
       "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_path_chapters.py",
+      "feature": "学習パスで使う章"
+    },
+    {
+      "path": "apps/api/src/services/paths/imagepit_chapters.py",
+      "feature": "学習パスで使う章"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_path_chapters.py",
+      "feature": "学習パスで使う章"
+    },
+    {
+      "path": "apps/e2e/features/learner/tests/imagepit-path-chapters.spec.ts",
+      "feature": "学習パスで使う章"
+    },
+    {
+      "path": "apps/web/components/Dashboard/Pages/Path/ImagepitPathChapters.tsx",
+      "feature": "学習パスで使う章"
     }
   ]
 }

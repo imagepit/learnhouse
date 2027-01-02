@@ -42,6 +42,7 @@ from src.services.webhooks.dispatch import dispatch_webhooks
 from src.services.analytics import events as analytics_events
 from src.services.analytics.analytics import track
 from src.services.courses.imagepit_completion import completion_results
+from src.services.paths import imagepit_chapters
 
 logger = logging.getLogger(__name__)
 
@@ -148,13 +149,15 @@ def _course_card(course: Course) -> dict:
 
 
 async def _course_activity_progress(
-    user_id: int, course_ids: List[int], db_session: AsyncSession
+    user_id: int, course_ids: List[int], db_session: AsyncSession, selected: dict[int, list[str]] | None = None,
 ) -> dict[int, tuple[int, int]]:
-    """{course_id: (completed, total)} over PUBLISHED activities, two grouped
-    queries for the whole batch. Same counting rule as
-    ``is_course_fully_completed``."""
+    """コースごとの公開レッスンの完了数と総数。全章のコースは従来の数え方を保つ。"""
+    counts = {}
+    if selected:
+        counts = await imagepit_chapters.progress(db_session, user_id, selected)
+        course_ids = [cid for cid in course_ids if cid not in selected]
     if not course_ids:
-        return {}
+        return counts
     totals = dict(
         (await db_session.execute(
             select(ChapterActivity.course_id, func.count(ChapterActivity.id))
@@ -183,7 +186,8 @@ async def _course_activity_progress(
                 .group_by(TrailStep.course_id)
             )).all()
         )
-    return {cid: (int(done.get(cid, 0)), int(totals.get(cid, 0))) for cid in course_ids}
+    counts.update({cid: (int(done.get(cid, 0)), int(totals.get(cid, 0))) for cid in course_ids})
+    return counts
 
 
 async def _earned_legacy_ids(db_session: AsyncSession, path_id: int, user_id: int) -> set[int]:
@@ -203,17 +207,16 @@ async def _completed_course_ids(
     progress: dict[int, tuple[int, int]] | None = None,
     *,
     earned: set[int] | None = None,
+    selected: dict[int, list[str]] | None = None,
 ) -> set[int]:
-    """Courses this user has fully completed AND passed every graded
-    assignment in: the bar a course certificate uses, so a path certificate
-    never certifies more than its courses would."""
+    """このパスで使う教材を完了し、範囲内の課題に合格したコースを返す。"""
     from src.services.courses.certifications import courses_with_passed_assignments
 
     if earned is None:
         earned = await _earned_legacy_ids(db_session, path_id, user_id) if results and path_id is not None else set()
     if progress is None:
         legacy = [c.id for c in courses if (c.id, user_id) not in results and c.id not in earned]
-        progress = await _course_activity_progress(user_id, legacy, db_session)
+        progress = await _course_activity_progress(user_id, legacy, db_session, selected)
     candidates = set()
     completed = set()
     for course in courses:
@@ -230,7 +233,7 @@ async def _completed_course_ids(
             course_complete = bool(total and done >= total)
         if course_complete:
             candidates.add(course.id)
-    return completed | await courses_with_passed_assignments(user_id, candidates, db_session)
+    return completed | await courses_with_passed_assignments(user_id, candidates, db_session, selected=selected)
 
 
 async def _load_path_courses(
@@ -340,8 +343,8 @@ async def _viewer_progress(
     ).scalars().first()
     if completed_ids is None:
         courses = [c for _, c in rows]
-        results = await completion_results(db_session, ((c.id, user_id) for c in courses))
-        completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results)
+        results, selected = await imagepit_chapters.path_results(db_session, rows, user_id)
+        completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results, selected=selected)
         has_policy = bool(results)
     return _build_progress(path, rows, completed_ids, enrollment, certificate, has_policy)
 
@@ -381,8 +384,8 @@ async def learner_path_progress(
     the progress their own path page shows."""
     rows = await _load_path_courses(db_session, path)
     courses = [c for _, c in rows]
-    results = await completion_results(db_session, ((c.id, user_id) for c in courses))
-    completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results)
+    results, selected = await imagepit_chapters.path_results(db_session, rows, user_id)
+    completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results, selected=selected)
     progress = await _viewer_progress(db_session, path, rows, user_id, completed_ids, bool(results))
     return rows, completed_ids, progress
 
@@ -407,9 +410,9 @@ async def _path_to_read(
     progress_by_course: dict[int, tuple[int, int]] = {}
     if viewer_id and not isinstance(current_user, APITokenUser):
         courses = [c for _, c in rows]
-        progress_by_course = await _course_activity_progress(viewer_id, [c.id for c in courses], db_session)
-        results = await completion_results(db_session, ((c.id, viewer_id) for c in courses))
-        completed_ids = await _completed_course_ids(path.id, viewer_id, courses, db_session, results, progress_by_course)
+        results, selected = await imagepit_chapters.path_results(db_session, rows, viewer_id)
+        progress_by_course = await _course_activity_progress(viewer_id, [c.id for c in courses], db_session, selected)
+        completed_ids = await _completed_course_ids(path.id, viewer_id, courses, db_session, results, progress_by_course, selected=selected)
         read.progress = await _viewer_progress(db_session, path, rows, viewer_id, completed_ids, bool(results))
 
     hidden: set[str] = set()
@@ -441,6 +444,7 @@ async def _path_to_read(
             PathCourseRead(
                 course_uuid=course.course_uuid,
                 position=pc.position,
+                chapter_uuids=None if restricted else pc.chapter_uuids,
                 required=pc.required,
                 course=card,
                 completed=completed,
@@ -481,8 +485,9 @@ async def _paths_to_read_list(
         return reads
 
     rows_by_path = await _load_paths_courses(db_session, path_ids)
-    # A course shared by several paths is checked once.
-    courses = list({c.id: c for rows in rows_by_path.values() for _, c in rows}.values())
+    # 同じコースでも全章と章を選んだパスを分け、どちらもまとめて判定する。
+    courses = list({c.id: c for rows in rows_by_path.values() for pc, c in rows if pc.chapter_uuids is None}.values())
+    selected_done = await imagepit_chapters.list_completed(db_session, viewer_id, rows_by_path)
     # IMAGEPIT: evaluate shared courses once. Earned credit belongs to one path only.
     results = await completion_results(db_session, ((c.id, viewer_id) for c in courses))
     completed_ids = await _completed_course_ids(None, viewer_id, courses, db_session, results)
@@ -494,8 +499,7 @@ async def _paths_to_read_list(
             )
         )
         for path_id, course_id in credits:
-            if (course_id, viewer_id) not in results:
-                earned_by_path.setdefault(path_id, set()).add(course_id)
+            earned_by_path.setdefault(path_id, set()).add(course_id)
     enrollments = {
         e.path_id: e
         for e in (
@@ -518,10 +522,15 @@ async def _paths_to_read_list(
     }
     for read, path in zip(reads, paths):
         rows = rows_by_path[path.id]
-        has_policy = any((course.id, viewer_id) in results for _, course in rows)
-        credited = earned_by_path.get(path.id) if has_policy else None
+        has_policy = any(pc.chapter_uuids is None and (course.id, viewer_id) in results for pc, course in rows)
+        done = {c.id for pc, c in rows if pc.chapter_uuids is None and c.id in completed_ids}
+        done.update(selected_done.get(path.id, ()))
+        if has_policy:
+            earned = earned_by_path.get(path.id, set())
+            done.update(c.id for pc, c in rows if c.id in earned and
+                        (pc.chapter_uuids is not None or (c.id, viewer_id) not in results))
         read.progress = _build_progress(
-            path, rows, completed_ids | credited if credited else completed_ids,
+            path, rows, done,
             enrollments.get(path.id), certificates.get(path.id), has_policy,
         )
     return reads
@@ -745,6 +754,8 @@ async def set_path_courses(
         if not course or course.org_id != path.org_id:
             raise HTTPException(status_code=404, detail=f"Course not found: {course_uuid}")
 
+    await imagepit_chapters.validate_path_courses(db_session, courses, payload.courses)
+
     existing = (
         await db_session.execute(select(PathCourse).where(PathCourse.path_id == path.id))
     ).scalars().all()
@@ -759,6 +770,8 @@ async def set_path_courses(
             row = PathCourse(path_id=path.id, course_id=course.id, creation_date=now)
         row.position = position
         row.required = item.required
+        if "chapter_uuids" in item.model_fields_set:
+            row.chapter_uuids = item.chapter_uuids
         db_session.add(row)
     for pc in existing:
         if pc.course_id not in keep:
@@ -942,8 +955,8 @@ async def get_path_learners(
 
     result = []
     for enrollment, user in rows:
-        results = await completion_results(db_session, ((c.id, user.id) for c in courses))
-        completed_ids = await _completed_course_ids(path.id, user.id, courses, db_session, results)
+        results, selected = await imagepit_chapters.path_results(db_session, path_courses, user.id)
+        completed_ids = await _completed_course_ids(path.id, user.id, courses, db_session, results, selected=selected)
         summary = _summarize(path, path_courses, completed_ids)
         requirements_lost = bool(results) and not summary["complete"]
         certificate = certificates.get(user.id)
@@ -1005,11 +1018,11 @@ async def check_path_completion(
 
     rows = await _load_path_courses(db_session, path)
     courses = [c for _, c in rows]
-    results = await completion_results(db_session, ((c.id, user_id) for c in courses))
+    results, selected = await imagepit_chapters.path_results(db_session, rows, user_id)
     if enrollment.completed_at and not results:
         return False
     earned = await _earned_legacy_ids(db_session, path.id, user_id) if results else set()
-    completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results, earned=earned)
+    completed_ids = await _completed_course_ids(path.id, user_id, courses, db_session, results, earned=earned, selected=selected)
     complete = _summarize(path, rows, completed_ids)["complete"]
     if enrollment.completed_at:
         if not complete:
@@ -1098,6 +1111,8 @@ async def check_paths_for_completed_course(
     user_id: int,
     course_id: int,
     db_session: AsyncSession,
+    *,
+    selected_only: bool = False,
 ) -> None:
     """Recheck every published path the learner follows containing this course."""
     try:
@@ -1108,6 +1123,7 @@ async def check_paths_for_completed_course(
                 .join(PathEnrollment, PathEnrollment.path_id == Path.id)
                 .where(
                     PathCourse.course_id == course_id,
+                    PathCourse.chapter_uuids.is_not(None) if selected_only else True,
                     PathEnrollment.user_id == user_id,
                     Path.published == True,  # noqa: E712
                 )
@@ -1144,9 +1160,9 @@ async def _certificate_payload(db_session: AsyncSession, certificate: PathCertif
     ).scalars().first()
     rows = await _load_path_courses(db_session, path)
     courses = [course for _, course in rows]
-    results = await completion_results(db_session, ((c.id, certificate.user_id) for c in courses))
+    results, selected = await imagepit_chapters.path_results(db_session, rows, certificate.user_id)
     if results:
-        completed_ids = await _completed_course_ids(path.id, certificate.user_id, courses, db_session, results)
+        completed_ids = await _completed_course_ids(path.id, certificate.user_id, courses, db_session, results, selected=selected)
         if not _summarize(path, rows, completed_ids)["complete"]:
             return None
     return {

@@ -56,9 +56,9 @@ function ActivityTip({ item, ch }: { item: ProgressActivity; ch: ProgressChapter
   return (
     <TooltipCard>
       <p className="text-xs text-neutral-400 truncate">
-        {t('activities.progress.chapter_n', { defaultValue: 'Chapter {{n}}', n: ch.index + 1 })} ·{' '}
+        {t('activities.progress.chapter_n', { defaultValue: 'Chapter {{n}}', n: ch.displayNumber })} ·{' '}
         <ChapterEmoji chapter={ch.chapter} />
-        {ch.chapter?.name}
+        {ch.displayTitle}
       </p>
       <div className="mt-1 flex items-start gap-2">
         <StatusMark item={item} size={16} />
@@ -78,10 +78,10 @@ function ChapterTip({ ch }: { ch: ProgressChapter }) {
   const { t } = useTranslation()
   return (
     <TooltipCard>
-      <p className="text-xs text-neutral-400">{t('activities.progress.chapter_n', { defaultValue: 'Chapter {{n}}', n: ch.index + 1 })}</p>
+      <p className="text-xs text-neutral-400">{t('activities.progress.chapter_n', { defaultValue: 'Chapter {{n}}', n: ch.displayNumber })}</p>
       <p className="text-sm font-medium text-neutral-900 leading-snug">
         <ChapterEmoji chapter={ch.chapter} />
-        {ch.chapter?.name}
+        {ch.displayTitle}
       </p>
       <div className="mt-2 flex items-center gap-2">
         <div className="h-1.5 flex-1 rounded-full bg-neutral-100 overflow-hidden">
@@ -119,7 +119,7 @@ function ChapterMarker({ ch, active }: { ch: ProgressChapter; active: boolean })
       ) : ch.locked && !active ? (
         <LockSimple size={10} weight="bold" />
       ) : (
-        ch.index + 1
+        ch.displayNumber
       )}
     </span>
   )
@@ -378,7 +378,7 @@ function ActivityIndicators(props: Props) {
         >
           {model.chapters.map((ch) => {
             const active = ch.index === focus.index
-            const chapterLabel = `${t('activities.progress.chapter_n', { defaultValue: 'Chapter {{n}}', n: ch.index + 1 })}: ${ch.chapter?.name ?? ''}, ${t('activities.progress.chapter_done', { defaultValue: '{{done}} of {{total}} done', done: ch.completed, total: ch.total })}`
+            const chapterLabel = `${t('activities.progress.chapter_n', { defaultValue: 'Chapter {{n}}', n: ch.displayNumber })}: ${ch.displayTitle}, ${t('activities.progress.chapter_done', { defaultValue: '{{done}} of {{total}} done', done: ch.completed, total: ch.total })}`
             const marker = (
               <ToolTip sideOffset={8} unstyled content={<ChapterTip ch={ch} />}>
                 {ch.firstHref ? (

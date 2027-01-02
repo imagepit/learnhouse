@@ -41,6 +41,7 @@ async def _build_trail_read(
     db_session: AsyncSession,
     user_id: Optional[int] = None,
     with_course_info: bool = True,
+    *, learner_view: bool = False,
 ) -> TrailRead:
     """Build a TrailRead with all nested data using batch queries instead of N+1 loops."""
     if not trail_runs_raw:
@@ -48,8 +49,13 @@ async def _build_trail_read(
 
     trail_run_ids = [tr.id for tr in trail_runs_raw]
     course_ids = list({tr.course_id for tr in trail_runs_raw})
+    selected = {}
+    if learner_view:
+        from src.services.paths.imagepit_chapters import learner_selections, lesson_ids
+
+        selected = await lesson_ids(db_session, await learner_selections(db_session, trail.user_id, course_ids))
     completion = await completion_results(
-        db_session, ((run.course_id, run.user_id) for run in trail_runs_raw)
+        db_session, ((run.course_id, run.user_id) for run in trail_runs_raw if run.course_id not in selected)
     )
 
     # Batch fetch all courses needed
@@ -69,6 +75,7 @@ async def _build_trail_read(
             .group_by(ChapterActivity.course_id)
         )).all()
         course_total_steps_map = {row[0]: row[1] for row in step_counts}
+        course_total_steps_map.update({cid: len(ids) for cid, ids in selected.items()})
 
     # Batch fetch all trail steps for these trail runs
     steps_statement = select(TrailStep).where(
@@ -81,6 +88,8 @@ async def _build_trail_read(
     # Group steps by trailrun_id
     steps_by_run: dict[int, list[TrailStep]] = {}
     for step in all_steps:
+        if step.course_id in selected and step.activity_id not in selected[step.course_id]:
+            continue
         steps_by_run.setdefault(step.trailrun_id, []).append(step)
 
     # Also fetch courses referenced by trail steps (may overlap with trail_run courses)
@@ -244,7 +253,7 @@ async def get_user_trails(
     statement = select(TrailRun).where(TrailRun.trail_id == trail.id)
     trail_runs_raw = (await db_session.execute(statement)).scalars().all()
 
-    return await _build_trail_read(trail, list(trail_runs_raw), db_session)
+    return await _build_trail_read(trail, list(trail_runs_raw), db_session, learner_view=True)
 
 
 async def check_trail_presence(
@@ -295,7 +304,7 @@ async def get_user_trail_with_orgid(
     statement = select(TrailRun).where(TrailRun.trail_id == trail.id)
     trail_runs_raw = (await db_session.execute(statement)).scalars().all()
 
-    return await _build_trail_read(trail, list(trail_runs_raw), db_session)
+    return await _build_trail_read(trail, list(trail_runs_raw), db_session, learner_view=True)
 
 
 async def add_activity_to_trail(
@@ -452,10 +461,10 @@ async def add_activity_to_trail(
     if completion is None and is_new_completion:
         course_was_completed = await is_course_fully_completed(user.id, course.id, db_session)
 
-    if completion is not None or course_was_completed:
+    if completion is not None or is_new_completion:
         try:
             await check_course_completion_and_create_certificate(
-                request, user.id, course.id, db_session
+                request, user.id, course.id, db_session, is_complete=course_was_completed
             )
         except Exception:
             # Certificate creation must not block the webhook dispatch.
@@ -493,7 +502,7 @@ async def add_activity_to_trail(
     statement = select(TrailRun).where(TrailRun.trail_id == trail.id, TrailRun.user_id == user.id)
     trail_runs_raw = (await db_session.execute(statement)).scalars().all()
 
-    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id)
+    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id, learner_view=True)
 
 
 async def remove_activity_from_trail(
@@ -553,7 +562,7 @@ async def remove_activity_from_trail(
     statement = select(TrailRun).where(TrailRun.trail_id == trail.id, TrailRun.user_id == user.id)
     trail_runs_raw = (await db_session.execute(statement)).scalars().all()
 
-    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id)
+    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id, learner_view=True)
 
 
 async def add_course_to_trail(
@@ -645,7 +654,7 @@ async def add_course_to_trail(
     statement = select(TrailRun).where(TrailRun.trail_id == trail.id, TrailRun.user_id == user.id)
     trail_runs_raw = (await db_session.execute(statement)).scalars().all()
 
-    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id)
+    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id, learner_view=True)
 
 
 async def remove_course_from_trail(
@@ -712,4 +721,4 @@ async def remove_course_from_trail(
     statement = select(TrailRun).where(TrailRun.trail_id == trail.id, TrailRun.user_id == user.id)
     trail_runs_raw = (await db_session.execute(statement)).scalars().all()
 
-    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id)
+    return await _build_trail_read(trail, list(trail_runs_raw), db_session, user_id=user.id, learner_view=True)

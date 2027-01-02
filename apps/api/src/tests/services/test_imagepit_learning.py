@@ -415,3 +415,19 @@ async def test_admin_as_learner_can_open_restricted_lessons(call, db, activity, 
     await db.commit()
     status = (await call(f"learners/{admin_user.id}/paths/path_test?org_id=1", "admin")).json()
     assert status["courses"][0]["chapters"][0]["lessons"][0]["locked"] is False
+
+
+async def test_selected_chapters_in_outline_and_status(call, db):
+    from sqlmodel import select
+
+    link = (await db.exec(select(PathCourse))).one()
+    link.chapter_uuids = ["chapter_second"]
+    db.add(Chapter(id=2, name="次の章", chapter_uuid="chapter_second", course_id=1, org_id=1))
+    db.add(CourseChapter(course_id=1, chapter_id=2, org_id=1, order=2, creation_date="", update_date=""))
+    await db.commit()
+    for url in ("paths/path_test?org_id=1", STATUS):
+        course = (await call(url)).json()["courses"][0]
+        assert [ch["chapter_uuid"] for ch in course["chapters"]] == ["chapter_second"]
+    saved = (await call("materials", body=MATERIALS)).json()["chapters"]
+    assert saved["chapter_test"]["number"] == 1
+    assert saved["chapter_test"]["lessons"][0]["activity_uuid"] == "activity_test"

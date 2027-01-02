@@ -118,12 +118,12 @@ export function CourseOutlineList({
                       : 'bg-neutral-100 text-neutral-500'
                 }`}
               >
-                {ch.index + 1}
+                {ch.displayNumber}
               </span>
               <span className="min-w-0 flex-1">
                 <span className={`block truncate font-semibold text-neutral-900 ${lg ? 'text-[15px]' : 'text-sm'}`}>
                   <ChapterEmoji chapter={ch.chapter} />
-                  {ch.chapter?.name}
+                  {ch.displayTitle}
                 </span>
                 <span className="block text-xs text-neutral-400 tabular-nums">
                   {t('activities.progress.chapter_done', { defaultValue: '{{done}} of {{total}} done', done: ch.completed, total: ch.total })}

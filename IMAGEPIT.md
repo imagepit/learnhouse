@@ -50,6 +50,7 @@ LearnHouse 2.0.1を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 独自の教材UI | H2単位の章リーダー、固定目次、1問ずつ進む確認クイズ、条件を満たした後の解説表示 | `142105c8`、`7fa4cc14`、`6e3bc7f0` |
 | 学習運営サービスとの連携 | 計画・振り返り・成果・成績表は `/learning-ops/` で開く。LearnHouseは修了条件の設定、提出、採点結果と修了判定を受け持ち、所属・教材・受講・成績を読み取り専用APIで提供 | [#165](https://github.com/imagepit/learnhouse/issues/165)、[#166](https://github.com/imagepit/learnhouse/issues/166) |
 | 演習の採点 | JavaのZIPと実行が必要なTypeScriptの穴埋めを採点サービスに委ね、LearnHouseで成績を確定。採点できなかった提出は講師が採点 | [#164](https://github.com/imagepit/learnhouse/issues/164) |
+| 学習パスで使う章 | コースごとに章を選び、受講者の目次、進捗、学習パスの修了証、日程と成果に反映。管理画面とMCPで設定できる | [#175](https://github.com/imagepit/learnhouse/issues/175) |
 | 学習パスの紹介動画 | 学習パスごとにMP4と日本語字幕を登録し、詳細画面で音声付きで再生。一覧はカバー画像のまま | [独自仕様](docs/imagepit/spec.md#学習パスの紹介動画) |
 | 受講者PCでの実行 | Python・TypeScript・Java・Go・Rust・C#の単一ファイルをレッスン、プレイグラウンド、課題の公開テストで実行。練習結果は成績に反映しない | `5be122a8`、#43、#116 |
 | 配備・運用 | Communityイメージの検証とGitOps配備、Driveバックアップ、画像表示とクイズ提出の同時負荷計測 | `f9ebdb51`、`8b72a5eb` |
@@ -101,10 +102,10 @@ LearnHouse 2.0.1を基点に、IMAGEPITの教材表示、Outline画像参照、�
 
 ## 2.0.0から2.0.1への移行と復旧
 
-2.0.0のIMAGEPIT版では、学習パスに紹介動画と字幕の列を追加した `imagepit_path_intro_video` が移行の到達先です。2.0.1では、本家の通報とブロック（`r3p0b1k5m8c2`）、複数組織へのMCP接続（`m7c9o1r3g5s2`）を順に適用し、`imagepit_merge_lh201` で両方の履歴を合流させます。合流自体は表やデータを変更しません。既存DBでは適用済みの親リビジョンを変更したり、到達先を手動でスタンプしたりしないでください。
+2.0.0のIMAGEPIT版では、学習パスに紹介動画と字幕の列を追加した `imagepit_path_intro_video` が移行の到達先です。2.0.1では、本家の通報とブロック（`r3p0b1k5m8c2`）、複数組織へのMCP接続（`m7c9o1r3g5s2`）を順に適用し、`imagepit_merge_lh201` で両方の履歴を合流させます。合流自体は表やデータを変更しません。続く `imagepit_path_chapters` で学習パスのコースに使う章の列を追加します。既存行は更新せず、NULLのまま全章を使います。既存DBでは適用済みの親リビジョンを変更したり、到達先を手動でスタンプしたりしないでください。
 
 1. 配備前に旧イメージのダイジェスト、DBの `alembic_version`、教材の世代を記録します。[バックアップの取得・隔離復元](deploy/backup/README.md)に従い、DBと教材を同一世代から新規DBと空のPVCへ復元します。本番への書き込みを許可しない検証環境を使います。
-2. `apps/api` で `uv run alembic heads` が `imagepit_merge_lh201` のみを示すことを確認します。復元先のDBに接続して新しいイメージを起動し、移行ログ、`uv run python cli.py migrate --status` と `SELECT version_num FROM alembic_version;` で同じ到達先が1件だけあることを確認します。`uv run alembic check` でモデルとDBの一致も確かめます。空のDBは初期作成の経路を通るため、別途確認します。
+2. `apps/api` で `uv run alembic heads` が `imagepit_path_chapters` のみを示すことを確認します。復元先のDBに接続して新しいイメージを起動し、移行ログ、`uv run python cli.py migrate --status` と `SELECT version_num FROM alembic_version;` で同じ到達先が1件だけあることを確認します。`uv run alembic check` でモデルとDBの一致も確かめます。空のDBは初期作成の経路を通るため、別途確認します。
 3. DB移行の所要時間と起動から `/api/v1/health` が成功するまでの時間を記録します。再起動が発生する場合や [startupProbe](deploy/k8s/workload.yaml) の制限に近い場合は配備を保留し、設定の変更を検討します。受講登録、進捗、提出、成績、修了、学習パスの修了証の件数を移行前、移行後、再起動後で照合します。教材、確認クイズ、コードの穴埋め、JavaのZIP提出、採点待ち、学習パスの紹介動画、Outline画像、学習計画と成績表を開きます。学習運営サービスで企業別のPDFとCSVも確認します。
 4. 検証環境で旧版への復旧を試した後、配備の承認を得ます。書き込みを止めて直前のバックアップを取得し、復元可能なことを確認してから既存の配備手順を実行します。教材パッケージの定期ジョブも同じイメージに切り替えます。同期したダイジェスト、起動、ログイン、教材、提出、成績を確認するまで書き込みを再開しません。
 5. 移行・起動・照合・権限の確認で問題があれば公開を止めます。移行後のDBは保全し、旧イメージと移行直前の世代から復元した新規DB・PVCにまとめて戻します。バックアップ後の書き込みは復元先に含まれません。旧版で手順3の照合と主要操作を再確認し、所要時間と結果を記録してから利用を再開します。
