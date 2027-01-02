@@ -448,6 +448,10 @@ async def update_drip_schedule(
             raise HTTPException(status_code=400, detail="Chapter does not belong to this course")
 
     required = {u for item in schedule.chapters for u in item.rule.require_chapters}
+    if required or any(item.rule.require_previous for item in schedule.chapters):
+        from src.services.paths.imagepit_chapters import check_drip_allowed
+
+        await check_drip_allowed(db_session, course.id)
     if required:
         course_chapters = set((await db_session.execute(
             select(Chapter.chapter_uuid).where(Chapter.course_id == course.id, Chapter.chapter_uuid.in_(required))  # type: ignore[attr-defined]

@@ -711,6 +711,7 @@ async def are_course_assignments_passed(
     user_id: int,
     course_id: int,
     db_session: AsyncSession,
+    *, chapter_uuids: list[str] | None = None,
 ) -> bool:
     """
     Certificate eligibility gate: returns True iff EVERY assignment activity in
@@ -730,13 +731,24 @@ async def are_course_assignments_passed(
     completion means "all activities done", certification means "all assessments
     passed".
     """
-    return course_id in await courses_with_passed_assignments(user_id, {course_id}, db_session)
+    selected = {course_id: chapter_uuids} if chapter_uuids is not None else None
+    return course_id in await courses_with_passed_assignments(user_id, {course_id}, db_session, selected=selected)
 
 
 async def courses_with_passed_assignments(
     user_id: int, course_ids: set[int], db_session: AsyncSession,
+    *, selected: dict[int, list[str]] | None = None,
 ) -> set[int]:
     """IMAGEPIT: apply the certificate gate to a whole path listing in one batch."""
+    failed = await failed_assignment_activities(user_id, course_ids, db_session, selected=selected)
+    return course_ids - {cid for cid, _ in failed}
+
+
+async def failed_assignment_activities(
+    user_id: int, course_ids: set[int], db_session: AsyncSession,
+    *, selected: dict[int, list[str]] | None = None,
+) -> set[tuple[int, int]]:
+    """同じコースを使うパスごとに範囲が異なるため、未合格の教材まで区別する。"""
     if not course_ids:
         return set()
 
@@ -756,19 +768,19 @@ async def courses_with_passed_assignments(
     # Assignments that belong to activities actually in this course. Use an
     # IN-subquery (not a join) so an activity reused across chapters isn't
     # double-counted.
-    assignments = (await db_session.execute(
-        select(Assignment).where(
-            Assignment.course_id.in_(course_ids),
-            Assignment.activity_id.in_(
-                select(ChapterActivity.activity_id).where(
-                    ChapterActivity.course_id == Assignment.course_id
-                )
-            ),
-        )
-    )).scalars().all()
+    activities = select(ChapterActivity.activity_id).where(ChapterActivity.course_id == Assignment.course_id)
+    statement = select(Assignment).where(Assignment.course_id.in_(course_ids), Assignment.activity_id.in_(activities))
+    if selected:
+        from src.services.paths.imagepit_chapters import selected_lessons
 
+        lessons = selected_lessons(selected).where(ChapterActivity.course_id == Assignment.course_id)
+        statement = statement.where(
+            Assignment.course_id.not_in(selected) |
+            Assignment.activity_id.in_(lessons.with_only_columns(ChapterActivity.activity_id))
+        )
+    assignments = (await db_session.execute(statement)).scalars().all()
     if not assignments:
-        return course_ids
+        return set()
 
     assignment_ids = [a.id for a in assignments if a.id is not None]
 
@@ -797,7 +809,7 @@ async def courses_with_passed_assignments(
     for sub in subs:
         sub_by_assignment.setdefault(sub.assignment_id, sub)
 
-    passed = course_ids.copy()
+    failed = set()
     for assignment in assignments:
         # A formative (ungraded) assignment has no grade to pass or fail; it is
         # satisfied by handing the work in. Requiring GRADED here would make an
@@ -806,7 +818,7 @@ async def courses_with_passed_assignments(
         if getattr(assignment, "ungraded", False):
             sub = sub_by_assignment.get(assignment.id)
             if sub is None or sub.submission_status not in _HANDED_IN_STATUSES:
-                passed.discard(assignment.course_id)
+                failed.add((assignment.course_id, assignment.activity_id))
             continue
         # An assignment with no gradable points (no tasks / all-zero max) can't
         # be passed or failed. Treat it as vacuously passed so it doesn't
@@ -819,9 +831,9 @@ async def courses_with_passed_assignments(
         if sub is not None and sub.imagepit_passed:
             continue
         if sub is None or sub.submission_status != AssignmentUserSubmissionStatus.GRADED or not grade["passed"]:
-            passed.discard(assignment.course_id)
+            failed.add((assignment.course_id, assignment.activity_id))
 
-    return passed
+    return failed
 
 
 async def _configured_certificate_eligible(
@@ -877,6 +889,7 @@ async def check_course_completion_and_create_certificate(
             is_complete = await is_course_fully_completed(user_id, course_id, db_session)
         await sync_trailrun_status(user_id, course_id, db_session, is_complete=is_complete)
         if not is_complete:
+            await check_paths_for_completed_course(request, user_id, course_id, db_session, selected_only=True)
             return False
         await check_paths_for_completed_course(request, user_id, course_id, db_session)
 

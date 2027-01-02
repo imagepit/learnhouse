@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import {
-  chapterLabel, collapseKey, collectHeadings, currentHeading, followLesson,
+  chapterLabel, chapterLabels, collapseKey, collectHeadings, currentHeading, followLesson,
   isCollapsed, openChapters, outlineMemory, rememberCollapsed,
 } from '../components/Pages/Activity/imagepitCourseOutline.ts'
 
@@ -71,6 +71,15 @@ test('an explicit heading wins at the bottom in normal and focus mode', () => {
     expect(currentHeading(items, offset, area, items[2].id)).toBe(items[2])
     expect(currentHeading(items, offset, area)).toBe(items[3])
   }
+})
+
+test('章を外しても章名の番号を使い、番号のない章は直前の続きにする', () => {
+  const chapters = ['導入', '第2章　変数', '条件分岐', '第5章　配列', 'メソッド', 'まとめ'].map(name => ({ name }))
+  const labels = chapterLabels(chapters)
+  expect(labels.map(ch => ch.displayNumber)).toEqual([1, 2, 3, 5, 6, 7])
+  expect(labels[3].displayTitle).toBe('配列')
+  expect(labels[4].displayTitle).toBe('メソッド')
+  expect(chapterLabels([{ name: '第10章 入門' }])[0]).toEqual({ displayNumber: 10, displayTitle: '入門' })
 })
 
 test('only a matching chapter prefix is removed', () => {

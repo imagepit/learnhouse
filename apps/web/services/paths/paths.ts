@@ -38,6 +38,7 @@ export interface PathCourseCard {
 }
 
 export interface PathCourseItem {
+  chapter_uuids: string[] | null
   course_uuid: string
   position: number
   required: boolean
@@ -191,7 +192,7 @@ export async function updatePath(
 
 export async function setPathCourses(
   pathUuid: string,
-  courses: { course_uuid: string; required: boolean }[],
+  courses: { course_uuid: string; required: boolean; chapter_uuids?: string[] | null }[],
   accessToken: string
 ): Promise<Path> {
   const res = await fetch(

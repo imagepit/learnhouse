@@ -8,6 +8,17 @@
     }
   },
   "imagepit": {
+    "path_chapters": {
+      "title": "Chapters in this path",
+      "choose": "Choose chapters",
+      "all": "All chapters ({{total}})",
+      "selected": "{{used}} of {{total}} chapters",
+      "select_all": "Select all",
+      "hint": "Select all to include chapters added later.",
+      "empty": "Choose at least one chapter.",
+      "retry": "Could not load chapters. Retry",
+      "blocked": "This course requires other chapters to be completed first, so all chapters are included."
+    },
     "course_outline": {
       "title": "Course outline",
       "expand": "Expand course outline",

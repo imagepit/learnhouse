@@ -16,13 +16,16 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
+
+from src.db.courses.courses import Course
 
 from src.db.paths import PathCourseInput, PathCoursesUpdate, PathCreate, PathUpdate
 from src.security.rbac import AccessAction
 from src.services.ai.tools import refs, results
 from src.services.ai.tools.base import ActionTier, ToolContext, ToolSpec, require_approval
 from src.services.ai.tools.results import Paging
+from src.services.paths.imagepit_chapters import ordered_chapters, validate_selection
 from src.services.paths.paths import (
     MAX_PATH_COURSES,
     create_path,
@@ -66,7 +69,7 @@ def _status(path) -> str:
     return "published" if path.public else "published_members_only"
 
 
-async def _course_uuid(ctx: ToolContext, value: str) -> str:
+async def _course(ctx: ToolContext, value: str) -> Course:
     """A course of this organization, by id or by the name the user said."""
     value = (value or "").strip()
     if refs.kind_of(value) != "course":
@@ -74,14 +77,28 @@ async def _course_uuid(ctx: ToolContext, value: str) -> str:
 
         named, _ = await discovery.resolve_names(ctx, {"course_uuid"}, {"course_uuid": value})
         value = named["course_uuid"]
-    row = await refs.load(ctx, "course", value)
-    return row.course_uuid
+    return await refs.load(ctx, "course", value)
 
 
 async def _course_list(ctx: ToolContext, items: list["PathCourseItem"]) -> list[PathCourseInput]:
     out: list[PathCourseInput] = []
     for item in items:
-        out.append(PathCourseInput(course_uuid=await _course_uuid(ctx, item.course), required=item.required))
+        course = await _course(ctx, item.course)
+        entry = PathCourseInput(course_uuid=course.course_uuid, required=item.required)
+        if item.chapters is not None:
+            chapters = (await ordered_chapters(ctx.db_session, [course.id]))[course.id]
+            uuids = []
+            for value in item.chapters:
+                if isinstance(value, int):
+                    if not 1 <= value <= len(chapters):
+                        raise HTTPException(400, "このコースにない章番号です。")
+                    value = chapters[value - 1].chapter_uuid
+                uuids.append(value)
+            validate_selection(chapters, uuids)
+            entry.chapter_uuids = uuids
+        elif "chapters" in item.model_fields_set:
+            entry.chapter_uuids = None
+        out.append(entry)
     uuids = [c.course_uuid for c in out]
     duplicate = next((u for u in uuids if uuids.count(u) > 1), None)
     if duplicate:
@@ -91,10 +108,19 @@ async def _course_list(ctx: ToolContext, items: list["PathCourseItem"]) -> list[
 
 async def _outline(ctx: ToolContext, read) -> list[dict]:
     courses = []
+    chapters = await ordered_chapters(ctx.db_session, [
+        item.course["id"] for item in read.courses if not item.course.get("restricted")
+    ])
     for item in read.courses or []:
         card = item.course or {}
         if card.get("restricted"):
             continue
+        included, excluded = [], []
+        for number, chapter in enumerate(chapters[card["id"]], 1):
+            used = item.chapter_uuids is None or chapter.chapter_uuid in item.chapter_uuids
+            (included if used else excluded).append({
+                "number": number, "name": chapter.name, "chapter_uuid": chapter.chapter_uuid,
+            })
         courses.append(
             refs.ref(
                 "course",
@@ -104,6 +130,8 @@ async def _outline(ctx: ToolContext, read) -> list[dict]:
                 position=item.position,
                 required=item.required,
                 published=card.get("published"),
+                chapters=included,
+                excluded_chapters=excluded,
             )
         )
     return courses
@@ -115,6 +143,9 @@ async def _outline(ctx: ToolContext, read) -> list[dict]:
 class PathCourseItem(BaseModel):
     course: str = Field(..., min_length=1, max_length=200, description="course_uuid, or the course's name.")
     required: bool = Field(True, description="False makes it an elective.")
+    chapters: list[StrictInt | str] | None = Field(
+        None, description="Chapter UUIDs or 1-based chapter numbers in course order. Omit to keep, null for all.",
+    )
 
 
 class ListPathsParams(Paging):
@@ -396,7 +427,7 @@ SPECS: list[ToolSpec] = [
         name="get_path",
         description=(
             "One learning path: its text, settings, certificate and its courses in order "
-            "(required or elective), with links."
+            "(required or elective), with links and included and excluded chapters."
         ),
         params_model=GetPathParams,
         tier=ActionTier.READ,

@@ -5,6 +5,7 @@ import { useLHSession } from '@components/Contexts/LHSessionContext'
 import { useTrail } from '@/hooks/queries/useTrail'
 import { getUriWithOrg } from '@services/config/config'
 import { findCompletionRun } from '@/lib/courses/completion'
+import { chapterLabels } from '../Activity/imagepitCourseOutline'
 import { getCourseCompletion } from '@/lib/courses/imagepitCompletion'
 
 // One model of "where the learner is in the course", shared by the progress
@@ -22,6 +23,8 @@ export type ProgressActivity = {
 export type ProgressChapter = {
   chapter: any
   index: number
+  displayNumber: number
+  displayTitle: string
   activities: ProgressActivity[]
   completed: number
   total: number
@@ -72,7 +75,9 @@ export function useCourseProgress({
     )
 
     const flat: ProgressActivity[] = []
-    const chapters: ProgressChapter[] = (Array.isArray(course?.chapters) ? course.chapters : []).map(
+    const source = Array.isArray(course?.chapters) ? course.chapters : []
+    const labels = chapterLabels(source)
+    const chapters: ProgressChapter[] = source.map(
       (chapter: any, index: number) => {
         const chapterLocked = !!chapter?.is_locked || !!chapter?.drip_locked
         const activities: ProgressActivity[] = (Array.isArray(chapter?.activities) ? chapter.activities : []).map(
@@ -91,6 +96,7 @@ export function useCourseProgress({
         return {
           chapter,
           index,
+          ...labels[index],
           activities,
           completed: activities.filter((a) => a.done).length,
           total: activities.length,
