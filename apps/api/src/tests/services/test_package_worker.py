@@ -26,7 +26,8 @@ async def work(db, org, admin_user, engine, monkeypatch, tmp_path):
     await db.commit()
     monkeypatch.setenv("LEARNHOUSE_PACKAGE_DESTINATIONS", json.dumps({org.org_uuid: "dev"}))
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    now = [time.time() + 2]
+    # Seconds ahead of the real clock: saves and edits are stamped with real time.
+    now = [2]
     user, oid = admin_user.id, org.id
 
     async def command(kind, **fields):
@@ -37,7 +38,7 @@ async def work(db, org, admin_user, engine, monkeypatch, tmp_path):
     await command("classify", course_uuid=course.course_uuid, category="annual")
 
     async def run(**kwargs):
-        return await worker.run_once(root, factory=factory, clock=lambda: now[0], **kwargs)
+        return await worker.run_once(root, factory=factory, clock=lambda: time.time() + now[0], **kwargs)
 
     return root, factory, course, command, run, now
 

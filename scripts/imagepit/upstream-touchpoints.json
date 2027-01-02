@@ -1098,6 +1098,24 @@
       "reason": "MCPで章を選び、選択を維持して並べ替え、全章に戻す操作を確かめる"
     },
     {
+      "path": "apps/api/src/tests/services/test_assignment_ai_grading.py",
+      "feature": "CIと回帰テスト",
+      "category": "挙動の変更",
+      "reason": "実行環境の速さに左右されずに、AI採点が同時に進む数を検証する"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_caption_jobs_service.py",
+      "feature": "CIと回帰テスト",
+      "category": "挙動の変更",
+      "reason": "実行環境の速さに左右されずに、字幕の翻訳が同時に進む数を検証する"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_rag_scheduler.py",
+      "feature": "CIと回帰テスト",
+      "category": "挙動の変更",
+      "reason": "秒の境目をまたいでも失敗しないようにする本家のcd0876a38を、正式版より先に取り込む"
+    },
+    {
       "path": "apps/web/components/Dashboard/Pages/Path/EditPathCourses.tsx",
       "feature": "学習パスで使う章",
       "category": "挙動の変更",

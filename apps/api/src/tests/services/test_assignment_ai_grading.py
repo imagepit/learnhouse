@@ -3,6 +3,7 @@ bulk, AUTO mode, and the grader-only access rules
 (src/services/courses/activities/assignment_ai_grading.py)."""
 
 import asyncio
+from contextlib import suppress
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -526,11 +527,18 @@ async def test_bulk_grades_submissions_concurrently(
     await _second_learner(db, assignment, admin_user)
     monkeypatch.setattr(svc, "BULK_CONCURRENCY", concurrency)
     state = {"active": 0, "peak": 0}
+    release = asyncio.Event()
 
     async def grade(*a, **k):
         state["active"] += 1
         state["peak"] = max(state["peak"], state["active"])
-        await asyncio.sleep(0.01)
+        if state["active"] == peak and not release.is_set():
+            # Everyone allowed in is here. Hold them while one too many could still show up.
+            await asyncio.sleep(0.2)
+            release.set()
+        with suppress(TimeoutError):  # too few came: go on, and fail on the peak
+            await asyncio.wait_for(release.wait(), 5)
+        release.set()
         state["active"] -= 1
         return _output()
 

@@ -1,6 +1,7 @@
 """Tests for src/services/utils/caption_jobs.py (AI caption pipeline)."""
 
 import asyncio
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -500,11 +501,18 @@ async def test_generate_captions_translates_languages_concurrently(monkeypatch, 
     _bind_session(monkeypatch, db)
     _mock_engine(monkeypatch)
     state = {"running": 0, "peak": 0}
+    release = asyncio.Event()
 
     async def _slow_trans(vtt, label, model):
         state["running"] += 1
         state["peak"] = max(state["peak"], state["running"])
-        await asyncio.sleep(0.01)
+        if state["running"] == cj.TRANSLATE_CONCURRENCY and not release.is_set():
+            # Everyone allowed in is here. Hold them while one too many could still show up.
+            await asyncio.sleep(0.2)
+            release.set()
+        with suppress(TimeoutError):  # too few came: go on, and fail on the peak
+            await asyncio.wait_for(release.wait(), 5)
+        release.set()
         state["running"] -= 1
         if label == "German":
             raise RuntimeError("translation failed")
