@@ -223,6 +223,20 @@ async def test_refusal_with_remedy(mcp, upstream, code, hint):
     assert ENTRY["theme"] not in error["message"]
 
 
+@pytest.mark.parametrize(
+    "status,detail,code",
+    [
+        (404, {"code": "NOT_FOUND", "message": ENTRY["theme"]}, "study_not_found"),
+        (422, [{"loc": ["body"], "msg": ENTRY["theme"]}], "invalid_args"),
+    ],
+)
+async def test_other_refusals_hide_the_body(mcp, upstream, status, detail, code):
+    _, _, replies = upstream
+    replies.append(httpx.Response(status, json={"detail": detail}))
+    error = (await mcp("draft_study_plan"))["error"]
+    assert error["code"] == code and ENTRY["theme"] not in error["message"]
+
+
 async def test_unavailable_and_no_payload_in_errors(mcp, upstream, monkeypatch, caplog):
     calls, _, replies = upstream
     caplog.set_level(logging.INFO)
