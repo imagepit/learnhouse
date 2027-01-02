@@ -259,3 +259,13 @@ async def test_captions_for_a_video_removed_meanwhile_are_refused_and_cleaned_up
     after = (await client.get(API)).json()
     assert not after["intro_video"] and not after["intro_video_captions"]
     assert after["thumbnail_image"] == "cover.png"
+
+
+async def test_unenrolled_outsider_cannot_open_private_path_media(app, client, path, org, regular_user):
+    media = (await client.put(f"{API}/intro-video", files={**_video(), **_captions()})).json()
+    _as(app, regular_user.model_copy(update={"id": regular_user.id + 1000}))
+    assert (await client.get(API)).status_code == 404
+    for key in ("intro_video", "intro_video_captions"):
+        url = _url(org, media[key])
+        assert (await client.get(url)).status_code == 404
+        assert (await client.head(url)).status_code == 404

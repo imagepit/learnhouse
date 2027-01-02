@@ -26,7 +26,7 @@ mock.module('@services/courses/assignments', () => ({
 }))
 mock.module('@/lib/i18n', () => ({ default: { t: (key) => key } }))
 mock.module('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }))
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }))
+mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key, i18n: { language: 'en' } }) }))
 mock.module('react-hot-toast', () => ({ default: { success() {} } }))
 const { default: Quiz } = await import('../app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx')
 
@@ -51,6 +51,7 @@ async function mount(view, status, showAnswers, hasKey = true) {
 afterEach(async () => { await act(async () => root.unmount()) })
 
 test.each([
+  ['hidden during a retry', 'PENDING', true, true, false],
   ['hidden before grading', 'SUBMITTED', true, true, false],
   ['hidden when the teacher disables answer reveal', 'GRADED', false, true, false],
   ['hidden when the server withholds the key for retries', 'GRADED', true, false, false],
@@ -65,7 +66,9 @@ test.each([
 
 test('a teacher can edit one explanation without changing another question', async () => {
   await mount('teacher')
-  const fields = document.querySelectorAll('textarea')
+  // IMAGEPIT: question text and explanations each have their own textarea.
+  const fields = document.querySelectorAll('label textarea')
+  expect(fields).toHaveLength(2)
   expect(fields[1].value).toBe('Second reason')
   await act(async () => {
     Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value').set.call(fields[1], 'Updated')
@@ -73,6 +76,7 @@ test('a teacher can edit one explanation without changing another question', asy
   })
   await act(async () => { await saveTask() })
   const { questions } = update.mock.calls[0][0].contents
+  expect(questions.map((q) => q.questionText)).toEqual(['First', 'Second'])
   expect(questions.map((q) => q.explanation)).toEqual(['First reason', 'Updated'])
   expect(questions[1].options[0].assigned_right_answer).toBe(true)
 })

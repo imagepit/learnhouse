@@ -276,7 +276,9 @@ class TestVisibility:
         assert await svc.list_org_paths(None, org.id, foreign, db) == []
         assert await svc.get_paths_for_course(None, course.course_uuid, foreign, db) == []
         assert (await svc.get_path(None, read.path_uuid, own, db)).name == "Members"
-        assert [p.name for p in await svc.list_org_paths(None, org.id, own, db)] == ["Members"]
+        listed = await svc.list_org_paths(None, org.id, own, db)
+        assert [p.name for p in listed] == ["Members"]
+        assert listed[0].progress is None
 
     async def test_paths_for_course(self, db, org, admin_user, anonymous_user):
         course = await _course(db, org, 1)
@@ -551,8 +553,19 @@ class TestCompletion:
         assert result["completed_count"] == 2
         await _complete(db, org, other, regular_user.id)
 
+        # IMAGEPIT: all listings share the current decisions, even before a recheck.
+        async def compare_progress():
+            detail = await svc.get_path(None, path.path_uuid, regular_user, db)
+            for rows in (
+                await svc.list_org_paths(None, org.id, regular_user, db),
+                await svc.get_my_paths(None, org.id, regular_user, db),
+                await svc.get_paths_for_course(None, course.course_uuid, regular_user, db),
+            ):
+                assert len(rows) == 1 and rows[0].progress == detail.progress
+            return detail
+
         await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
-        view = await svc.get_path(None, path.path_uuid, regular_user, db)
+        view = await compare_progress()
         assert view.courses[0].progress == 100
         assert not view.courses[0].completed
         assert not view.progress.completed
@@ -589,7 +602,7 @@ class TestCompletion:
         earned_at = enrollment.completed_at
         await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
         assert enrollment.completed_at == earned_at
-        view = await svc.get_path(None, path.path_uuid, regular_user, db)
+        view = await compare_progress()
         assert view.progress.completed and view.progress.certificate_uuid == certificate_uuid
         assert view.courses[1].progress == 50
         if elective:
@@ -599,7 +612,7 @@ class TestCompletion:
 
         required_submission.grade = 50
         await db.commit()
-        view = await svc.get_path(None, path.path_uuid, regular_user, db)
+        view = await compare_progress()
         assert not view.progress.completed and view.progress.completed_at is None
         assert view.progress.certificate_uuid is None and view.progress.certificate_revoked
         learners = await svc.get_path_learners(None, path.path_uuid, admin_user, db)
@@ -618,6 +631,13 @@ class TestCompletion:
         await svc.check_paths_for_completed_course(None, regular_user.id, other.id, db)
         assert await svc.get_path_certificate(None, certificate_uuid, db)
         assert enrollment.completed_at
+
+        # IMAGEPIT: a second path with the same courses has no previous credit.
+        second = await _path(db, org, admin_user, courses, name="Second", electives_required=int(elective))
+        listed = {p.path_uuid: p for p in await svc.list_org_paths(None, org.id, regular_user, db)}
+        assert listed[path.path_uuid].progress.completed
+        assert not listed[second.path_uuid].progress.completed
+        assert listed[second.path_uuid].progress == (await svc.get_path(None, second.path_uuid, regular_user, db)).progress
 
         await svc.revoke_path_certificate(None, path.path_uuid, certificate_uuid, admin_user, db)
         assert await svc.get_my_path_certificates(None, regular_user, db) == []
@@ -823,3 +843,19 @@ class TestBatchedListings:
         assert len(rows) == 6
         # Session memos may spare a query the second time; never one per path.
         assert with_six <= with_one
+
+    async def test_distinct_completed_courses_use_bounded_queries(self, db, org, admin_user, regular_user):
+        """IMAGEPIT: adding paths with their own finished courses does not add SQL round trips."""
+        counts = []
+        for i in range(4):
+            course = await _course(db, org, i)
+            await _complete(db, org, course, regular_user.id)
+            await _path(db, org, admin_user, [(course, True)], name=f"Path {i}")
+            statements, stop = _count_queries(db)
+            try:
+                rows = await svc.list_org_paths(None, org.id, regular_user, db)
+                counts.append(len(statements))
+            finally:
+                stop()
+            assert len(rows) == i + 1 and all(row.progress.completed for row in rows)
+        assert max(counts) == counts[0]

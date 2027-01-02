@@ -130,3 +130,51 @@ class TestStudentMaySeeAnswerKey:
             allow_retries=True, max_retries=3, attempt_number=3,
         )
         assert await _student_may_see_answer_key(regular_user, a, db) is True
+
+
+async def test_quiz_explanation_follows_current_grade_and_answer_release(
+    db, assignment, assignment_task, regular_user, mock_request,
+):
+    """IMAGEPIT: the list and individual task use the same attempt, even on retry."""
+    from src.db.courses.assignments import AssignmentTaskTypeEnum
+    from src.services.courses.activities.assignments import read_assignment_task, read_assignment_tasks
+
+    assignment.show_correct_answers = True
+    assignment.allow_retries = True
+    assignment_task.assignment_type = AssignmentTaskTypeEnum.QUIZ
+    assignment_task.contents = {"questions": [{
+        "questionText": "**Capital**", "questionTextFormat": "markdown", "explanation": "Paris is the capital.",
+        "options": [{"text": "Paris", "assigned_right_answer": True}],
+    }]}
+
+    async def check(visible):
+        await db.commit()
+        tasks = await read_assignment_tasks(mock_request, assignment.assignment_uuid, regular_user, db)
+        single = await read_assignment_task(mock_request, assignment_task.assignment_task_uuid, regular_user, db)
+        assert len(tasks) == 1 and single.contents == tasks[0].contents
+        question = single.contents["questions"][0]
+        assert question["questionTextFormat"] == "markdown"
+        if visible:
+            assert question["explanation"] == "Paris is the capital."
+            assert question["options"][0]["assigned_right_answer"] is True
+        else:
+            assert "explanation" not in question
+            assert "assigned_right_answer" not in question["options"][0]
+
+    await check(False)
+    sub = AssignmentUserSubmission(
+        user_id=regular_user.id, assignment_id=assignment.id, grade=0,
+        assignmentusersubmission_uuid="aus_quiz",
+        creation_date=str(datetime.now()), update_date=str(datetime.now()),
+    )
+    db.add(sub)
+    for attempt in (1, 2):
+        sub.attempt_number = attempt
+        sub.submission_status = AssignmentUserSubmissionStatus.PENDING
+        await check(False)
+        sub.submission_status = AssignmentUserSubmissionStatus.SUBMITTED
+        await check(False)
+        sub.submission_status = AssignmentUserSubmissionStatus.GRADED
+        await check(True)
+    assignment.show_correct_answers = False
+    await check(False)
