@@ -76,3 +76,13 @@ login_result="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{content_t
   --data-urlencode "password=$admin_password" --data-urlencode org_slug=imagepit \
   "$base_url/api/auth/login")"
 [[ "$login_result" == "200 application/json"* ]] || { echo "LearnHouse login returned $login_result"; exit 1; }
+# An app that is not signed in must be refused and pointed at the public metadata URL.
+mcp_result="$(curl -sS --max-time 15 -o /dev/null -D - -w '%{http_code}' "${forwarded_headers[@]}" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$base_url/mcp")"
+metadata_path=/.well-known/oauth-protected-resource/mcp
+[[ "$mcp_result" == *401 && "$mcp_result" == *"resource_metadata=\"$public_origin$metadata_path\""* ]] \
+  || { echo 'LearnHouse MCP did not ask for sign-in at the public URL.'; exit 1; }
+metadata="$(curl -fsS --max-time 15 "${forwarded_headers[@]}" "$base_url$metadata_path")"
+[[ "$metadata" == *"\"resource\":\"$public_origin/mcp\""* ]] \
+  || { echo 'LearnHouse MCP metadata does not name the public URL.'; exit 1; }

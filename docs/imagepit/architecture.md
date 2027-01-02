@@ -10,6 +10,8 @@
 flowchart TD
     Browser["受講者・編集者のブラウザー"] --> Access["Cloudflare Access / Google認証"]
     Access --> Ingress["Kubernetes Ingress / learnhouse名前空間"]
+    AI["運用担当者の端末のAI"] -->|"MCPの宛先だけ"| Token["Cloudflare Access / 専用のサービストークン"]
+    Token --> Ingress
     subgraph App["LearnHouseアプリ Pod / 1 replica"]
         Nginx["Nginx :80"] --> Web["Next.js Web :8000"]
         Nginx --> API["FastAPI :9000"]
@@ -37,6 +39,8 @@ flowchart TD
     Stage --> DriveJob["転送Job / plane名前空間"]
     DriveJob --> Drive["Googleドライブ / BACKUP/learnhouse"]
 ```
+
+AIからの操作は、MCPの宛先だけを許可する別のAccessアプリを通ります。LearnHouseでの本人のログインも必要です。条件は[MCPにつながる相手](spec.md#mcpにつながる相手)を参照してください。
 
 画像URLはLearnHouse APIの閲覧権限検査後に発行します。R2とWorkerへの画像リクエストはブラウザーが送信します。取り込みスクリプトはOutlineの公開済み文書と添付メタデータを取得します。
 

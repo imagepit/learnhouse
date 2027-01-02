@@ -17,6 +17,73 @@ kubectl --context mbp16 apply -f deploy/k8s/ingress.yaml
 
 ログインしていない状態でトップページ、ログイン画面、APIがCloudflare Accessへ移ることを確認する。公開を止める場合は、Accessアプリを維持したままIngressを削除する。
 
+## AIからの操作を運用担当者だけに開く
+
+運用担当者の端末のAIだけが、LearnHouseのMCPにつながるようにする。AIは、Cloudflare Accessの専用のサービストークンと、LearnHouseでの本人のログインの両方を使う。[つながる相手の条件](../docs/imagepit/spec.md#mcpにつながる相手)
+
+### 設定する
+
+1. `LEARNHOUSE_MCP_ENABLED=True` を含む版を[配備する](#フォークから更新する)。`learnhouse.env` を変えた配備なので、[定期ジョブの設定名もそろえる](#設定を変えた配備で定期ジョブをそろえる)。この時点では、AIはまだ入れない。
+2. 運用担当者の端末（macOS）で次を実行し、パスキーで承認する。
+
+   ```bash
+   "$HOME/Library/Application Support/credential-broker/bin/cf-exec" cf-access-edit \
+     --reason "LearnHouseのMCPを本人のAIだけに開く" -- python3 deploy/setup_mcp_access.py
+   ```
+
+   サービストークン `learnhouse-mcp` とAccessアプリ `LearnHouse MCP` を作る。サービストークンの値は画面に出さず、Keychainの `learnhouse-access-client-id` と `learnhouse-access-client-secret` に保存する。同じ名前の設定が既にあれば、何も変えずに止まる。途中で失敗したら、作った設定を消して終わる。
+3. 中継の `--login` を実行し、同意画面で「管理」を選ぶ。[中継の使い方](https://github.com/imagepit/agent-skills/blob/main/env/claude/README.md)
+
+`LearnHouse MCP` が許可する宛先は、次の5つだけとする。ほかの宛先は、ブラウザーのログインで守る `LearnHouse` のアプリが受け持つ。
+
+- `/mcp`
+- `/.well-known/oauth-protected-resource`
+- `/.well-known/oauth-authorization-server`
+- `/oauth/register`
+- `/oauth/token`
+
+### 確認する
+
+サービストークンなしでは、どの宛先もLearnHouseに届かない。応答に、LearnHouseのエラー本文と `WWW-Authenticate: Bearer resource_metadata=…` が含まれないことを見る。
+
+```bash
+for path in /mcp /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server /oauth/register /oauth/token; do
+  curl -sS -o /dev/null -w "%{http_code} $path\n" -X POST "https://learnhouse.image-pit.com$path"
+done
+```
+
+### 止める
+
+- 1つの接続だけを止めるときは、管理画面の接続の一覧で切断する。反映まで最大30秒かかる。
+- 全部止めるときは、Accessアプリ `LearnHouse MCP` を削除する。宛先は `LearnHouse` のアプリの保護に戻り、AIは届かなくなる。
+- 組織のAI接続の設定を切ると、呼び出しを断る。接続は残り、設定を戻すとまた使える。
+
+サービストークンの有効期間は1年。期限の前に、Cloudflare Zero Trustのサービストークンの一覧で `learnhouse-mcp` を更新する。値は変わらないので、端末の設定は不要。
+
+### 設定を変えた配備で定期ジョブをそろえる
+
+`learnhouse.env` を変えると、配備でConfigMap `learnhouse-config-<ハッシュ>` の名前が変わり、古いConfigMapは消える。教材パッケージの定期ジョブ `learnhouse-package-app` はArgo CDの対象外で、古い名前を参照したままになる。配備の前に止め、後で本体と同じ値に替える。`learnhouse.env` を元に戻す配備でも同じ手順を使う。
+
+```bash
+k() { kubectl --context mbp16 -n learnhouse "$@"; }
+k get cronjob learnhouse-package-app -o yaml > package-app-before.yaml
+k patch cronjob learnhouse-package-app --type merge -p '{"spec":{"suspend":true}}'
+```
+
+配備が終わり、本体のPodが新しい版で動いたら、本体の値を写して再開する。
+
+```bash
+image="$(k get deployment learnhouse -o jsonpath='{.spec.template.spec.containers[0].image}')"
+config="$(k get deployment learnhouse -o jsonpath='{.spec.template.spec.containers[0].envFrom[0].configMapRef.name}')"
+k set image cronjob/learnhouse-package-app "prepare-course-directories=$image" "app=$image"
+k patch cronjob learnhouse-package-app --type json -p "[
+  {\"op\":\"replace\",\"path\":\"/spec/jobTemplate/spec/template/spec/containers/0/envFrom/0/configMapRef/name\",\"value\":\"$config\"},
+  {\"op\":\"replace\",\"path\":\"/spec/suspend\",\"value\":false}]"
+k get jobs --sort-by=.metadata.creationTimestamp | tail -3
+```
+
+新しいジョブが1回 `Complete` になることを確認する。
+
 ## フォークから更新する
 
 旧画像台帳を使う環境から初めて更新する場合は、Actionsの起動前にアクティビティへの移行を済ませる。 [既存の画像台帳を移す](#既存の画像台帳を移す)

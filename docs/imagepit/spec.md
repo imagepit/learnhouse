@@ -323,6 +323,17 @@ AI採点中にコードの検証が保留になった場合は、採点案を下
 
 修了条件の設定はLearnHouseに残ります。`/api/v1/courses/{course_uuid}/gradebook/completion` の取得（GET）と保存（PUT）の応答には、選べる課題と設定済みの課題の名前、所属する章の番号、コースの順に並べた章の番号と名前を含めます。成績の読み取りは[学習運営サービス用API](learning-api.md)を参照してください。
 
+### MCPにつながる相手
+
+本番のMCPには、運用担当者本人のAIだけがつながります。次の2つがどちらも必要です。
+
+- **Cloudflare Accessのサービストークン**：LearnHouse専用の1つだけを許可し、値は運用担当者の端末のKeychainにだけ置きます。
+- **LearnHouseでの本人のログインと同意（OAuth）**：AIは同意した本人として動き、本人の権限を超えません。
+
+LearnHouseのOAuthは、組織のメンバーなら誰でも同意できます。本人だけに絞る役目はCloudflare Accessが持ちます。同意と承認の画面は、今までどおりブラウザーのログインで開きます。設定と止め方は[配備手順](../../deploy/README.md#aiからの操作を運用担当者だけに開く)を参照してください。
+
+同意で「管理」を選ぶと、AIはメンバーや組織の設定も扱えます。グループを探す操作には、この権限が要ります。削除、役割の変更、学習日程の登録と変更は、本人が画面で承認してから実行します。参加コードの発行、グループへの5件以下の追加、メールを送らないグループへのお知らせ、管理者向け通知の送り先の変更は、承認なしで実行します。
+
 ### MCPからグループの学習日程を扱う
 
 グループの担当者は、本人のOAuth接続で `study_plans` の道具を使えます。管理者の役割は不要です。LearnHouseの画面内のAIには出しません。ほかの道具は原則として同じプロセスの処理を呼びますが、日程は学習運営サービスが管理するため、[HTTPでこのサービスを呼びます](architecture.md#学習運営サービスとの分担)。
@@ -518,7 +529,8 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 | `LEARNHOUSE_CONTENT_DELIVERY_TYPE` | PoCの教材保存先は`filesystem` |
 | `NEXT_PUBLIC_LEARNHOUSE_TERMS_URL`、`NEXT_PUBLIC_LEARNHOUSE_PRIVACY_URL` | 運営者の利用規約とプライバシーポリシーのURL。2つとも`https`のURLなら、ログイン・登録などの認証画面に同意の案内、組織を選ぶ画面に2つのリンクを表示する。片方だけの場合、`https`以外の場合、未指定の場合は、案内もリンクも表示しない。起動時に読むため、変更後はWebを再起動する |
 | `LEARNHOUSE_TENANCY`、`NEXT_PUBLIC_LEARNHOUSE_MULTI_ORG`、`NEXT_PUBLIC_LEARNHOUSE_DEFAULT_ORG` | PoCは単一組織。Webの既定組織を指定 |
-| `LEARNHOUSE_IS_AI_ENABLED`、`LEARNHOUSE_MCP_ENABLED` | コミット済みのPoC設定では両方無効 |
+| `LEARNHOUSE_IS_AI_ENABLED` | 画面内のAI。コミット済みの設定では無効 |
+| `LEARNHOUSE_MCP_ENABLED`、`LEARNHOUSE_MCP_PUBLIC_URL` | AIから操作する入口（MCP）と、その公開URL。コミット済みの設定では有効。トークンは公開URLに結び付く。つながる相手は[MCPにつながる相手](#mcpにつながる相手)を参照 |
 | `LEARNHOUSE_OUTLINE_R2_ENDPOINT`、`LEARNHOUSE_OUTLINE_R2_BUCKET` | Outline原本のR2接続先とバケット |
 | `LEARNHOUSE_OUTLINE_R2_ACCESS_KEY_ID`、`LEARNHOUSE_OUTLINE_R2_SECRET_ACCESS_KEY` | Outline原本の読み取り専用認証。Secretから供給 |
 | `LEARNHOUSE_OUTLINE_IMPORT_TOKEN_UUID` | 画像情報を書き込める組織APIトークンの識別子。未設定時は書き込みを拒否 |
