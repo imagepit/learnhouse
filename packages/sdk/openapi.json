@@ -43656,7 +43656,7 @@
           "tools/paths"
         ],
         "summary": "Get path",
-        "description": "One learning path: its text, settings, certificate and its courses in order (required or elective), with links.\n\nTier: read. Toolset: paths.\nToken right needed: courses.action_read.\nPlan feature: paths.",
+        "description": "One learning path: its text, settings, certificate and its courses in order (required or elective), with links and included and excluded chapters.\n\nTier: read. Toolset: paths.\nToken right needed: courses.action_read.\nPlan feature: paths.",
         "operationId": "tool_get_path",
         "parameters": [
           {
@@ -73511,6 +73511,20 @@
       },
       "PathCourseInput": {
         "properties": {
+          "chapter_uuids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Uuids"
+          },
           "course_uuid": {
             "type": "string",
             "title": "Course Uuid"
@@ -73541,6 +73555,28 @@
             "title": "Required",
             "description": "False makes it an elective.",
             "default": true
+          },
+          "chapters": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapters",
+            "description": "Chapter UUIDs or 1-based chapter numbers in course order. Omit to keep, null for all."
           }
         },
         "type": "object",
@@ -73551,6 +73587,20 @@
       },
       "PathCourseRead": {
         "properties": {
+          "chapter_uuids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Uuids"
+          },
           "course_uuid": {
             "type": "string",
             "title": "Course Uuid"

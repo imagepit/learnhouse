@@ -339,3 +339,48 @@ def test_spec_shapes():
     publish = specs["update_path"].summarize(path_tools.UpdatePathParams(path_uuid="path_x", published=True, name="N"))
     assert publish.startswith("Publish path path_x") and "name" in publish
     assert specs["update_path"].summarize(path_tools.UpdatePathParams(path_uuid="path_x")) == "Update path path_x"
+
+
+async def test_path_chapters_by_number_and_uuid(registry, db, org, admin_user, courses):
+    from src.db.courses.chapters import Chapter
+    from src.db.courses.course_chapters import CourseChapter
+
+    ctx = ctx_for(db, org, admin_user)
+    for number in range(12, 0, -1):
+        chapter = await add(db, Chapter(
+            name=f"第{number}章", chapter_uuid=f"chapter_{number}", course_id=11, org_id=org.id,
+        ))
+        db.add(CourseChapter(chapter_id=chapter.id, course_id=11, org_id=org.id, order=number * 10,
+                             creation_date=NOW, update_date=NOW))
+    await db.commit()
+    for invalid in ([], [0], [13], ["chapter_other"], [1, "chapter_1"]):
+        denied(await call(registry, ctx, "create_path", name="研修",
+                          courses=[{"course": "course_python", "chapters": invalid}]), "http_400")
+    assert not (await db.exec(select(Path))).all()
+    first_ten = list(range(1, 11))
+    item = {"course": "course_python", "chapters": first_ten}
+    other = {"course": "course_data"}
+    created = ok(await call(registry, ctx, "create_path", name="研修", courses=[item, other]))
+    uuid = created["path"]["uuid"]
+
+    async def verify(used, index=0):
+        read = ok(await call(registry, ctx, "get_path", path_uuid=uuid))["courses"][index]
+        assert [(c["number"], c["name"]) for c in read["chapters"]] == [(n, f"第{n}章") for n in used]
+        assert [c["number"] for c in read["excluded_chapters"]] == [n for n in range(1, 13) if n not in used]
+
+    await verify(first_ten)
+    without_eight = [n for n in range(1, 13) if n != 8]
+    item["chapters"] = [f"chapter_{n}" for n in without_eight]
+    ok(await call(registry, ctx, "set_path_courses", path_uuid=uuid, courses=[item, other]))
+    await verify(without_eight)
+    del item["chapters"]
+    item["required"] = False
+    ok(await call(registry, ctx, "set_path_courses", path_uuid=uuid, courses=[other, item]))
+    await verify(without_eight, 1)
+    item["chapters"] = None
+    approved = ctx_for(db, org, admin_user, approved=True)
+    ok(await call(registry, approved, "update_path", path_uuid=uuid, published=True))
+    denied(await call(registry, ctx, "set_path_courses", path_uuid=uuid, courses=[item]), "approval_required")
+    ok(await call(registry, approved, "set_path_courses", path_uuid=uuid, courses=[item]))
+    await verify(range(1, 13))
+    assert (await db.exec(select(PathCourse).where(PathCourse.course_id == 11))).one().chapter_uuids is None

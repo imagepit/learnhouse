@@ -4059,6 +4059,10 @@ async def update_assignment_submission(
     await db_session.refresh(assignment_user_submission)
     if completion is not None and was_changed:
         await _reconcile_certificate_after_grade_change(request, user_id, course, db_session)
+    elif was_changed:
+        from src.services.paths.paths import check_paths_for_completed_course
+
+        await check_paths_for_completed_course(request, user_id, course.id, db_session, selected_only=True)
     notify_ee_learner_progress(assignment_user_submission.user_id, course.id)
 
     # return assignment user submission read

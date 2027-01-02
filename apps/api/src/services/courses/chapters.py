@@ -370,6 +370,14 @@ async def get_course_chapters(
     # (the checker is memoized on request.state).
     await check_resource_access(request, db_session, current_user, course.course_uuid, AccessAction.READ)  # type: ignore
 
+    if not isinstance(current_user, (AnonymousUser, APITokenUser)):
+        from src.services.courses.activities.access import can_edit_course
+        from src.services.paths.imagepit_chapters import learner_selections
+
+        selected = await learner_selections(db_session, resolve_acting_user_id(current_user), [course_id])
+        if course_id in selected and not await can_edit_course(request, course.course_uuid, current_user, db_session):
+            chapters = [chapter for chapter in chapters if chapter.chapter_uuid in selected[course_id]]
+
     chapter_ids = [chapter.id for chapter in chapters]
     if chapter_ids:
         if slim:

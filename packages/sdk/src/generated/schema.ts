@@ -13164,7 +13164,7 @@ export interface paths {
         put?: never;
         /**
          * Get path
-         * @description One learning path: its text, settings, certificate and its courses in order (required or elective), with links.
+         * @description One learning path: its text, settings, certificate and its courses in order (required or elective), with links and included and excluded chapters.
          *
          *     Tier: read. Toolset: paths.
          *     Token right needed: courses.action_read.
@@ -24644,6 +24644,8 @@ export interface components {
         };
         /** PathCourseInput */
         PathCourseInput: {
+            /** Chapter Uuids */
+            chapter_uuids?: string[] | null;
             /** Course Uuid */
             course_uuid: string;
             /**
@@ -24665,9 +24667,16 @@ export interface components {
              * @default true
              */
             required?: boolean;
+            /**
+             * Chapters
+             * @description Chapter UUIDs or 1-based chapter numbers in course order. Omit to keep, null for all.
+             */
+            chapters?: (number | string)[] | null;
         };
         /** PathCourseRead */
         PathCourseRead: {
+            /** Chapter Uuids */
+            chapter_uuids?: string[] | null;
             /** Course Uuid */
             course_uuid: string;
             /** Position */

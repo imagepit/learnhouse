@@ -89,8 +89,9 @@ class _Chapter:
     lessons: list[_Lesson] = field(default_factory=list)
 
 
-async def _outlines(db: AsyncSession, course_ids: Collection[int]) -> dict[int, list[_Chapter]]:
+async def _outlines(db: AsyncSession, links: list[tuple[PathCourse, Course]]) -> dict[int, list[_Chapter]]:
     """章と公開レッスンを本文なしで順に読む。"""
+    selected = {c.id: link.chapter_uuids for link, c in links}
     outlines: dict[int, list[_Chapter]] = defaultdict(list)
     chapters: dict[int, _Chapter] = {}
     for course_id, *fields in (await db.execute(
@@ -99,10 +100,12 @@ async def _outlines(db: AsyncSession, course_ids: Collection[int]) -> dict[int, 
             Chapter.drip_rule,
         )
         .join(Chapter, (col(Chapter.id) == CourseChapter.chapter_id) & (Chapter.course_id == CourseChapter.course_id))
-        .where(col(CourseChapter.course_id).in_(course_ids), Chapter.org_id == CourseChapter.org_id)
+        .where(col(CourseChapter.course_id).in_(selected), Chapter.org_id == CourseChapter.org_id)
         .order_by(CourseChapter.order, CourseChapter.id)
     )).all():
         chapter = _Chapter(*fields)
+        if selected[course_id] is not None and chapter.uuid not in selected[course_id]:
+            continue
         if chapter.id not in chapters:
             chapters[chapter.id] = chapter
             outlines[course_id].append(chapter)
@@ -174,7 +177,7 @@ async def path_status(db: AsyncSession, path: Path, user_id: int) -> m.PathStatu
         db, [(course, course.course_uuid) for course in courses], await is_org_member(user_id, org_id, db), user_id,
     )
 
-    outlines = await _outlines(db, [course.id for course in courses])
+    outlines = await _outlines(db, links)
     locked = await _locked(db, courses, outlines, user_id, org_id)
     lessons = await chapter_lessons(db, [c.id for chapters in outlines.values() for c in chapters])
     sections = {item.activity_uuid: item.sections for items in lessons.values() for item in items}
@@ -210,24 +213,27 @@ async def path_outline(request: Request, db: AsyncSession, user, org_id: int, pa
     view = await get_path(request, path_uuid, user, db)
     visible = {item.course_uuid for item in view.courses if not item.course.get("restricted")}
     rows = (await db.execute(
-        select(Course, PathCourse.required)
+        select(Course, PathCourse)
         .join(PathCourse, col(PathCourse.course_id) == Course.id)
         .where(PathCourse.path_id == path.id, Course.org_id == org_id)
         .order_by(PathCourse.position, PathCourse.id)
     )).all()
+    selected = {c.id: link.chapter_uuids for c, link in rows}
     chapters = (await db.execute(
         select(CourseChapter.course_id, Chapter.id, Chapter.chapter_uuid, Chapter.name)
         .join(Chapter, col(Chapter.id) == CourseChapter.chapter_id)
-        .where(col(CourseChapter.course_id).in_([c.id for c, _ in rows]), Chapter.org_id == org_id)
+        .where(col(CourseChapter.course_id).in_(selected), Chapter.org_id == org_id,
+               Chapter.course_id == CourseChapter.course_id)
         .order_by(CourseChapter.order, CourseChapter.id)
     )).all()
+    chapters = [row for row in chapters if selected[row.course_id] is None or row.chapter_uuid in selected[row.course_id]]
     lessons = await chapter_lessons(db, [chapter_id for _, chapter_id, _, _ in chapters])
     by_course = defaultdict(list)
     for course_id, chapter_id, uuid, name in chapters:
         by_course[course_id].append(m.Chapter(chapter_uuid=uuid, name=name, lessons=lessons[chapter_id]))
     return m.Outline(path_uuid=path_uuid, name=path.name, courses=[
-        m.Course(course_uuid=c.course_uuid, name=c.name, required=required, restricted=c.course_uuid not in visible,
-                 chapters=by_course[c.id]) for c, required in rows
+        m.Course(course_uuid=c.course_uuid, name=c.name, required=link.required, restricted=c.course_uuid not in visible,
+                 chapters=by_course[c.id]) for c, link in rows
     ])
 
 

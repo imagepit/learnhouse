@@ -144,6 +144,15 @@ JavaScript・TypeScriptは `パス::it/testの第1引数` とし、describe名�
 | LH-189 | 学習パスの一覧と詳細で必須課題の合否、採点待ち、過去の履修実績、修了日と修了証を一致させる。パスごとに問い合わせを増やさず、APIトークンには本人の進捗を返さない。 | docs/imagepit/spec.md § 必須課題とコースの修了 | `apps/api/src/tests/services/test_paths_service.py::TestCompletion::test_configured_course_rechecked_from_another_course`<br>`apps/api/src/tests/services/test_paths_service.py::TestBatchedListings::test_distinct_completed_courses_use_bounded_queries`<br>`apps/api/src/tests/services/test_paths_service.py::TestVisibility::test_api_token_sees_private_paths_of_its_own_org_only` |
 | LH-190 | 設問ごとの解説は本人の採点後に正解と一緒に公開し、再挑戦の間は閉じる。講師は設問文を変えずに解説を編集できる。 | docs/imagepit/spec.md § 章リーダーと確認クイズ | `apps/api/src/tests/services/test_reveal_answer_key_edge.py::test_quiz_explanation_follows_current_grade_and_answer_release`<br>`apps/web/tests/assignment-quiz-explanations.test.mjs::a teacher can edit one explanation without changing another question` |
 | LH-191 | デモ組織の利用者検索は、会社の範囲とデモ用の表示条件を両方満たす人だけを返す。 | docs/imagepit/spec.md § 受講者に見える相手 | `apps/api/src/tests/security/test_imagepit_member_visibility.py::test_demo_search_also_respects_company_groups` |
+| LH-205 | 章の指定の省略は現在の選択を保ち、nullは全章に戻す。空、重複、別コースの章は断る。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_path_chapters.py::test_save_omission_null_and_invalid_chapters`<br>`apps/e2e/features/learner/tests/imagepit-path-chapters.spec.ts::第4章を外して保存し、全章に戻せる` |
+| LH-206 | ほかの章の完了を求める公開条件と学習パスの章の選択は、どちらを先に保存しても併用できない。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_path_chapters.py::test_drip_conflicts_in_both_directions` |
+| LH-207 | 受講中の公開パスで使う章を合わせる。全章のパス、未受講、編集者、組織のAPIトークンには全章を返す。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_path_chapters.py::test_visible_chapters_union_and_whole_course` |
+| LH-208 | 削除、移動した章を除いて進捗と修了を判定する。公開レッスンがなければ修了にしない。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_path_chapters.py::test_removed_or_moved_chapters_and_no_published_lessons` |
+| LH-209 | 受講者は外した章を飛ばして進み、残した章だけで学習パスの修了証を受け取れる。コース単体の修了証は発行しない。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_path_chapters.py::test_five_chapters_issue_only_path_certificate`<br>`apps/e2e/features/learner/tests/imagepit-path-chapters.spec.ts::第3章の次は第5章になり、選んだ章と全章のコースを終えると学習パスだけの修了証が出る` |
+| LH-210 | マイページの進捗を選んだ章に絞る。必須課題の設定にかかわらず、選んだ章の課題が不合格なら未修了とし、点数の修正後に再判定する。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_path_chapters.py::test_regrade_issues_path_certificate` |
+| LH-211 | 全章を使うコースが混在しても、除いた章の必須課題で学習パスの修了証を隠さない。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_path_chapters.py::test_mixed_path_ignores_excluded_required_assignment`<br>`apps/api/src/tests/services/test_imagepit_path_chapters.py::test_listing_keeps_each_selection_in_one_batch` |
+| LH-212 | MCPは番号とUUIDで章を選び、使う章と使わない章を読み戻せる。並べ替えても選択を残し、公開中の変更には承認を求める。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/ai_tools/test_paths.py::test_path_chapters_by_number_and_uuid` |
+| LH-213 | 予定案と成果はパスで選んだ章だけを使う。登録済みの日程からは外した章の名前も引ける。 | docs/imagepit/spec.md § 学習パスで使う章 | `apps/api/src/tests/services/test_imagepit_learning.py::test_selected_chapters_in_outline_and_status` |
 
 ## 試験とCIの対応
 
@@ -161,7 +170,7 @@ CIは `ci:ワークフローのパス::ジョブのID` で書く。フォルダ�
 
 次の試験は、このリポジトリのコードを確かめるCIがないので、対応を書かない。
 
-- `apps/e2e/features/assignments/tests/` の `course-completion-policy.spec.ts`、`course-grading.spec.ts`、`learner-language.spec.ts`、`multiline-answer.spec.ts` と、`apps/e2e/features/learner/tests/` の `imagepit-course-outline.spec.ts`、`imagepit-path-intro-video.spec.ts`、`imagepit-learning-ops.spec.ts`: 実行するCIの設定がない。
+- `apps/e2e/features/assignments/tests/` の `course-completion-policy.spec.ts`、`course-grading.spec.ts`、`learner-language.spec.ts`、`multiline-answer.spec.ts` と、`apps/e2e/features/learner/tests/` の `imagepit-course-outline.spec.ts`、`imagepit-path-intro-video.spec.ts`、`imagepit-path-chapters.spec.ts`、`imagepit-learning-ops.spec.ts`: 実行するCIの設定がない。
 - `apps/e2e/features/assignments/tests/` の `25-rich-content.spec.ts`、`26-lesson-section-reader.spec.ts`、`26-sequential-quiz.spec.ts`: 上流の夜間E2Eは公開済みのイメージを使うため、フォークでは停止する。
 - `apps/e2e/features/learner/tests/01-public-browsing.spec.ts` の紹介動画の試験は、上流の夜間E2Eの対象。フォークでは実行しない。
 - `deploy/test_import_outline_course.py`: 実行するCIの設定がない。

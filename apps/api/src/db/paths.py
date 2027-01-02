@@ -62,6 +62,7 @@ class PathCourse(SQLModel, table=True):
     course_id: int = Field(
         sa_column=Column(Integer, ForeignKey("course.id", ondelete="CASCADE"), nullable=False, index=True)
     )
+    chapter_uuids: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     position: int = 0
     required: bool = True
     creation_date: str = ""
@@ -127,6 +128,7 @@ class PathUpdate(SQLModel):
 
 
 class PathCourseInput(SQLModel):
+    chapter_uuids: list[str] | None = None
     course_uuid: str
     required: bool = True
 
@@ -137,6 +139,7 @@ class PathCoursesUpdate(SQLModel):
 
 
 class PathCourseRead(SQLModel):
+    chapter_uuids: list[str] | None = None
     course_uuid: str
     position: int
     required: bool

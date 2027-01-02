@@ -8,6 +8,17 @@
     }
   },
   "imagepit": {
+    "path_chapters": {
+      "title": "学習パスで使う章",
+      "choose": "章を選ぶ",
+      "all": "全{{total}}章",
+      "selected": "{{total}}章のうち{{used}}章",
+      "select_all": "すべて選ぶ",
+      "hint": "「すべて選ぶ」にすると、後から追加した章も使います。",
+      "empty": "使う章を1つ以上選んでください。",
+      "retry": "章を読み込めませんでした。再試行",
+      "blocked": "ほかの章の完了が公開条件になっているため、全章を使います。"
+    },
     "course_outline": {
       "title": "コースの目次",
       "expand": "目次を開く",
