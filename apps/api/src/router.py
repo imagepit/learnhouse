@@ -3,9 +3,9 @@ from src.routers import admin as admin_router_module
 from src.routers import code_execution
 from src.routers import code_submissions
 from src.routers import health
-# IMAGEPIT: Outline画像配信、成績表・企業別レポート、学習計画の独自ルーター登録
+# IMAGEPIT: Outline画像配信、修了条件、学習運営連携の独自ルーター登録
 from src.routers import external_activity_images
-from src.routers import imagepit_study
+from src.routers import imagepit_learning
 from src.routers.courses import imagepit_gradebook
 from src.routers.courses import imagepit_packages
 from src.routers import instance
@@ -256,15 +256,10 @@ v1_router.include_router(
     prefix="/admin",
     tags=["admin"],
 )
+v1_router.include_router(imagepit_learning.router, prefix="/imagepit/learning", include_in_schema=False)
 v1_router.include_router(imagepit_gradebook.router, prefix="/courses", tags=["courses"])
 v1_router.include_router(imagepit_packages.router, prefix="/course-packages", tags=["course-packages"],
                          dependencies=[Depends(require_authenticated_user)])
-v1_router.include_router(
-    imagepit_study.router,
-    prefix="/imagepit/study",
-    tags=["imagepit-study"],
-    dependencies=[Depends(require_authenticated_user)]
-)
 v1_router.include_router(courses.router, prefix="/courses", tags=["courses"])
 v1_router.include_router(
     migration_router_module.router,

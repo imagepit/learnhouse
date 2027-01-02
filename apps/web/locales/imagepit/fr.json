@@ -181,6 +181,21 @@
         "invalidInput": "Vérifiez les champs. Le nom ne peut contenir ni caractères de contrôle ni URL.",
         "failed": "Échec de l’opération. Vérifiez son état avant de réessayer."
       }
+    },
+    "learning": {
+      "progress": "Progression",
+      "tabs": "Vues du tableau de bord",
+      "plan": "Plan d’études",
+      "report": "Résultats",
+      "schedule": "Calendrier",
+      "record": "Suivi de la formation",
+      "open": "Ouvrir",
+      "openNamed": "Voir le suivi de {{name}}",
+      "title": "Suivi de {{name}}",
+      "description": "Consultez le calendrier, les plans et bilans partagés ainsi que les résultats.",
+      "grades": "Relevé de notes",
+      "retry": "Réessayer",
+      "unavailable": "Le service de suivi est momentanément indisponible."
     }
   },
   "assignments": {

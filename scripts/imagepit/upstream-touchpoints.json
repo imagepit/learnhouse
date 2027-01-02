@@ -66,6 +66,12 @@
       "reason": "コード穴埋めの監査で提出時のひな型を使い、非公開データが含まれないことを検証する"
     },
     {
+      "path": "apps/e2e/README.md",
+      "feature": "TypeScriptのコード穴埋め課題",
+      "category": "挙動の変更",
+      "reason": "採点サービスを含む隔離環境で穴埋めの提出と手動確定を試す手順を追加する"
+    },
+    {
       "path": "apps/e2e/features/assignments/pages/teacher.ts",
       "feature": "TypeScriptのコード穴埋め課題",
       "category": "挙動の変更",
@@ -103,13 +109,13 @@
     },
     {
       "path": "Dockerfile",
-      "feature": "成績表・レポート",
+      "feature": "学習運営サービスとの連携",
       "category": "挙動の変更",
       "reason": "日本語PDF生成用にfont-noto-cjkを追加"
     },
     {
       "path": "apps/api/Dockerfile",
-      "feature": "成績表・レポート",
+      "feature": "学習運営サービスとの連携",
       "category": "挙動の変更",
       "reason": "日本語PDF生成用にfont-noto-cjkを追加"
     },
@@ -121,7 +127,7 @@
     },
     {
       "path": "apps/api/pyproject.toml",
-      "feature": "成績表・レポート",
+      "feature": "学習運営サービスとの連携",
       "category": "挙動の変更",
       "reason": "PDF生成用の依存fpdf2を追加"
     },
@@ -139,9 +145,9 @@
     },
     {
       "path": "apps/api/src/router.py",
-      "feature": "Outline画像 / 成績表・レポート / 学習計画",
+      "feature": "Outline画像 / 必須課題とコースの修了 / 学習運営サービスとの連携",
       "category": "差し込み口",
-      "reason": "external_activity_images、imagepit_gradebook、imagepit_studyの各ルーターをv1_routerへ登録"
+      "reason": "Outline画像、修了条件、学習運営用の読み取りAPIを登録"
     },
     {
       "path": "apps/api/src/routers/courses/activities/activities.py",
@@ -253,7 +259,7 @@
     },
     {
       "path": "apps/api/uv.lock",
-      "feature": "成績表・レポート",
+      "feature": "学習運営サービスとの連携",
       "category": "挙動の変更",
       "reason": "fpdf2追加に伴うロックファイル更新"
     },
@@ -325,13 +331,13 @@
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/[subpage]/page.tsx",
-      "feature": "成績表・レポート",
+      "feature": "学習運営サービスとの連携",
       "category": "挙動の変更",
       "reason": "コース管理画面へEditCourseGradebookタブを追加"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/courses/course/[courseuuid]/layout.tsx",
-      "feature": "成績表・レポート",
+      "feature": "学習運営サービスとの連携",
       "category": "挙動の変更",
       "reason": "更新と採点の権限を持つ管理者に成績表タブを表示"
     },
@@ -391,7 +397,7 @@
     },
     {
       "path": "apps/web/components/Objects/Activities/DynamicCanva/DynamicCanva.tsx",
-      "feature": "章リーダー / レッスンの実行例 / 計画と振り返り",
+      "feature": "章リーダー / レッスンの実行例 / 学習運営サービスとの連携",
       "category": "挙動の変更",
       "reason": "LessonSectionReaderの組み込み。受講レッスンの実行例を有効化し、接続欄を本文の先頭に表示。学習を記録する教材の識別子を渡す"
     },
@@ -507,7 +513,7 @@
       "path": "docker/nginx.conf",
       "feature": "配備・バックアップ",
       "category": "挙動の変更",
-      "reason": "IPv4で待ち受けるWeb・API・共同編集への転送先を127.0.0.1に固定し、起動直後の502を防ぐ"
+      "reason": "IPv4で待ち受けるWeb・API・共同編集への転送先を127.0.0.1に固定し、起動直後の502を防ぐ。学習運営サービスの経路設定を読み込む"
     },
     {
       "path": "packages/bun.lock",
@@ -625,13 +631,13 @@
     },
     {
       "path": "apps/api/src/services/admin/admin.py",
-      "feature": "必須課題とコースの修了 / 計画と振り返り",
+      "feature": "必須課題とコースの修了",
       "category": "挙動の変更",
-      "reason": "管理操作でも条件未達の修了と重複通知を防ぐ。除籍と匿名化で本人の学習の記録と振り返りを削除"
+      "reason": "管理操作でも条件未達の修了と重複通知を防ぐ"
     },
     {
       "path": "apps/api/src/services/paths/paths.py",
-      "feature": "必須課題とコースの修了 / 学習成果レポート / 学習パスの紹介動画",
+      "feature": "必須課題とコースの修了 / 学習運営サービスとの連携 / 学習パスの紹介動画",
       "category": "挙動の変更",
       "reason": "学習パスが必須課題の未達を見落とさないようにする。受講者を指定して進捗を返す関数を加え、レポートと数値をそろえる。学習パスを削除したら紹介動画のファイルも消す"
     },
@@ -745,9 +751,9 @@
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/trail/trail.tsx",
-      "feature": "必須課題とコースの修了 / 学習計画",
+      "feature": "必須課題とコースの修了 / 学習運営サービスとの連携",
       "category": "挙動の変更",
-      "reason": "一覧に戻ったときの受講履歴更新と取得失敗時の集計を修正。学習計画のタブで既存の内容を包む"
+      "reason": "一覧に戻ったときの受講履歴更新と取得失敗時の集計を修正。計画と成果をタブに表示"
     },
     {
       "path": "apps/web/components/Pages/Trail/MyCourses.tsx",
@@ -775,19 +781,13 @@
     },
     {
       "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/GroupDetail.tsx",
-      "feature": "学習計画",
+      "feature": "学習運営サービスとの連携",
       "category": "差し込み口",
-      "reason": "グループ詳細に学習日程のタブを追加"
-    },
-    {
-      "path": "apps/api/src/services/orgs/users.py",
-      "feature": "計画と振り返り",
-      "category": "差し込み口",
-      "reason": "組織から外した人の学習の記録と振り返りを削除"
+      "reason": "メンバーを管理できる人に学習日程のタブを表示"
     },
     {
       "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/tabs/ProgressTab.tsx",
-      "feature": "計画と振り返り / グループの進捗CSV",
+      "feature": "学習運営サービスとの連携 / グループの進捗CSV",
       "category": "差し込み口",
       "reason": "受講者の行に学習記録を開くボタンを追加。CSVを応答のヘッダーにある名前で保存"
     },
@@ -805,7 +805,7 @@
     },
     {
       "path": "apps/web/components/Dashboard/Pages/Users/UserPanel/tabs/LearningTab.tsx",
-      "feature": "計画と振り返り",
+      "feature": "学習運営サービスとの連携",
       "category": "差し込み口",
       "reason": "メンバー詳細に学習記録を開くボタンを追加"
     },
@@ -1072,6 +1072,12 @@
       "feature": "CIと回帰テスト",
       "category": "挙動の変更",
       "reason": "一覧ファイルの読み取りと、測れないときの失敗を確かめる"
+    },
+    {
+      "path": "docker/start.sh",
+      "feature": "配備・バックアップ",
+      "category": "挙動の変更",
+      "reason": "学習運営の転送先があればポート番号を保つ経路を作り、画面には設定の有無だけを渡す"
     }
   ],
   "added": [
@@ -1096,16 +1102,16 @@
       "feature": "JavaのZIP提出の自動採点"
     },
     {
-      "path": "apps/api/src/services/courses/activities/code_blanks_judge0.py",
-      "feature": "TypeScriptのコード穴埋め課題"
+      "path": "apps/api/src/services/courses/activities/exercise_grading.py",
+      "feature": "TypeScriptのコード穴埋め課題 / JavaのZIP提出の自動採点"
     },
     {
       "path": "apps/api/src/tests/services/test_code_blanks.py",
       "feature": "TypeScriptのコード穴埋め課題"
     },
     {
-      "path": "apps/api/src/tests/services/test_code_blanks_judge0.py",
-      "feature": "TypeScriptのコード穴埋め課題"
+      "path": "apps/api/src/tests/services/test_exercise_grading.py",
+      "feature": "TypeScriptのコード穴埋め課題 / JavaのZIP提出の自動採点"
     },
     {
       "path": "apps/e2e/features/assignments/tests/code-blanks.spec.ts",
@@ -1153,7 +1159,7 @@
     },
     {
       "path": "apps/api/src/routers/courses/imagepit_gradebook.py",
-      "feature": "成績表・レポート"
+      "feature": "必須課題とコースの修了"
     },
     {
       "path": "apps/api/src/routers/external_activity_images.py",
@@ -1162,14 +1168,6 @@
     {
       "path": "apps/api/src/services/courses/activities/outline_quizzes.py",
       "feature": "確認クイズ"
-    },
-    {
-      "path": "apps/api/src/services/courses/course_gradebook.py",
-      "feature": "成績表・レポート"
-    },
-    {
-      "path": "apps/api/src/services/courses/course_report.py",
-      "feature": "成績表・レポート"
     },
     {
       "path": "apps/api/src/services/media/outline_images.py",
@@ -1186,14 +1184,6 @@
     {
       "path": "apps/api/src/tests/routers/test_external_activity_images.py",
       "feature": "Outline画像"
-    },
-    {
-      "path": "apps/api/src/tests/services/test_course_gradebook.py",
-      "feature": "成績表・レポート"
-    },
-    {
-      "path": "apps/api/src/tests/services/test_course_report.py",
-      "feature": "成績表・レポート"
     },
     {
       "path": "apps/e2e/features/assignments/load/",
@@ -1221,7 +1211,7 @@
     },
     {
       "path": "apps/web/components/Dashboard/Pages/Course/EditCourseGradebook/",
-      "feature": "成績表・レポート / 必須課題とコースの修了"
+      "feature": "学習運営サービスとの連携 / 必須課題とコースの修了"
     },
     {
       "path": "apps/web/components/Objects/Activities/ActivityPreview/useImagepitAssignmentPreview.ts",
@@ -1281,7 +1271,7 @@
     },
     {
       "path": "apps/web/services/courses/courseGradebook.ts",
-      "feature": "成績表・レポート"
+      "feature": "必須課題とコースの修了"
     },
     {
       "path": "apps/web/services/media/activityImages.ts",
@@ -1358,6 +1348,14 @@
     {
       "path": "docs/imagepit/lh44-verification/",
       "feature": "レッスンの実行例"
+    },
+    {
+      "path": "apps/e2e/core/learningOps.ts",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/e2e/features/assignments/tests/imagepit-standalone.spec.ts",
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/e2e/features/assignments/tests/local-runtime.spec.ts",
@@ -1445,119 +1443,31 @@
     },
     {
       "path": "apps/api/migrations/versions/imagepit_study_plan.py",
-      "feature": "学習計画"
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/api/src/db/imagepit_study.py",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/api/src/routers/imagepit_study.py",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/api/src/services/imagepit_study/__init__.py",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/api/src/services/imagepit_study/access.py",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/api/src/services/imagepit_study/lessons.py",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/api/src/services/imagepit_study/plans.py",
-      "feature": "学習計画"
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/api/src/tests/fixtures/imagepit_lesson_sections.json",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/api/src/tests/services/test_imagepit_study_plan.py",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/e2e/features/learner/tests/imagepit-study-plan.spec.ts",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/web/components/Dashboard/Pages/Users/OrgUserGroups/tabs/ImagepitStudyPlanTab.tsx",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyCalendar.tsx",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyDay.tsx",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyPlan.tsx",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyTabs.tsx",
-      "feature": "学習計画"
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/web/lib/imagepitStudy.ts",
-      "feature": "学習計画"
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/web/services/imagepitStudy.ts",
-      "feature": "学習計画"
-    },
-    {
-      "path": "apps/web/tests/imagepit-study-plan.test.mjs",
-      "feature": "学習計画"
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/api/migrations/versions/imagepit_study_journal.py",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/api/src/services/imagepit_study/journals.py",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/api/src/services/imagepit_study/records.py",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/api/src/tests/services/test_imagepit_study_journal.py",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/api/src/tests/services/test_imagepit_study_records.py",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/e2e/features/learner/tests/imagepit-study-journal.spec.ts",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/LearnerStudyView.tsx",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyComments.tsx",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyJournal.tsx",
-      "feature": "計画と振り返り"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyRecord.tsx",
-      "feature": "計画と振り返り"
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/web/tests/imagepit-study-journal.test.mjs",
-      "feature": "計画と振り返り"
+      "feature": "学習運営サービスとの連携"
     },
     {
       "path": "apps/web/lib/imagepitDownloadName.ts",
@@ -1566,34 +1476,6 @@
     {
       "path": "apps/web/tests/imagepit-download-name.test.mjs",
       "feature": "グループの進捗CSV"
-    },
-    {
-      "path": "apps/api/src/services/imagepit_study/report.py",
-      "feature": "学習成果レポート"
-    },
-    {
-      "path": "apps/api/src/tests/services/test_imagepit_study_report.py",
-      "feature": "学習成果レポート"
-    },
-    {
-      "path": "apps/e2e/features/learner/tests/imagepit-study-report.spec.ts",
-      "feature": "学習成果レポート"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyCourses.tsx",
-      "feature": "学習成果レポート"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyReport.tsx",
-      "feature": "学習成果レポート"
-    },
-    {
-      "path": "apps/web/components/Pages/Trail/ImagepitStudy/StudyTrend.tsx",
-      "feature": "学習成果レポート"
-    },
-    {
-      "path": "apps/web/tests/imagepit-study-report.test.mjs",
-      "feature": "学習成果レポート"
     },
     {
       "path": "apps/api/src/services/courses/transfer/package_format.py",
@@ -1774,6 +1656,58 @@
     {
       "path": "apps/web/tests/imagepit-path-intro-video.test.mjs",
       "feature": "学習パスの紹介動画"
+    },
+    {
+      "path": "apps/api/src/routers/imagepit_learning.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/__init__.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/activity.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/gradebook.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/lessons.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/models.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/outline.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/people.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_imagepit_learning.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/e2e/features/learner/tests/imagepit-learning-ops.spec.ts",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/web/tests/imagepit-learning-frame.test.mjs",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/web/components/Objects/ImagepitLearningFrame.tsx",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/web/components/Objects/ImagepitLearningOps.tsx",
+      "feature": "学習運営サービスとの連携"
     }
   ]
 }

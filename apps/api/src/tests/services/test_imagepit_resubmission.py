@@ -36,7 +36,7 @@ Status = AssignmentUserSubmissionStatus
 @pytest.fixture
 async def waiting(judge, handed_in, db, assignment, admin_user, regular_user, mock_request):
     """A ZIP and a written answer, handed in and waiting for a teacher."""
-    judge.run.return_value = run_result((0, "private-1000"), (0, "wrong"))
+    judge.run.return_value = run_result(partial=True)
     assignment.auto_grading = False
     db.add(assignment)
     await db.commit()
@@ -89,7 +89,7 @@ async def test_wrong_zip_is_replaced_and_the_written_answer_stays(
     await waiting.save({"fileUUID": "new_" + waiting.name})
     assert "auto_check" not in (await waiting.row()).task_submission
     judge.read.return_value = make_zip({"Main.java": "class Main { }"})
-    judge.run.return_value = run_result((0, "private-1000"), (0, "750円\n余り0円"))
+    judge.run.return_value = run_result()
     attempt = await waiting.submit()
     row = await waiting.row()
     assert (attempt.submission_status, attempt.attempt_number, row.grade) == (Status.SUBMITTED, 2, 100)

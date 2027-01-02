@@ -24,10 +24,10 @@ from src.db.courses.assignments import (
 from src.db.trails import Trail
 from src.db.users import APITokenUser
 from src.routers import code_execution
-from src.services.courses.activities import assignment_ai_grading, assignments, code_blanks, code_blanks_judge0
+from src.services.courses.activities import assignment_ai_grading, assignments, code_blanks, exercise_grading
 from src.services.courses.activities.my_assignments import get_my_assignments
 from src.services.courses.certifications import are_course_assignments_passed
-from src.services.courses.course_gradebook import read_course_gradebook
+from src.services.imagepit_learning.gradebook import read_course_gradebook
 from src.services.orgs import member_panel
 
 
@@ -117,16 +117,9 @@ def test_version_accounts_for_formal_language_points_and_private_tests():
 
 @pytest.fixture
 def judge(monkeypatch):
-    async def run(_config, _language_id, _source_code, stdin):
-        return {"status": {"id": 3}, "stdout": {"21": "42\n", '"hello"': "HELLO\n"}[stdin]}
-
-    submit = AsyncMock(side_effect=run)
-    verify = AsyncMock()
-    load = Mock(return_value="dedicated")
-    monkeypatch.setattr(code_blanks_judge0, "load_config", load)
-    monkeypatch.setattr(code_blanks_judge0, "_verify_typescript_language", verify)
-    monkeypatch.setattr(code_blanks_judge0, "_submit_queued", submit)
-    return SimpleNamespace(submit=submit, verify=verify, load=load, run=run)
+    submit = AsyncMock(return_value={"status": "graded", "grade": 100})
+    monkeypatch.setattr(exercise_grading, "_post", submit)
+    return submit
 
 
 async def test_grading_ignores_client_code_language_snapshot_and_practice(judge):
@@ -141,11 +134,15 @@ async def test_grading_ignores_client_code_language_snapshot_and_practice(judge)
         "results": [{"passed": False}],
     })
     assert await assignments._grade_code_task_async(task, submission) == 100
-    judge.load.assert_called_once_with(task.org_id, task.course_id)
-    judge.verify.assert_awaited_once_with("dedicated", 174)
-    sent = [call.args for call in judge.submit.await_args_list]
-    assert {item[3] for item in sent} == {'"hello"', "21"}
-    assert all(item[1] == 174 and "const value: unknown" in item[2] and "fake source" not in item[2] for item in sent)
+    judge.assert_awaited_once()
+    kind, sent, _ = judge.await_args.args
+    assert kind == "code-blanks"
+    assert sent["scope"] == {"org_id": task.org_id, "course_id": task.course_id}
+    assert sent["definition"]["language_id"] == 174
+    assert {test["stdin"] for test in sent["definition"]["test_cases"]} == {'"hello"', "21"}
+    assert sent["definition"]["template"] == task.contents["template"]
+    assert sent["answers"] == submission.task_submission["answers"]
+    assert "fake source" not in str(sent)
 
 
 async def test_exact_blank_ignores_outer_whitespace_without_changing_source_or_answers(judge):
@@ -162,8 +159,7 @@ async def test_exact_blank_ignores_outer_whitespace_without_changing_source_or_a
     assert await assignments._grade_code_task_async(task, submission) == 100
     assert contents["blanks"][0]["answer"] == "\tunknown "
     assert payload["answers"][0]["value"] == saved_payload["answers"][0]["value"] == value
-    expected_source = f"const value: {value} = JSON.parse(read());\nconsole.log(String(value))"
-    assert [call.args[2] for call in judge.submit.await_args_list] == [expected_source, expected_source]
+    assert judge.await_args.args[1]["answers"] == saved_payload["answers"]
 
 
 @pytest.mark.parametrize("value", ["", " \t ", " UNKNOWN\t"])
@@ -171,9 +167,7 @@ async def test_unanswered_or_case_mismatched_exact_blanks_score_zero(judge, valu
     task = blank_task()
     submission = SimpleNamespace(task_submission=answer_payload(task.contents, type_=value))
     assert await assignments._grade_code_task_async(task, submission) == 0
-    judge.load.assert_not_called()
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
 
 @pytest.mark.parametrize(("keyword", "end", "grade"), [
@@ -198,57 +192,33 @@ async def test_exact_only_blanks_are_graded_in_any_language_without_running(judg
         "answers": [{"id": "keyword", "value": keyword}, {"id": "end", "value": end}],
     })
     assert await assignments._grade_code_task_async(task, submission) == grade
-    judge.load.assert_not_called()
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
 
-@pytest.mark.parametrize("failure", ["unsupported", "offline"])
-async def test_unavailable_judge_leaves_grade_undetermined(judge, failure):
+@pytest.mark.parametrize("result", [None, {"status": "pending"}])
+async def test_unavailable_judge_leaves_grade_undetermined(judge, result):
     task = blank_task()
     submission = SimpleNamespace(task_submission=answer_payload(task.contents))
-    if failure == "unsupported":
-        judge.verify.side_effect = ValueError("Unsupported language")
-    else:
-        judge.verify.side_effect = HTTPException(503, "Unavailable")
+    judge.return_value = result
     assert await assignments._grade_code_task_async(task, submission) is None
-    judge.submit.assert_not_awaited()
+    judge.assert_awaited_once()
 
 
-@pytest.mark.parametrize("result", [
-    pytest.param(TimeoutError(), id="poll-deadline"),
-    pytest.param({"status": {"id": 1}}, id="in-queue"),
-    pytest.param({"status": {"id": 2}}, id="processing"),
-    pytest.param({"status": {"id": 13}}, id="internal-error"),
-    pytest.param({"status": {"id": 14}}, id="exec-format-error"),
-    pytest.param({"status": {"id": 25}}, id="unknown-status"),
-    pytest.param({"status": {}}, id="missing-status"),
-    pytest.param({"status": {"id": "3"}}, id="non-integer-status"),
-    pytest.param({"status": {"id": True}}, id="boolean-status"),
-    pytest.param({"status": {"id": 3}, "stdout": 42}, id="invalid-output"),
-])
-async def test_one_unexecuted_test_defers_the_whole_code_blank_grade(judge, result):
+async def test_one_unexecuted_test_defers_the_whole_code_blank_grade(judge):
     task = blank_task(grading_mode="equal_weight")
     submission = SimpleNamespace(task_submission=answer_payload(task.contents))
-    judge.submit.side_effect = [{"status": {"id": 3}, "stdout": "HELLO"}, result]
+    judge.return_value = {"status": "pending"}
 
     assert await assignments._grade_code_task_async(task, submission) is None
-    assert judge.submit.await_count == 2
+    judge.assert_awaited_once()
 
 
-@pytest.mark.parametrize("status_id", range(3, 13))
-async def test_finished_code_blank_verdicts_score_instead_of_deferring(judge, status_id):
+async def test_finished_code_blank_verdicts_score_instead_of_deferring(judge):
     task = blank_task(grading_mode="equal_weight")
     submission = SimpleNamespace(task_submission=answer_payload(task.contents))
-    # An accepted run must match stdout. Execution failures score zero even
-    # when they already printed the expected output before failing.
-    stdout = "wrong" if status_id == 3 else "42"
-    judge.submit.side_effect = [
-        {"status": {"id": 3}, "stdout": "HELLO \t\r\n\r\n"},
-        {"status": {"id": status_id}, "stdout": stdout},
-    ]
-
+    judge.return_value = {"status": "graded", "grade": 50}
     assert await assignments._grade_code_task_async(task, submission) == 50
+    assert judge.await_args.args[1]["definition"]["grading_mode"] == "equal_weight"
 
 
 async def test_code_blank_custom_weights_count_accepted_empty_output(judge):
@@ -257,12 +227,9 @@ async def test_code_blank_custom_weights_count_accepted_empty_output(judge):
         {"id": "number", "stdin": "21", "expectedStdout": "42", "weight": 3},
     ])
     submission = SimpleNamespace(task_submission=answer_payload(task.contents))
-    judge.submit.side_effect = [
-        {"status": {"id": 3}, "stdout": None},
-        {"status": {"id": 6}, "stdout": None},
-    ]
-
+    judge.return_value = {"status": "graded", "grade": 40}
     assert await assignments._grade_code_task_async(task, submission) == 40
+    assert judge.await_args.args[1]["definition"]["test_cases"] == task.contents["test_cases"]
 
 
 @pytest.fixture
@@ -338,7 +305,7 @@ async def test_assignment_grading_uses_only_its_configured_judge(
     attempt, judge, course, monkeypatch, dedicated_enabled, shared_enabled, use_blanks,
 ):
     if not dedicated_enabled:
-        judge.load.side_effect = ValueError("Dedicated grading unavailable")
+        judge.return_value = {"status": "pending"}
     common_config = Mock(return_value="shared")
     if not shared_enabled:
         common_config.side_effect = HTTPException(503, "Shared grading unavailable")
@@ -364,9 +331,8 @@ async def test_assignment_grading_uses_only_its_configured_judge(
         assert handed_in.submission_status == AssignmentUserSubmissionStatus.SUBMITTED
 
     if use_blanks:
-        judge.load.assert_called_once_with(course.org_id, course.id)
-        assert judge.verify.await_count == int(dedicated_enabled)
-        assert judge.submit.await_count == (2 if dedicated_enabled else 0)
+        judge.assert_awaited_once()
+        assert judge.await_args.args[1]["scope"] == {"org_id": course.org_id, "course_id": course.id}
         common_config.assert_not_called()
         common_submit.assert_not_awaited()
         if not dedicated_enabled:
@@ -377,9 +343,7 @@ async def test_assignment_grading_uses_only_its_configured_judge(
             common_submit.assert_awaited_once_with("shared", 71, payload["source_code"], "21")
         else:
             common_submit.assert_not_awaited()
-        judge.load.assert_not_called()
-        judge.verify.assert_not_awaited()
-        judge.submit.assert_not_awaited()
+        judge.assert_not_awaited()
 
 
 async def test_shared_judge_config_error_leaves_ordinary_code_pending(attempt, judge, monkeypatch):
@@ -397,9 +361,7 @@ async def test_shared_judge_config_error_leaves_ordinary_code_pending(attempt, j
     assert handed_in.submission_status == AssignmentUserSubmissionStatus.SUBMITTED
     shared_config.assert_called_once_with()
     shared_submit.assert_not_awaited()
-    judge.load.assert_not_called()
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
 
 def assert_redacted(contents):
@@ -453,7 +415,7 @@ async def test_drafts_submission_validation_redaction_and_grade_survive_edit(
     gradebook = await read_course_gradebook(course, db)
     assert gradebook.learners[0].results[0].display_grade == "100/100"
     attempt.reconciled.assert_not_awaited()
-    assert judge.submit.await_count == 2
+    judge.assert_awaited_once()
 
 
 async def test_unavailable_judge_keeps_code_blanks_pending_even_with_auto_ai(
@@ -464,7 +426,7 @@ async def test_unavailable_judge_keeps_code_blanks_pending_even_with_auto_ai(
     assignment.ai_grading_mode = AIGradingModeEnum.AUTO
     await db.commit()
     await attempt.save(answer_payload(attempt.task.contents))
-    judge.verify.side_effect = ValueError("No TypeScript")
+    judge.return_value = {"status": "pending"}
     assert (await attempt.submit()).submission_status == AssignmentUserSubmissionStatus.SUBMITTED
     schedule.assert_not_called()
     assert await attempt.grade() == {"finalized": False, "reason": "judge0_unavailable"}
@@ -476,7 +438,7 @@ async def test_recovered_judge_never_resends_pending_attempt_and_can_grade_retry
 ):
     assignment.auto_grading = auto_grading
     await db.commit()
-    judge.submit.side_effect = TimeoutError
+    judge.return_value = {"status": "pending"}
     draft = await attempt.save(answer_payload(attempt.task.contents))
     submitted = await attempt.submit()
     assert submitted.submission_status == AssignmentUserSubmissionStatus.SUBMITTED
@@ -484,15 +446,13 @@ async def test_recovered_judge_never_resends_pending_attempt_and_can_grade_retry
         with pytest.raises(HTTPException) as error:
             await attempt.finalize()
         assert error.value.status_code == 409
-    assert judge.submit.await_count == 2
+    judge.assert_awaited_once()
     async with AsyncSession(engine, expire_on_commit=False) as reader:
         stored = await reader.get(AssignmentTaskSubmission, draft.id)
         assert stored.task_submission["grading_pending_reason"] == "judge0_unavailable"
 
-    judge.submit.side_effect = judge.run
-    judge.load.reset_mock()
-    judge.verify.reset_mock()
-    judge.submit.reset_mock()
+    judge.return_value = {"status": "graded", "grade": 100}
+    judge.reset_mock()
 
     pending = await db.get(AssignmentUserSubmission, submitted.id)
     assert await assignments._apply_grade_and_finalize(
@@ -513,9 +473,7 @@ async def test_recovered_judge_never_resends_pending_attempt_and_can_grade_retry
     assert "grading_pending_reason" not in scored.task_submission
     final = await attempt.finalize()
     assert final["grade"] == (await attempt.grade())["grade"] == 37
-    judge.load.assert_not_called()
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
     assignment.auto_grading = True
     await db.commit()
@@ -529,7 +487,7 @@ async def test_recovered_judge_never_resends_pending_attempt_and_can_grade_retry
     assert retry.attempt_number == submitted.attempt_number + 1
     assert retry.submission_status == AssignmentUserSubmissionStatus.GRADED
     assert (await attempt.grade())["grade"] == 100
-    assert judge.submit.await_count == 2
+    judge.assert_awaited_once()
 
 
 async def test_pending_blank_prevents_finalization_from_contacting_a_sibling_judge(
@@ -555,13 +513,12 @@ async def test_pending_blank_prevents_finalization_from_contacting_a_sibling_jud
     common_submit = AsyncMock(return_value={"status": {"id": 3}, "stdout": "42"})
     monkeypatch.setattr(code_execution, "_get_judge0_config", Mock(return_value="shared"))
     monkeypatch.setattr(code_execution, "_submit_single", common_submit)
-    judge.verify.side_effect = TimeoutError
+    judge.return_value = {"status": "pending"}
     assert (await attempt.submit()).submission_status == AssignmentUserSubmissionStatus.SUBMITTED
     assert common_submit.await_count == 1
 
-    judge.verify.side_effect = None
-    judge.load.reset_mock()
-    judge.verify.reset_mock()
+    judge.return_value = {"status": "graded", "grade": 100}
+    judge.reset_mock()
     common_submit.reset_mock()
     with pytest.raises(HTTPException) as error:
         await attempt.finalize()
@@ -569,9 +526,7 @@ async def test_pending_blank_prevents_finalization_from_contacting_a_sibling_jud
     assert error.value.status_code == 409
     assert await attempt.grade() == {"finalized": False, "reason": "judge0_unavailable"}
     common_submit.assert_not_awaited()
-    judge.load.assert_not_called()
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
 
 @pytest.mark.parametrize("switch_to_full_code", [False, True])
@@ -582,7 +537,7 @@ async def test_ai_cannot_grade_a_code_blank_submission(
     meter = AsyncMock(side_effect=AssertionError("AI grading should not reserve credits"))
     monkeypatch.setattr(assignment_ai_grading.metering, "start", meter)
     await attempt.save(answer_payload(attempt.task.contents))
-    judge.verify.side_effect = ValueError("No TypeScript")
+    judge.return_value = {"status": "pending"}
     await attempt.submit()
     if switch_to_full_code:
         await attempt.edit(contents={"language_id": 74, "test_cases": []})
@@ -603,14 +558,13 @@ async def test_stale_draft_requires_new_version_and_pending_attempt_can_be_manua
         await attempt.submit()
     assert error.value.status_code == 409
     drafted = await attempt.save(answer_payload(edited.contents))
-    judge.verify.side_effect = ValueError("No TypeScript")
+    judge.return_value = {"status": "pending"}
     assert (await attempt.submit()).submission_status == AssignmentUserSubmissionStatus.SUBMITTED
     assert await attempt.grade() == {"finalized": False, "reason": "judge0_unavailable"}
 
     await attempt.edit(contents=definition(language_id=175), max_grade_value=50)
-    judge.verify.side_effect = None
-    judge.verify.reset_mock()
-    judge.load.reset_mock()
+    judge.return_value = {"status": "graded", "grade": 100}
+    judge.reset_mock()
     assert await attempt.grade() == {"finalized": False, "reason": "version_changed"}
     with pytest.raises(HTTPException) as error:
         await attempt.finalize()
@@ -623,9 +577,7 @@ async def test_stale_draft_requires_new_version_and_pending_attempt_can_be_manua
     final = await attempt.finalize()
     assert final["grade"] == 80
     assert final["max_grade"] == 100
-    judge.load.assert_not_called()
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
 
 async def test_zero_point_code_blanks_do_not_block_certification(attempt, judge, db, course, regular_user):
@@ -633,7 +585,7 @@ async def test_zero_point_code_blanks_do_not_block_certification(attempt, judge,
     await attempt.save(answer_payload(edited.contents))
     assert (await attempt.submit()).submission_status == AssignmentUserSubmissionStatus.GRADED
     assert await are_course_assignments_passed(regular_user.id, course.id, db)
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
 
 async def test_only_code_tasks_accept_blank_definitions(attempt, assignment, mock_request, db):
@@ -660,9 +612,7 @@ async def test_no_grading_stale_answers(judge):
     task = blank_task()
     submission = SimpleNamespace(task_submission={**answer_payload(task.contents), "version": "old"})
     assert await assignments._grade_code_task_async(task, submission) is None
-    judge.load.assert_not_called()
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
 
 
 async def test_manual_grading_requires_submission_and_respects_original_points(attempt, judge):
@@ -678,7 +628,7 @@ async def test_manual_grading_requires_submission_and_respects_original_points(a
     with pytest.raises(HTTPException) as early:
         await score(90)
     assert early.value.status_code == 409
-    judge.verify.side_effect = ValueError("No TypeScript")
+    judge.return_value = {"status": "pending"}
     await attempt.submit()
     with pytest.raises(HTTPException) as late:
         await attempt.save(payload)
@@ -907,8 +857,7 @@ async def test_same_version_regrade_recalculates_normal_task_and_keeps_code_blan
     handed_in = await attempt.submit()
     assert handed_in.submission_status == AssignmentUserSubmissionStatus.GRADED
     assert (await attempt.grade())["grade"] == 100
-    judge.verify.reset_mock()
-    judge.submit.reset_mock()
+    judge.reset_mock()
 
     await assignments.update_assignment_task(
         mock_request, short_task.assignment_task_uuid,
@@ -924,8 +873,7 @@ async def test_same_version_regrade_recalculates_normal_task_and_keeps_code_blan
     assert code_row.task_submission == code_draft.task_submission
     assert not code_row.manually_graded
     assert short_row.grade == 25
-    judge.verify.assert_not_awaited()
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
     attempt.reconciled.assert_awaited_once_with(mock_request, regular_user.id, course, db)
 
 
@@ -985,7 +933,7 @@ async def test_grading_stops_if_another_session_reopens_the_attempt(
             mock_request, assignment.assignment_uuid, regular_user, retry_session,
         )
     assert graded.submission_status == AssignmentUserSubmissionStatus.GRADED
-    judge.submit.reset_mock()
+    judge.reset_mock()
     attempt.audit.reset_mock()
 
     assert await assignments._apply_grade_and_finalize(
@@ -994,7 +942,7 @@ async def test_grading_stops_if_another_session_reopens_the_attempt(
     assert graded.submission_status == AssignmentUserSubmissionStatus.PENDING
     assert graded.grade == 0
     assert graded.grade_snapshot is None
-    judge.submit.assert_not_awaited()
+    judge.assert_not_awaited()
     attempt.audit.assert_not_awaited()
 
 

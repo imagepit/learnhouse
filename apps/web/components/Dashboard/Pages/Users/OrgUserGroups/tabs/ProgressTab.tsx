@@ -1,6 +1,5 @@
 'use client'
 import React, { useState } from 'react'
-import { useParams } from 'next/navigation'
 import toast from 'react-hot-toast'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -9,13 +8,14 @@ import { Button, Chip, EmptyState, SectionCard, StatCard } from '@components/Das
 import { getAPIUrl } from '@services/config/config'
 import { PersonCell, RowSkeleton } from '../../usersUi'
 import { formatDate, personName, ugKeys, useUG, type GroupDetail } from '../groupsApi'
-import LearnerStudyView from '@components/Pages/Trail/ImagepitStudy/LearnerStudyView'
+import { learningOpsEnabled } from '@services/imagepitStudy'
+import { LearnerStudyView } from '@components/Objects/ImagepitLearningOps'
 import { downloadName } from '@/lib/imagepitDownloadName'
 
 export default function ProgressTab({ group }: { group: GroupDetail }) {
   const { t, i18n } = useTranslation()
   const { call, orgId, token } = useUG()
-  const params = useParams() as any
+  const showRecord = learningOpsEnabled()
   const [sending, setSending] = useState(false)
   const { data, isLoading } = useQuery({ queryKey: ugKeys.progress(group.id), queryFn: () => call<any>('GET', `${group.id}/progress`) })
 
@@ -149,7 +149,7 @@ export default function ProgressTab({ group }: { group: GroupDetail }) {
                 </span>
                 {m.at_risk ? <Chip tone="amber">{t('groups.progress.at_risk_chip')}</Chip> : <Chip tone="emerald">{t('groups.progress.on_track')}</Chip>}
                 {/* IMAGEPIT: 受講者の計画と、共有された振り返りを開く */}
-                <LearnerStudyView learnerId={m.id} name={personName(m)} orgId={orgId} orgslug={params?.orgslug} accessToken={token} compact />
+                {showRecord && <LearnerStudyView learnerId={m.id} name={personName(m)} compact />}
               </li>
             ))}
           </ul>

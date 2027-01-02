@@ -17,16 +17,13 @@ interface ReaderProps {
 
 /** IMAGEPIT: tells the API what was studied. Reading goes on whatever comes of it. */
 function useStudyRecord(activityUuid?: string) {
-  const session = useLHSession() as any
-  const token = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    token.current = session?.data?.tokens?.access_token
-  })
+  const session = useLHSession()
+  const signedIn = !!session?.data?.user?.id
   return useCallback((sectionId: string, finished: boolean) => {
     const preview = new URLSearchParams(window.location.search).get('preview') === 'editor'
-    if (!activityUuid || !token.current || preview) return
-    recordStudySection({ activity_uuid: activityUuid, section_id: sectionId, finished }, token.current).catch(() => {})
-  }, [activityUuid])
+    if (!activityUuid || !signedIn || preview) return
+    recordStudySection({ activity_uuid: activityUuid, section_id: sectionId, finished }).catch(() => {})
+  }, [activityUuid, signedIn])
 }
 
 export default function LessonSectionReader({ sections, chapterLabel, studyActivity, renderSection }: ReaderProps) {

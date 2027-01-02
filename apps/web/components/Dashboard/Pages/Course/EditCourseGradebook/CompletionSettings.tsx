@@ -1,20 +1,21 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, SectionCard } from '@/design'
-import type { CourseGradebook } from '@services/courses/courseGradebook'
+import type { CompletionPolicy } from '@services/courses/courseGradebook'
 
 const label = 'dashboard.courses.settings.gradebook.completion'
 
 export default function CompletionSettings({
-  assignments, chapters, policy, onSave,
-}: Pick<CourseGradebook, 'assignments' | 'chapters'> & {
-  policy: CourseGradebook['completion_policy']
+  policy, onSave,
+}: {
+  policy: CompletionPolicy
   onSave: (_assignmentUuids: string[]) => Promise<'saved' | 'locked'>
 }) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState<string[]>()
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState<'saved' | 'save_error'>()
+  const { assignments, chapters } = policy
   const required = policy.required_assignment_uuids
   const eligible = new Set(policy.eligible_assignment_uuids)
   const choices = new Set([...eligible, ...required])

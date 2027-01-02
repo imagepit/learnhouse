@@ -10,7 +10,8 @@ from src.db.courses.assignments import (
     AssignmentTaskUpdate, AssignmentUpdate, AssignmentUserSubmission as Submission,
     AssignmentUserSubmissionStatus as Status,
 )
-from src.db.courses.chapters import ChapterUpdateOrder
+from src.db.courses.chapters import Chapter, ChapterUpdateOrder
+from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.imagepit_completion import CompletionSelection, CourseCompletionRule
 from src.db.notifications import Notification, NotificationPreference
 from src.db.trail_runs import StatusEnum, TrailRun
@@ -58,8 +59,21 @@ async def test_settings_require_both_permissions_and_precede_enrollment(
     args = mock_request, Response(), course.course_uuid
     admin = PublicUser.model_validate(admin_user)
     learner = PublicUser.model_validate(regular_user)
+    db.add(Chapter(id=2, name="Introduction", chapter_uuid="chapter_intro", org_id=course.org_id, course_id=course.id))
+    db.add(CourseChapter(course_id=course.id, org_id=course.org_id, chapter_id=2,
+                         order=0, creation_date="", update_date=""))
+    await db.commit()
     read = await read_completion_policy(*args, admin, db)
     assert read.eligible_assignment_uuids == [eligible]
+    assert [item.model_dump() for item in read.assignments] == [
+        dict(assignment_uuid=eligible, title="Test Assignment", chapter_id=1),
+    ]
+    assert [item.model_dump() for item in read.chapters] == [
+        dict(id=2, name="Introduction"), dict(id=1, name="Test Chapter"),
+    ]
+    with pytest.raises(HTTPException) as forbidden:
+        await read_completion_policy(*args, APITokenUser(id=1, org_id=1), db)
+    assert forbidden.value.status_code == 403
     assert not read.locked and not read.required_assignment_uuids
     assert args[1].headers["Cache-Control"] == "private, no-store"
 
@@ -74,7 +88,9 @@ async def test_settings_require_both_permissions_and_precede_enrollment(
         with pytest.raises(HTTPException) as invalid:
             await save(uuids)
         assert invalid.value.status_code == 422
-    assert (await save([eligible])).required_assignment_uuids == [eligible]
+    saved = await save([eligible])
+    assert saved.required_assignment_uuids == [eligible]
+    assert saved.assignments == read.assignments and saved.chapters == read.chapters
     assert not (await save([])).required_assignment_uuids
     await completion.lock_enrollment(db, course.id)
     await db.commit()
