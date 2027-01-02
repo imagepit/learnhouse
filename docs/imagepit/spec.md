@@ -18,7 +18,7 @@
 | 確認クイズ | 条件を満たすクイズを1問ずつ表示し、最後に提出。解説と正解は採点・公開条件に従って表示 | `6e3bc7f0`、`7fa4cc14` |
 | 記述式の複数行回答 | 手動採点の短答設問で、講師が複数行の回答欄を選べる | [#54](https://github.com/imagepit/learnhouse/issues/54) |
 | 受講画面の言語 | 日本語と英語で実行例、回答の保存・提出、採点待ち、修了を案内 | [#55](https://github.com/imagepit/learnhouse/issues/55) |
-| 学習運営サービスとの連携 | 計画・振り返り・成果・日程・成績表のタブ内表示、小見出しの記録の送信、所属・教材・受講・成績の読み取り専用API | [#165](https://github.com/imagepit/learnhouse/issues/165)、[#166](https://github.com/imagepit/learnhouse/issues/166)、[#170](https://github.com/imagepit/learnhouse/issues/170) |
+| 学習運営サービスとの連携 | 計画・振り返り・成果・日程・成績表のタブ内表示、小見出しの記録の送信、所属・教材・受講・成績の読み取り専用API、[MCPの学習日程](#mcpからグループの学習日程を扱う) | [#165](https://github.com/imagepit/learnhouse/issues/165)、[#166](https://github.com/imagepit/learnhouse/issues/166)、[#170](https://github.com/imagepit/learnhouse/issues/170)、[#176](https://github.com/imagepit/learnhouse/issues/176) |
 | 受講者向けのコース一覧 | コース一覧とトップページのコース欄には公開中のコースだけを出す。下書きは、作成者にも管理画面だけで見せる。並びは`extra_metadata.catalog_order`の小さい順で、値のないコースは作成日の新しい順に後ろへ続ける | `apps/api/src/services/courses/courses.py`の`published_only` |
 | コースの紹介動画 | 受講者向けのコース詳細では、画面幅に合わせた16対9の枠に紹介動画の全体を表示する。画像と動画を切り替えても枠の高さを保つ | `course.tsx` の `renderMedia` |
 | 学習パスの紹介動画 | 学習パスごとにMP4と日本語字幕を登録し、受講者が詳細画面で音声付きで再生する。一覧はカバー画像のまま。[学習パスの紹介動画](#学習パスの紹介動画) | `apps/api/src/services/paths/imagepit_intro_video.py` |
@@ -294,6 +294,26 @@ AI採点中にコードの検証が保留になった場合は、採点案を下
 
 修了条件の設定はLearnHouseに残ります。`/api/v1/courses/{course_uuid}/gradebook/completion` の取得（GET）と保存（PUT）の応答には、選べる課題と設定済みの課題の名前、所属する章の番号、コースの順に並べた章の番号と名前を含めます。成績の読み取りは[学習運営サービス用API](learning-api.md)を参照してください。
 
+### MCPからグループの学習日程を扱う
+
+グループの担当者は、本人のOAuth接続で `study_plans` の道具を使えます。管理者の役割は不要です。LearnHouseの画面内のAIには出しません。ほかの道具は原則として同じプロセスの処理を呼びますが、日程は学習運営サービスが管理するため、[HTTPでこのサービスを呼びます](architecture.md#学習運営サービスとの分担)。
+
+| 道具 | 操作 |
+| --- | --- |
+| `list_study_plans` | `usergroup_uuid` で指定したグループの日程の一覧を取得します。 |
+| `get_study_plan` | 一覧の `id` を `plan_id` に指定します。最初の学習日から最後の学習日までを41日以内に区切って読み、学習日と休みをまとめます。途中で `version` か `today` が変わると一覧から1回読み直し、再び変われば再取得を案内します。 |
+| `draft_study_plan` | 学習パスと開始日から、曜日、休み、章ごとの日数、選択コースを考慮して予定案を作ります。保存はしません。 |
+| `register_study_plan` | 学習パスと日程の名称、日ごとのコース・章・テーマ、休みを登録します。今日と過去の日も指定できます。1日に2章学ぶときは同じ日付で `chapter_uuid` を変えて2件渡します。 |
+| `update_study_plan` | 明日以降の学習日と休みをすべて置き換えます。変更しない分も含めて渡してください。今日までの日は変更できません。直前に読んだ `version` と `today` を送り、版か日付が変わっていれば保存せずに読み直します。 |
+
+すべての操作で組織内のグループを特定し、学習運営サービスの `/session` でメンバーの管理権限（`members`）を確かめます。一覧の取得には進捗の閲覧権限も必要です。詳細の取得と変更では、指定したグループの一覧に日程があることを確認します。受講者本人もカレンダーから日程を読めるため、詳細取得APIの権限だけでは担当者かどうかを区別できません。
+
+登録と変更には書き込みスコープと本人の承認が必要です。承認画面にグループ名、最初と最後の学習日、日付の重複を除いた学習日数を示し、変更では明日以降を全部置き換えることも伝えます。断った場合や承認した引数と異なる場合は保存しません。保存すると受講者のカレンダーに反映されます。削除は画面で行います。
+
+組織のAPIトークンには読み取りの3操作で本人のログインを案内し、登録と変更は一覧に出さず直接の呼び出しも断ります。本人のMCP接続はブラウザーでログアウトしても続きます。止めるには接続を取り消してください。
+
+Community版のAPIログには、本人のトークンと日程の本文を残しません。Enterprise版の組織の監査記録には、本家の仕組みどおり道具の引数が残ります。
+
 ## 受講者に見える相手
 
 1つの組織に複数の会社の受講者を登録しても、会社をまたいで氏名とグループ名が見えないようにする。会社ごとにユーザーグループを分けて使う。判定は `apps/api/src/services/usergroups/imagepit_visibility.py` にまとめている。
@@ -454,7 +474,7 @@ IMAGEPITの配備は手動Actions、非公開Docker Hub、`learnhouse-release`�
 
 | 変数・binding | 用途・条件 |
 | --- | --- |
-| `LEARNHOUSE_LEARNING_OPS_UPSTREAM` | `/learning-ops/` の転送先のホスト名とポート |
+| `LEARNHOUSE_LEARNING_OPS_UPSTREAM` | `/learning-ops/` の転送先とMCPの学習日程の接続先に使うホスト名とポート |
 | `LEARNHOUSE_LEARNING_OPS_KEY_FILE` | 学習運営サービス用の読み取り専用APIで使う鍵のファイル。詳しくは[サービスの分担](architecture.md#学習運営サービスとの分担)を参照 |
 | `LEARNHOUSE_EXERCISE_GRADING_URL` | 演習の採点サービスの接続先。鍵は任意のSecret `exercise-grading-client` の `api-keys` から1行目を読む |
 | `LEARNHOUSE_SQL_CONNECTION_STRING` | PostgreSQL接続。Secretから供給 |

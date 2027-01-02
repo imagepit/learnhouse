@@ -829,9 +829,9 @@
     },
     {
       "path": "apps/api/src/services/ai/tools/__init__.py",
-      "feature": "教材パッケージ",
+      "feature": "教材パッケージ / 学習運営サービスとの連携",
       "category": "差し込み口",
-      "reason": "管理操作をMCP専用のツールとして登録"
+      "reason": "教材パッケージの管理とグループの学習日程をMCP専用のツールとして登録"
     },
     {
       "path": "apps/api/src/services/ai/tools/registry.py",
@@ -1687,6 +1687,18 @@
     },
     {
       "path": "apps/api/src/services/imagepit_learning/people.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/ai/tools/imagepit_study_plans.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/services/imagepit_learning/schedules.py",
+      "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_mcp_study_plans.py",
       "feature": "学習運営サービスとの連携"
     },
     {

@@ -19,6 +19,7 @@ flowchart TD
     end
     Ingress --> Nginx
     Nginx -.->|設定時のみ /learning-ops/| Ops["学習運営サービス"]
+    API -.->|MCPの学習日程| Ops
     Ops -->|読み取り専用API| API
     API --> PG["PostgreSQL 16 / pgvector / PVC"]
     API --> Redis["Redis / PVC"]
@@ -46,6 +47,10 @@ LearnHouseは所属と権限、教材、受講、完了・提出・採点の記�
 APIの入口は `apps/api/src/routers/imagepit_learning.py`、読み取り処理は `apps/api/src/services/imagepit_learning/`、契約の試験は `apps/api/src/tests/services/test_imagepit_learning.py` にあります。鍵は任意のSecret `learning-ops-link` の `service-keys` を1行に1つ記載します。既定のファイルは `/run/secrets/learning-ops-link/service-keys` です。`LEARNHOUSE_LEARNING_OPS_KEY_FILE` で変更できます。要求ごとに読み直すため、切り替え中は新旧の鍵を併記できます。読めないときは401を返します。
 
 `docker/start.sh` は `LEARNHOUSE_LEARNING_OPS_UPSTREAM` にホスト名とポートがあるときだけ、Nginxに `/learning-ops/` の転送を設定します。画面には接続先を渡さず、利用できる設定かどうかだけを渡します。名前の解決は要求時に行い、外からの `X-Learning-Ops-Key` は転送しません。
+
+[MCPの学習日程](spec.md#mcpからグループの学習日程を扱う)では、LearnHouse APIから学習運営サービスへ直接接続します。[日程のクライアント](../../apps/api/src/services/imagepit_learning/schedules.py)は、操作ごとに `LEARNHOUSE_LEARNING_OPS_UPSTREAM` を読み、`http://<ホスト名>:<ポート>/learning-ops/api/` を呼びます。POSTとPUTには接続先のオリジンと `Content-Type: application/json` を付けます。転送先は追わず、応答は要求ごとに10秒で打ち切ります。未設定や停止時も、ほかのMCP操作は利用できます。
+
+LearnHouse APIは、MCPに接続した本人のログイン用アクセストークンを有効期間5分で発行し、`Authorization` で渡します。学習運営サービスは画面と同じく、このトークンにサービス間の鍵を添えてLearnHouseの読み取り専用APIに所属と権限を問い合わせます。登録・変更にはMCPでの本人の承認も必要です。承認後の実行時にも権限を確認します。
 
 ### 学習運営と採点のサービスを使わない構成
 
