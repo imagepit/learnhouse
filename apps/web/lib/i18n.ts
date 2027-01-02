@@ -8,7 +8,7 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 // every page, the admin-only ones load when the dashboard, editor or
 // backoffice opens (loadAdminStrings below).
 import enCore from '../locales/generated/en.core.json';
-import { loadDateLocale } from './format';
+import { canonicalTag, loadDateLocale } from './format';
 // IMAGEPIT: 独自翻訳オーバーレイを locales/imagepit/*.json から適用
 import { applyImagepitBaseLocale, applyImagepitLocale } from './imagepitI18n';
 
@@ -193,6 +193,8 @@ i18n
       caches: canUseCookies ? ['localStorage', 'cookie'] : ['localStorage'],
       lookupLocalStorage: 'i18nextLng',
       lookupCookie: 'i18next',
+      // Discard bad candidates so detection can continue to the next source.
+      convertDetectedLanguage: (lng) => canonicalTag(lng, ''),
     },
     react: {
       useSuspense: false,
@@ -226,8 +228,9 @@ export const initialLocaleReady = Promise.all([
 export const SUPPORTED_LANGUAGES = ['en', ...Object.keys(LOCALE_LOADERS)]
 
 export async function changeLanguage(lng: string) {
-  await Promise.all([loadLocale(lng), loadDateLocale(lng)])
-  return i18n.changeLanguage(lng)
+  const locale = canonicalTag(lng)
+  await Promise.all([loadLocale(locale), loadDateLocale(locale)])
+  return i18n.changeLanguage(locale)
 }
 
 export default i18n;

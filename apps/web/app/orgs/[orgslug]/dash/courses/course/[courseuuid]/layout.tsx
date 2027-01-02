@@ -40,6 +40,8 @@ export type CourseEditorTab = {
   icon: React.ElementType
   requiredPermission: CourseRightsKey
   requiresPlan?: PlanLevel
+  // resolved_features key behind the tab; hides its plan badge when granted.
+  feature?: string
 }
 
 // The editor shell: header, tabs and the course data stay mounted here while
@@ -66,6 +68,7 @@ export default function CourseEditorLayout(props: {
       icon: CalendarCheck,
       requiredPermission: 'update',
       requiresPlan: 'standard',
+      feature: 'drip',
     },
     { key: 'access', label: t('dashboard.courses.settings.tabs.access'), icon: Globe, requiredPermission: 'manage_access' },
     {
@@ -82,6 +85,7 @@ export default function CourseEditorLayout(props: {
       icon: HandHeart,
       requiredPermission: 'update',
       requiresPlan: 'standard',
+      feature: 'contributions',
     },
     {
       key: 'seo',
@@ -89,6 +93,7 @@ export default function CourseEditorLayout(props: {
       icon: MagnifyingGlass,
       requiredPermission: 'update',
       requiresPlan: 'standard',
+      feature: 'seo',
     },
     {
       key: 'languages',
@@ -116,6 +121,7 @@ export default function CourseEditorLayout(props: {
       icon: ChartBar,
       requiredPermission: 'update',
       requiresPlan: 'pro',
+      feature: 'course_analytics',
     },
   ]
   // Course analytics ship with Enterprise Edition; the tab is hidden without it.
@@ -254,6 +260,7 @@ function EditorTabs({
             </div>
           ) : undefined,
           requiresPlan: tab.requiresPlan,
+          feature: tab.feature,
         } as DashTabItem
       })}
     />

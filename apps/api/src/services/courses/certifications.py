@@ -730,6 +730,16 @@ async def are_course_assignments_passed(
     completion means "all activities done", certification means "all assessments
     passed".
     """
+    return course_id in await courses_with_passed_assignments(user_id, {course_id}, db_session)
+
+
+async def courses_with_passed_assignments(
+    user_id: int, course_ids: set[int], db_session: AsyncSession,
+) -> set[int]:
+    """IMAGEPIT: apply the certificate gate to a whole path listing in one batch."""
+    if not course_ids:
+        return set()
+
     # Lazy imports: the assignments service imports this module at load time, so
     # importing it at module top would create a cycle.
     from src.db.courses.assignments import (
@@ -748,17 +758,17 @@ async def are_course_assignments_passed(
     # double-counted.
     assignments = (await db_session.execute(
         select(Assignment).where(
-            Assignment.course_id == course_id,
+            Assignment.course_id.in_(course_ids),
             Assignment.activity_id.in_(
                 select(ChapterActivity.activity_id).where(
-                    ChapterActivity.course_id == course_id
+                    ChapterActivity.course_id == Assignment.course_id
                 )
             ),
         )
     )).scalars().all()
 
     if not assignments:
-        return True
+        return course_ids
 
     assignment_ids = [a.id for a in assignments if a.id is not None]
 
@@ -787,6 +797,7 @@ async def are_course_assignments_passed(
     for sub in subs:
         sub_by_assignment.setdefault(sub.assignment_id, sub)
 
+    passed = course_ids.copy()
     for assignment in assignments:
         # A formative (ungraded) assignment has no grade to pass or fail; it is
         # satisfied by handing the work in. Requiring GRADED here would make an
@@ -795,7 +806,7 @@ async def are_course_assignments_passed(
         if getattr(assignment, "ungraded", False):
             sub = sub_by_assignment.get(assignment.id)
             if sub is None or sub.submission_status not in _HANDED_IN_STATUSES:
-                return False
+                passed.discard(assignment.course_id)
             continue
         # An assignment with no gradable points (no tasks / all-zero max) can't
         # be passed or failed. Treat it as vacuously passed so it doesn't
@@ -808,9 +819,9 @@ async def are_course_assignments_passed(
         if sub is not None and sub.imagepit_passed:
             continue
         if sub is None or sub.submission_status != AssignmentUserSubmissionStatus.GRADED or not grade["passed"]:
-            return False
+            passed.discard(assignment.course_id)
 
-    return True
+    return passed
 
 
 async def _configured_certificate_eligible(

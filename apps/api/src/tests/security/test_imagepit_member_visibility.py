@@ -157,6 +157,18 @@ async def test_search_finds_only_visible_people(db, org, people, mock_request, v
     assert found.total_users == len(SEES[viewer])
 
 
+async def test_demo_search_also_respects_company_groups(db, org, people, mock_request):
+    from src.services.demo.flags import DEMO_SIGNUP_METHOD
+
+    org.is_demo = True
+    for name in ("a_two", "b_one"):
+        (await db.get(User, people[name].id)).signup_method = DEMO_SIGNUP_METHOD
+    await db.commit()
+    found = await search_across_org(mock_request, people["a_one"], org.slug, "Sample", db, limit=50)
+    assert {u.username for u in found.users} == {"a_one", "a_two"}
+    assert found.total_users == 2
+
+
 async def test_search_with_a_token_is_unchanged(db, org, people, mock_request):
     found = await search_across_org(mock_request, token(), org.slug, "Sample", db, limit=50)
     assert {u.username for u in found.users} == EVERYONE
@@ -260,6 +272,61 @@ async def test_announcements_list_only_visible_members(db, org, people, announce
             assert {m["username"] for m in conv["members"]} == SEES[viewer] & members
             # The number of recipients stays the real one.
             assert conv["member_count"] == len(members)
+
+
+async def test_company_visibility_and_blocks_apply_together(db, org, people, announced):
+    from src.db.moderation import UserBlock
+
+    me, colleague, outsider = people["a_one"], people["a_two"], people["b_one"]
+
+    async def start(kind, target):
+        return await msg.create_conversation(
+            msg.ConversationCreate(org_id=org.id, kind=kind, user_uuids=[target.user_uuid]), me, db,
+        )
+
+    dm = await start("dm", colleague)
+    group = await start("group", colleague)
+    uuid = group["conversation_uuid"]
+    await msg.add_members(uuid, msg.MembersAdd(user_uuids=[people["teacher"].user_uuid]), me, db)
+    await msg.send_message(uuid, msg.MessageCreate(content="lesson one"), people["teacher"], db)
+    await msg.send_message(uuid, msg.MessageCreate(content="lesson two"), colleague, db)
+    db.add(UserBlock(blocker_user_id=me.id, blocked_user_id=colleague.id, creation_date=NOW))
+    await db.commit()
+
+    listed = {c["conversation_uuid"]: c for c in await msg.list_conversations(org.id, me.id, db)}
+    assert {u["username"] for u in listed[announced[0]]["members"]} == SEES["a_one"]
+    assert listed[uuid]["last_message"]["content"] == "lesson one"
+    assert listed[uuid]["unread_count"] == 1
+    assert (await msg.unread_total(org.id, me, db))["unread"] == sum(c["unread_count"] for c in listed.values())
+    history = (await msg.list_messages(uuid, me, db))["messages"]
+    assert [m["content"] for m in history if m["content"].startswith("lesson")] == ["lesson one"]
+    assert [m["content"] for m in await msg.search_messages(org.id, "lesson", me, db)] == ["lesson one"]
+
+    with patch.object(realtime, "publish_to_users") as publish:
+        await msg.set_typing(announced[0], msg.TypingUpdate(), me, db)
+        assert await refused(msg.set_typing(dm["conversation_uuid"], msg.TypingUpdate(), me, db)) == 403
+        publish.assert_not_called()
+        await msg.set_typing(uuid, msg.TypingUpdate(), colleague, db)
+        assert me.id not in publish.call_args.args[1]
+        assert people["teacher"].id in publish.call_args.args[1]
+
+    assert {p["username"] for p in await msg.directory(org.id, "", me, db)} == STAFF | {"both"}
+    another = await start("group", people["teacher"])
+    for target, status in ((outsider, 404), (colleague, 403)):
+        assert await refused(start("dm", target)) == status
+        assert await refused(start("group", target)) == status
+        add = msg.MembersAdd(user_uuids=[target.user_uuid])
+        assert await refused(msg.add_members(another["conversation_uuid"], add, me, db)) == status
+
+    ids = [person.id for person in people.values()]
+    expected = {people[name].id for name in SEES["a_one"] - {"a_two"}}
+    for viewer in (me, colleague):
+        visible = await msg.visible_presence_ids(db, viewer.id, org.id)
+        allowed = (expected - {me.id}) | {viewer.id}
+        assert {p["user_id"] for p in await msg.presence_for(org.id, ids, viewer, db)} == allowed
+        events = await stream(viewer.id, {"type": "hello"}, visible, set(ids))
+        assert set(events[0]["online_user_ids"]) == allowed
+        assert {e["user_id"] for e in events if e["type"] == "presence"} == allowed - {viewer.id}
 
 
 async def test_leaving_or_typing_in_an_announcement_names_nobody(db, people, announced):
