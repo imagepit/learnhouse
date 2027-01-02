@@ -121,7 +121,7 @@ async def reopen_assignment_submission(
         ).with_for_update().execution_options(populate_existing=True)
     )).scalars().all()
     # Taking the attempt back now would throw away the teacher's work. The
-    # feedback text is no sign of it: the server writes "Server-verified" there.
+    # feedback text is no sign of it: older hand-ins carry "Server-verified".
     if any(row.manually_graded for row in answers):
         raise HTTPException(409, "The teacher has already started grading this hand-in")
 

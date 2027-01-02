@@ -4554,11 +4554,8 @@ async def _apply_grade_and_finalize(
             continue
         if int(ts.grade or 0) != verified:
             ts.grade = verified
-            ts.task_submission_grade_feedback = (
-                "Server-verified: correct"
-                if verified > 0
-                else "Server-verified: incorrect"
-            )
+            # IMAGEPIT: a partial score can fail, so no text calls it correct.
+            ts.task_submission_grade_feedback = ""
             db_session.add(ts)
 
     # Auto-grade + an unverifiable CODE task → don't finalize. Persist any

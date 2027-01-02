@@ -1097,7 +1097,7 @@ class TestManuallyGradedSkipsVerification:
         regular_user,
     ):
         # Same wrong answer but manually_graded=False: the verifier must
-        # overwrite the stale stored grade and stamp its own feedback.
+        # overwrite the stale stored grade and clear the feedback that came with it.
         # This locks in the anti-tampering behavior so a future change to
         # the skip condition doesn't accidentally disable verification.
         ts = await self._make_task_submission(
@@ -1121,7 +1121,7 @@ class TestManuallyGradedSkipsVerification:
 
         await db.refresh(ts)
         assert ts.grade == 0
-        assert ts.task_submission_grade_feedback == "Server-verified: incorrect"
+        assert ts.task_submission_grade_feedback == ""
         assert result["grade"] == 0
         task_breakdown = result["tasks"][0]
         assert task_breakdown["manually_graded"] is False
@@ -1155,6 +1155,72 @@ class TestManuallyGradedSkipsVerification:
         task_breakdown = result["tasks"][0]
         assert task_breakdown["submitted"] is False
         assert task_breakdown["manually_graded"] is False
+
+
+# ---------------------------------------------------------------------------
+# create_assignment_submission: automatic grading leaves no feedback text
+# ---------------------------------------------------------------------------
+
+
+class TestAutomaticGradingLeavesNoFeedback:
+    async def test_failed_quiz_with_partial_score(
+        self, mock_request, db, org, course, activity, assignment, assignment_task, regular_user
+    ):
+        """One right answer out of three fails, and no text says it is correct."""
+        questions = [
+            {
+                "questionUUID": f"question_{n}",
+                "options": [
+                    {"optionUUID": f"right_{n}", "assigned_right_answer": True},
+                    {"optionUUID": f"wrong_{n}", "assigned_right_answer": False},
+                ],
+            }
+            for n in range(3)
+        ]
+        assignment.auto_grading = True
+        assignment_task.assignment_type = AssignmentTaskTypeEnum.QUIZ
+        assignment_task.contents = {"questions": questions}
+        chosen = ["right_0", "wrong_1", "wrong_2"]
+        answers = AssignmentTaskSubmission(
+            assignment_task_submission_uuid="ats_partial_quiz",
+            task_submission={
+                "submissions": [
+                    {"questionUUID": f"question_{n}", "optionUUID": option, "answer": True}
+                    for n, option in enumerate(chosen)
+                ]
+            },
+            grade=0,
+            task_submission_grade_feedback="",
+            assignment_type=AssignmentTaskTypeEnum.QUIZ,
+            user_id=regular_user.id,
+            activity_id=assignment_task.activity_id,
+            course_id=assignment_task.course_id,
+            chapter_id=assignment_task.chapter_id,
+            assignment_task_id=assignment_task.id,
+            creation_date=str(datetime.now()),
+            update_date=str(datetime.now()),
+        )
+        db.add_all([assignment, assignment_task, answers])
+        await db.commit()
+        await _make_trail(db, org.id, course.id, activity.id, regular_user.id)
+
+        with patch(_PATCH_RBAC, new_callable=AsyncMock), \
+             patch(_PATCH_AUTH_ROLES, new_callable=AsyncMock, return_value=False), \
+             patch(_PATCH_DISPATCH, new_callable=AsyncMock), \
+             patch(_PATCH_TRACK, new_callable=AsyncMock), \
+             patch(_PATCH_CERT, new_callable=AsyncMock):
+            submission = await create_assignment_submission(
+                mock_request, assignment.assignment_uuid, regular_user, db
+            )
+            result = await get_grade_assignment_submission(
+                mock_request, regular_user.id, assignment.assignment_uuid, regular_user, db
+            )
+
+        assert submission.submission_status == AssignmentUserSubmissionStatus.GRADED
+        assert (result["grade"], result["passed"]) == (33, False)
+        await db.refresh(answers)
+        assert answers.task_submission_grade_feedback == ""
+        assert [task["feedback"] for task in result["tasks"]] == [""]
 
 
 # ---------------------------------------------------------------------------

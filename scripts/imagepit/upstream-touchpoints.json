@@ -159,7 +159,7 @@
       "path": "apps/api/src/services/courses/activities/assignments.py",
       "feature": "確認クイズ / TypeScriptのコード穴埋め課題 / 必須課題とコースの修了 / 教材向けリッチMarkdown",
       "category": "挙動の変更",
-      "reason": "採点のたびの正解と解説の開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う。必須課題の保護と提出・採点・再挑戦時の再判定を接続。合格した課題の再挑戦では完了と修了証を残す"
+      "reason": "採点のたびの正解と解説の開示、Markdown検証、Outline確認クイズ、穴埋めの版付き回答と専用採点、保留分の手動確定を扱う。必須課題の保護と提出・採点・再挑戦時の再判定を接続。合格した課題の再挑戦では完了と修了証を残す。提出時の自動採点は設問のコメントを書かない"
     },
     {
       "path": "apps/api/src/services/courses/activities/versioning.py",
@@ -220,6 +220,12 @@
       "feature": "確認クイズ",
       "category": "挙動の変更",
       "reason": "解説開示条件のセキュリティテストを追加"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_assignments_service.py",
+      "feature": "確認クイズ",
+      "category": "挙動の変更",
+      "reason": "提出時の自動採点が設問のコメントを書かず、点数を直したときに空にすることを検証"
     },
     {
       "path": "apps/api/src/tests/services/test_assignment_formative_mode.py",
