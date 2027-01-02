@@ -1,8 +1,8 @@
 {
   "base": {
     "repo": "learnhouse/learnhouse",
-    "tag": "2.0.0",
-    "commit": "c6d3ed7099af7235036c45581ee5bb4eaf615a5a"
+    "tag": "2.0.1",
+    "commit": "ef160e5329fe97a3efb76845fba8edbff8b1b2b4"
   },
   "modified": [
     {
@@ -57,7 +57,7 @@
       "path": "apps/api/src/services/courses/certifications.py",
       "feature": "TypeScriptのコード穴埋め課題 / 必須課題とコースの修了",
       "category": "挙動の変更",
-      "reason": "版付き課題では確定時に保存した判定を修了条件に使う。修了状態を同期し、証明書の追加条件を維持。再挑戦の前に合格した課題を合格として数える"
+      "reason": "版付き課題では確定時に保存した判定を修了条件に使う。修了状態を同期し、証明書の追加条件を維持。再挑戦の前に合格した課題を合格として数える。学習パスの複数コースをまとめて判定する"
     },
     {
       "path": "apps/api/src/tests/services/test_audit_answers.py",
@@ -70,24 +70,6 @@
       "feature": "TypeScriptのコード穴埋め課題",
       "category": "挙動の変更",
       "reason": "採点サービスを含む隔離環境で穴埋めの提出と手動確定を試す手順を追加する"
-    },
-    {
-      "path": "apps/e2e/features/assignments/pages/teacher.ts",
-      "feature": "TypeScriptのコード穴埋め課題",
-      "category": "挙動の変更",
-      "reason": "講師の課題一覧と提出一覧で実際に表示されるボタンを操作する"
-    },
-    {
-      "path": "apps/e2e/features/assignments/tests/06-manual-grading.spec.ts",
-      "feature": "CIと回帰テスト",
-      "category": "挙動の変更",
-      "reason": "提出件数の非同期読み込みが完了するまで待ってから評価画面を開く"
-    },
-    {
-      "path": "apps/e2e/features/assignments/tests/08-submissions-dashboard.spec.ts",
-      "feature": "CIと回帰テスト",
-      "category": "挙動の変更",
-      "reason": "受講者名で検索し、公開フォークの提出一覧に表示される行を確認する"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/AssignmentSubmissionsSubPage.tsx",
@@ -123,7 +105,7 @@
       "path": "apps/api/app.py",
       "feature": "Outline画像",
       "category": "挙動の変更",
-      "reason": "起動時にOutline画像のR2設定を検証"
+      "reason": "本家のAIエラー判定を保ち、起動時にOutline画像のR2設定を検証する"
     },
     {
       "path": "apps/api/pyproject.toml",
@@ -255,7 +237,7 @@
       "path": "apps/api/src/tests/services/test_reveal_answer_key_edge.py",
       "feature": "確認クイズ",
       "category": "挙動の変更",
-      "reason": "再挑戦の回数が残っていても採点のたびに正解を表示することを検証"
+      "reason": "採点、再挑戦、正解の公開設定に応じた設問の正解と解説を一覧と個別取得で検証する"
     },
     {
       "path": "apps/api/uv.lock",
@@ -271,15 +253,9 @@
     },
     {
       "path": "apps/e2e/features/assignments/pages/student.ts",
-      "feature": "確認クイズ / ローカルJudge0",
+      "feature": "ローカルJudge0",
       "category": "挙動の変更",
-      "reason": "選択肢を役割と記号で特定し、選択状態と提出処理の完了を確認。受講者の接続操作、公開テストの実行と出力確認を追加する"
-    },
-    {
-      "path": "apps/e2e/features/assignments/tests/14-grading-edge.spec.ts",
-      "feature": "確認クイズ",
-      "category": "挙動の変更",
-      "reason": "部分点のE2Eで複数選択と部分点を明示し、誤答を含む回答の50点を検証"
+      "reason": "本家の受講操作にPCの接続、コード編集、公開テストの実行と出力確認を加える"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/activity/[activityid]/activity.tsx",
@@ -321,7 +297,7 @@
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/_components/TaskEditor/Subs/TaskTypes/TaskQuizObject.tsx",
       "feature": "確認クイズ / 教材向けリッチMarkdown",
       "category": "挙動の変更",
-      "reason": "1問ずつの回答・移動UIとRichMarkdown組み込み（上流の回答stateと密結合のため挙動変更として管理）"
+      "reason": "設問のMarkdown編集と1問ずつの回答を保ち、設問ごとの解説を別に編集する"
     },
     {
       "path": "apps/web/app/orgs/[orgslug]/dash/assignments/[assignmentuuid]/subpages/AssignmentGeneralSubPage.tsx",
@@ -489,7 +465,7 @@
       "path": "apps/web/lib/i18n.ts",
       "feature": "受講画面の言語",
       "category": "差し込み口",
-      "reason": "IMAGEPIT独自翻訳オーバーレイをimagepitI18n.tsからマージ適用"
+      "reason": "本家が表記をそろえた言語名に合わせ、独自翻訳を重ねる"
     },
     {
       "path": "apps/web/package.json",
@@ -531,55 +507,55 @@
       "path": "packages/react/src/version.ts",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+      "reason": "Webと同じ2.0.1に合わせてパッケージ間の版を統一"
     },
     {
       "path": "packages/sdk/openapi.admin.json",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。管理API定義を再生成"
+      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。管理API定義を再生成"
     },
     {
       "path": "packages/sdk/openapi.json",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。公開API定義を再生成"
+      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。公開API定義を再生成"
     },
     {
       "path": "packages/sdk/package.json",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+      "reason": "Webと同じ2.0.1に合わせてパッケージ間の版を統一"
     },
     {
       "path": "packages/sdk/src/generated/admin-schema.ts",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。管理APIの型を再生成"
+      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。管理APIの型を再生成"
     },
     {
       "path": "packages/sdk/src/generated/schema.ts",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "2.0.0のAPI版とフォークの公開範囲に合わせて生成。公開APIの型を再生成"
+      "reason": "2.0.1のAPI版とフォークの公開範囲に合わせて生成。公開APIの型を再生成"
     },
     {
       "path": "packages/sdk/src/version.ts",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+      "reason": "Webと同じ2.0.1に合わせてパッケージ間の版を統一"
     },
     {
       "path": "packages/vue/package.json",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+      "reason": "Webと同じ2.0.1に合わせてパッケージ間の版を統一"
     },
     {
       "path": "packages/vue/src/version.ts",
       "feature": "SDKの同期",
       "category": "挙動の変更",
-      "reason": "Webと同じ2.0.0に合わせてパッケージ間の版を統一"
+      "reason": "Webと同じ2.0.1に合わせてパッケージ間の版を統一"
     },
     {
       "path": "apps/e2e/features/assignments/api.ts",
@@ -597,7 +573,7 @@
       "path": "apps/web/app/orgs/[orgslug]/(withmenu)/course/[courseuuid]/course.tsx",
       "feature": "受講完了と採点待ち / 必須課題とコースの修了 / コースの紹介動画",
       "category": "挙動の変更",
-      "reason": "受講中のコース概要に本人の採点状況を表示する共通部品を配置する。概要に修了判定と更新処理を渡す。紹介動画を画面幅に合わせて全体表示する"
+      "reason": "受講中のコース概要に本人の採点状況を表示する共通部品を配置する。概要に修了判定と更新処理を渡す。紹介動画を画面幅に合わせて全体表示する。画像と動画のURLが決まってから読み込む"
     },
     {
       "path": "apps/web/components/Pages/Activity/CourseEndView.tsx",
@@ -639,7 +615,7 @@
       "path": "apps/api/src/services/paths/paths.py",
       "feature": "必須課題とコースの修了 / 学習運営サービスとの連携 / 学習パスの紹介動画",
       "category": "挙動の変更",
-      "reason": "学習パスが必須課題の未達を見落とさないようにする。受講者を指定して進捗を返す関数を加え、レポートと数値をそろえる。学習パスを削除したら紹介動画のファイルも消す"
+      "reason": "一覧と詳細で必須課題、パス別の履修実績、修了日と修了証の判定を共用する。レポートに本人と同じ進捗を返し、パス削除時に紹介動画も消す"
     },
     {
       "path": "apps/api/src/services/orgs/member_enrollments.py",
@@ -663,7 +639,7 @@
       "path": "apps/api/src/tests/services/test_paths_service.py",
       "feature": "必須課題とコースの修了",
       "category": "挙動の変更",
-      "reason": "別コースからの再判定と全課題条件を検証"
+      "reason": "一覧の問い合わせ数、別コースからの再判定、必須課題と全課題の合否、過去の履修実績と証明書を検証する"
     },
     {
       "path": "apps/api/src/tests/services/test_certifications_service.py",
@@ -855,13 +831,13 @@
       "path": "apps/api/src/routers/messaging/messaging.py",
       "feature": "受講者に見える相手",
       "category": "差し込み口",
-      "reason": "接続時の在席一覧と通知を、見える相手に限る"
+      "reason": "在席一覧と通知を会社の範囲とブロックの両方で絞る"
     },
     {
       "path": "apps/api/src/services/messaging/messaging.py",
       "feature": "受講者に見える相手",
       "category": "挙動の変更",
-      "reason": "宛先一覧、会話の作成と追加、在席の照会、お知らせの参加者一覧を、見える相手に限る。お知らせから抜けた人の記録を残さない"
+      "reason": "会社とブロックの条件を宛先、会話、在席と入力中の表示に適用する。お知らせの参加者表示と退出時の記録を制限し、グループの未読と最後の発言を履歴に合わせる"
     },
     {
       "path": "apps/api/src/services/messaging/realtime.py",
@@ -873,7 +849,7 @@
       "path": "apps/api/src/services/search/search.py",
       "feature": "受講者に見える相手",
       "category": "挙動の変更",
-      "reason": "利用者の検索結果を、見える相手に限る"
+      "reason": "デモ組織を含む検索結果を閲覧者が見られる人に限る"
     },
     {
       "path": "apps/api/src/services/usergroups/space.py",
@@ -1078,6 +1054,24 @@
       "feature": "配備・バックアップ",
       "category": "挙動の変更",
       "reason": "学習運営の転送先があればポート番号を保つ経路を作り、画面には設定の有無だけを渡す"
+    },
+    {
+      "path": "apps/web/tests/assignment-quiz-explanations.test.mjs",
+      "feature": "確認クイズ / 教材向けリッチMarkdown",
+      "category": "挙動の変更",
+      "reason": "設問のMarkdown欄と解説欄を区別して編集を検証し、再挑戦中の解説表示を確認する"
+    },
+    {
+      "path": "apps/api/src/tests/services/test_moderation_effects.py",
+      "feature": "受講者に見える相手",
+      "category": "挙動の変更",
+      "reason": "本家のブロック試験で、相互に連絡できる同じグループの受講者を用意する"
+    },
+    {
+      "path": "apps/web/tests/cache-tag-sync.test.mjs",
+      "feature": "CIと回帰テスト",
+      "category": "挙動の変更",
+      "reason": "タグ更新前後の判定をNext.jsと同じ時計で検証する"
     }
   ],
   "added": [
@@ -1708,6 +1702,10 @@
     {
       "path": "apps/web/components/Objects/ImagepitLearningOps.tsx",
       "feature": "学習運営サービスとの連携"
+    },
+    {
+      "path": "apps/api/migrations/versions/imagepit_merge_lh201.py",
+      "feature": "学習パスの紹介動画"
     }
   ]
 }

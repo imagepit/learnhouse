@@ -1,6 +1,6 @@
 # IMAGEPIT版LearnHouse
 
-LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、修了条件と学習運営サービスの連携を追加した公開フォークです。
+LearnHouse 2.0.1を基点に、IMAGEPITの教材表示、Outline画像参照、修了条件と学習運営サービスの連携を追加した公開フォークです。
 このページを入口に、システム構成、独自仕様、配備・復旧手順を参照できます。
 
 ## 基本情報
@@ -12,7 +12,7 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 | 稼働URL・環境 | `https://learnhouse.image-pit.com`。mbp16のKubernetes、`learnhouse`名前空間に置くCommunity版PoC。公開経路はCloudflare Accessで保護 |
 | ベースブランチ | `imagepit-main`（固定）。IMAGEPITのアプリ改変と運用資材を集約するブランチ。上流の新しい版はタグを `git merge` して取り込む |
 | 配備ブランチ | `learnhouse-release`。Actionsが検証済みイメージのダイジェストと`deploy/k8s`を更新し、Argo CDが参照 |
-| 上流リポジトリ・基点バージョン | `learnhouse/learnhouse` の2.0.0（`c6d3ed70`）。API・Web・Collabの版も2.0.0 |
+| 上流リポジトリ・基点バージョン | `learnhouse/learnhouse` の2.0.1（`ef160e53`）。API・Web・Collab・SDK・React・Vueの版も2.0.1 |
 | 配備方式 | GitHub Actionsでlinux/amd64・linux/arm64のCommunityイメージをビルド・起動検証し、非公開の`docker.io/imagepit/learnhouse`へpush。Argo CDで同期 |
 | 関連システム | Outline、Cloudflare Access、Cloudflare R2、任意の画像変換Worker、Googleドライブ、[演習の採点サービス](https://github.com/imagepit/exercise-grading)、共通バックアップ部品を置く`imagepit/platform` |
 | データストア | PostgreSQL 16とpgvector、Redis、教材用PVC。Outlineの画像原本は別の非公開R2バケットに保存 |
@@ -99,15 +99,17 @@ LearnHouse 2.0.0を基点に、IMAGEPITの教材表示、Outline画像参照、�
 
 個別起動は接続先などの設定済み環境を前提とします。`npx learnhouse dev`は公開CLIを取得し、現在のチェックアウトで開発環境を用意します。E2Eの既定実行は公開イメージを起動するため、フォークの検証では[E2Eの接続先設定](apps/e2e/README.md)で対象のインスタンスを指定してください。負荷計測には専用のDB・Redis・画像バケットが必要です。
 
-## 1.4.5から2.0.0への移行と復旧
+## 2.0.0から2.0.1への移行と復旧
 
-旧版のMarkdown形式の移行と上流49件の移行は、同じリビジョンから分岐しています。`imagepit_merge_lh200` で両方の履歴を合流させます。適用済みの親リビジョンを変更したり、手動で到達先をスタンプしたりすると、未適用の移行が飛ばされるおそれがあります。
+2.0.0のIMAGEPIT版では、学習パスに紹介動画と字幕の列を追加した `imagepit_path_intro_video` が移行の到達先です。2.0.1では、本家の通報とブロック（`r3p0b1k5m8c2`）、複数組織へのMCP接続（`m7c9o1r3g5s2`）を順に適用し、`imagepit_merge_lh201` で両方の履歴を合流させます。合流自体は表やデータを変更しません。既存DBでは適用済みの親リビジョンを変更したり、到達先を手動でスタンプしたりしないでください。
 
 1. 配備前に旧イメージのダイジェスト、DBの `alembic_version`、教材の世代を記録します。[バックアップの取得・隔離復元](deploy/backup/README.md)に従い、DBと教材を同一世代から新規DBと空のPVCへ復元します。本番への書き込みを許可しない検証環境を使います。
-2. `apps/api` で `uv run alembic heads` が `imagepit_path_intro_video` のみを示すことを確認します。必須課題の設定表、学習計画の2表、学習の記録と振り返りの3表、学習パスの紹介動画の2列を追加する移行では、既存の受講状態や点数を更新しません。復元した旧DBで新しいイメージを起動し、移行前後のリビジョンとログ、列挙値、組織所属と招待の重複解消、一意インデックスの有効性を確認します。起動後は `SELECT version_num FROM alembic_version;` も同じ1件を返すことを確認します。空のDBでは初期作成の経路を通るため、既存DBからの移行検証が別途必要です。
-3. DB移行の所要時間と起動から `/api/v1/health` が成功するまでの時間を記録します。再起動が発生する場合や [startupProbe](deploy/k8s/workload.yaml) の制限に近い場合は配備を保留し、設定の変更を検討します。受講登録・進捗・提出ID・採点結果・Outlineの画像とクイズの対応を、移行前、移行後、再起動後で照合します。学習運営サービスで企業別のPDFとCSVも確認します。
-4. 検証環境で旧版への復旧を試した後、配備の承認を得ます。書き込みを止めて直前のバックアップを取得し、復元可能なことを確認してから既存の配備手順を実行します。同期したダイジェスト、起動、ログイン、教材、提出、成績を確認するまで書き込みを再開しません。
+2. `apps/api` で `uv run alembic heads` が `imagepit_merge_lh201` のみを示すことを確認します。復元先のDBに接続して新しいイメージを起動し、移行ログ、`uv run python cli.py migrate --status` と `SELECT version_num FROM alembic_version;` で同じ到達先が1件だけあることを確認します。`uv run alembic check` でモデルとDBの一致も確かめます。空のDBは初期作成の経路を通るため、別途確認します。
+3. DB移行の所要時間と起動から `/api/v1/health` が成功するまでの時間を記録します。再起動が発生する場合や [startupProbe](deploy/k8s/workload.yaml) の制限に近い場合は配備を保留し、設定の変更を検討します。受講登録、進捗、提出、成績、修了、学習パスの修了証の件数を移行前、移行後、再起動後で照合します。教材、確認クイズ、コードの穴埋め、JavaのZIP提出、採点待ち、学習パスの紹介動画、Outline画像、学習計画と成績表を開きます。学習運営サービスで企業別のPDFとCSVも確認します。
+4. 検証環境で旧版への復旧を試した後、配備の承認を得ます。書き込みを止めて直前のバックアップを取得し、復元可能なことを確認してから既存の配備手順を実行します。教材パッケージの定期ジョブも同じイメージに切り替えます。同期したダイジェスト、起動、ログイン、教材、提出、成績を確認するまで書き込みを再開しません。
 5. 移行・起動・照合・権限の確認で問題があれば公開を止めます。移行後のDBは保全し、旧イメージと移行直前の世代から復元した新規DB・PVCにまとめて戻します。バックアップ後の書き込みは復元先に含まれません。旧版で手順3の照合と主要操作を再確認し、所要時間と結果を記録してから利用を再開します。
+
+### 1.4.5から2.0.0への移行実績
 
 [更新検証 #49](https://github.com/imagepit/learnhouse/issues/49) では、PostgreSQL 16とpgvector 0.8.2を使い、旧版で作った合成データと教材を隔離環境に復元しました。上流49件と統合1件を適用し、再起動後も到達先は `imagepit_merge_lh200` の1件でした。移行に失敗させた場合もロールバックと再試行を確認しました。復旧後は旧版でログインし、教材本文と提出履歴を確認しました。
 
