@@ -137,7 +137,9 @@ describe("cache-handler.js", () => {
     const FileSystemCache = require("next/dist/server/lib/incremental-cache/file-system-cache").default;
     const { areTagsStale } = require("next/dist/server/lib/incremental-cache/tags-manifest.external");
     expect(Object.getPrototypeOf(Handler.prototype)).toBe(FileSystemCache.prototype);
-    const before = Date.now() - 1;
+    // IMAGEPIT: compare on the same millisecond clock as Next's FileSystemCache.
+    const before = Math.floor(performance.timeOrigin + performance.now()) - 1;
+    expect(areTagsStale(["tag-sync-test"], before)).toBe(false);
     await Handler.prototype.revalidateTag.call(Object.create(Handler.prototype), ["tag-sync-test"], {});
     expect(areTagsStale(["tag-sync-test"], before)).toBe(true);
   });

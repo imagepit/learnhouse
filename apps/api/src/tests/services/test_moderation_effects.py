@@ -45,8 +45,13 @@ async def _user(db, org, uid: int, username: str) -> PublicUser:
 
 
 @pytest.fixture
-async def carol(db, org, user_role):
-    return await _user(db, org, 3, "carol")
+async def carol(db, org, user_role, regular_user):
+    # IMAGEPIT: start with classmates who can message one another before a block.
+    from src.tests.services.test_messaging_service import _same_group
+
+    person = await _user(db, org, 3, "carol")
+    await _same_group(db, org, person, regular_user)
+    return person
 
 
 async def _block(db, blocker, blocked):
