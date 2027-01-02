@@ -12,7 +12,7 @@ import { useCourseProgress, type CourseProgressModel, type ProgressActivity } fr
 import { prefetchRouteFull } from '@/lib/navigation/prefetchRoute'
 import { useNotesState } from '@/lib/notes/notesBus'
 import {
-  chapterLabel, collapseKey, followLesson, isCollapsed, openChapters,
+  collapseKey, followLesson, isCollapsed, openChapters,
   outlineMemory, rememberCollapsed, type OutlineHeading, type OutlineLesson,
 } from './imagepitCourseOutline'
 import './imagepitCourseOutline.css'
@@ -124,9 +124,8 @@ function OutlineFrame({ course, activity, activityId, isFocusMode, children, mod
           <div ref={list} className="imagepit-outline-list"
             onScroll={event => { outlineMemory(courseId).scrollTop = event.currentTarget.scrollTop }}>
             {chapters.map(ch => {
-              const label = chapterLabel(ch.chapter.name, ch.index + 1)
               const open = expanded.has(ch.index)
-              const name = <><span>{label.number}</span><span>{label.title}</span></>
+              const name = <><span>{String(ch.displayNumber).padStart(2, '0')}</span><span>{ch.displayTitle}</span></>
               return (
                 <div key={ch.chapter.id}>
                   {ch.current ? <div className="imagepit-chapter text-neutral-950">{name}</div> : (

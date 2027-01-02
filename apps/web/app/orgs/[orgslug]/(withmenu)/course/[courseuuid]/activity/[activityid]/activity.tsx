@@ -24,6 +24,7 @@ import { AssignmentDirtyTasksProvider } from '@components/Contexts/Assignments/A
 import toast from 'react-hot-toast'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
+import { chapterLabels } from '@components/Pages/Activity/imagepitCourseOutline'
 import { useCourseTrail } from '@components/Pages/Courses/courseProgress'
 import { useCourseMeta } from '@/hooks/queries/useCourses'
 import { activityQueryOptions, useActivity } from '@/hooks/queries/useActivity'
@@ -509,8 +510,8 @@ function ActivityClient(props: ActivityClientProps) {
     : -1
   let chapterLabel: string | undefined
   if (chapterIndex >= 0) {
-    const number = i18n.language?.startsWith('ja') ? `第${chapterIndex + 1}章` : `${t('courses.chapter')} ${chapterIndex + 1}`
-    const name = course.chapters[chapterIndex].name
+    const { displayNumber, displayTitle: name } = chapterLabels(course.chapters)[chapterIndex]
+    const number = i18n.language?.startsWith('ja') ? `第${displayNumber}章` : `${t('courses.chapter')} ${displayNumber}`
     chapterLabel = name ? `${number} · ${name}` : number
   }
 

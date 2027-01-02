@@ -1,8 +1,20 @@
 import type { JSONContent } from '@tiptap/core'
 import { computeHeadingIds, type HeadingEntry } from '@components/Objects/Activities/DynamicCanva/headingIds'
 
+const chapterPrefix = /^第(\d+)章\s*/
+
+export function chapterLabels(chapters: { name: string }[]) {
+  let previous = 0
+  return chapters.map(({ name }) => {
+    const prefix = chapterPrefix.exec(name)
+    const displayNumber = prefix ? Number(prefix[1]) : previous + 1
+    previous = displayNumber
+    return { displayNumber, displayTitle: prefix ? name.slice(prefix[0].length) : name }
+  })
+}
+
 export function chapterLabel(name: string, position: number) {
-  const prefix = /^第(\d+)章\s*/.exec(name)
+  const prefix = chapterPrefix.exec(name)
   const title = prefix && Number(prefix[1]) === position ? name.slice(prefix[0].length) : name
   return { number: String(position).padStart(2, '0'), title: title || name }
 }
